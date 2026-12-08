@@ -15,8 +15,11 @@ import { answerTodayAsk, asksAboutToday, swapBaseIds } from "./stylist-page.ts";
 import { recordStylistQuestion, restoreIfAskWrote } from "./stylist-thread.ts";
 import { dailyPickWeather } from "./daily-pick.ts";
 import { pickDropIds, pickDropWith, rerollWeather } from "./drop-pick.ts";
+import { lookFitsSeason, pieceFitsSeason } from "./season.ts";
 import { isTrueOuter, slotOf } from "./style.ts";
 import { DELETED_SNEAKERS } from "./stylist/deleted.ts";
+import { countsAsOuter } from "./stylist/jackets.ts";
+import { ruleFails } from "./stylist/legal.ts";
 import { todayLookIds, todayLookPieces } from "./today-look.ts";
 import { todaySuggestions } from "./today-suggest.ts";
 import type { DailyDrop, Garment, Look, Occasion, StylistMessage } from "./types.ts";
@@ -302,5 +305,117 @@ describe("Today's weather", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe("December jacket weather", () => {
+  const MILD_DAY = "2026-12-05";
+  const COLD_DAY = "2026-12-15";
+  const nap = (g: Garment) => /suede|shearling|sherpa/i.test(`${g.material ?? ""} ${g.subtype} ${g.name}`);
+  const knitLayer = (g: Garment) => /\bknit\b|fleece|cardigan/i.test(`${g.material ?? ""} ${g.subtype}`);
+  const owned = (ids: readonly string[]) =>
+    ids.map((id) => CLOSET.find((g) => g.id === id)).filter((g): g is Garment => Boolean(g));
+  const leatherShoe = (g: Garment) => {
+    const b = `${g.material ?? ""} ${g.name} ${g.subtype}`.toLowerCase();
+    return !/suede/.test(b) && /leather|\bboots?\b/.test(b);
+  };
+
+  it("a mild dry December day dresses by the thermometer", () => {
+    const weather = dailyPickWeather("winter", { highF: 65, wet: false, windy: false });
+    const linen = CLOSET.find((g) => /linen/i.test(`${g.name} ${g.material}`) && (g.category === "top" || g.category === "dress"));
+    expect(linen).toBeTruthy();
+    expect(pieceFitsSeason(linen!, "winter")).toBe(false);
+    const bottom = CLOSET.find((g) => g.category === "bottom")!;
+    const shoe = CLOSET.find((g) => g.category === "footwear")!;
+    expect(lookFitsSeason([linen!, bottom, shoe], "winter")).toBe(false);
+    const asShorts: Garment = { ...bottom, id: "shorts-check", name: "navy shorts", subtype: "shorts" };
+    expect(pieceFitsSeason(asShorts, "winter")).toBe(false);
+    const shearlingOuter = (g: Garment) =>
+      (g.category === "outerwear" || countsAsOuter(g)) && /shearling|sherpa/i.test(`${g.material ?? ""} ${g.subtype} ${g.name}`);
+    for (const occasion of ["weekend", "travel"] as const) {
+      const picked = pickDropWith(CLOSET, weather, occasion, { salt: 3, season: "winter", today: MILD_DAY });
+      expect(picked.ids.length, occasion).toBeGreaterThanOrEqual(3);
+      for (const id of DELETED_SNEAKERS) expect(picked.ids, occasion).not.toContain(id);
+      const look = owned(picked.ids);
+      expect(look.some(shearlingOuter), occasion).toBe(false);
+      expect(look.some((g) => g.id === linen!.id), occasion).toBe(false);
+      const failed = ruleFails(look, {
+        occasion,
+        season: "winter",
+        weatherF: 65,
+        conditions: { highF: 65, wet: false, windy: false },
+        pool: CLOSET,
+        relax: picked.relaxed,
+      });
+      expect(failed, occasion).toEqual([]);
+      const sug = todaySuggestions(
+        { garments: CLOSET, journal: [], drop: null },
+        { todayIds: picked.ids, occasion, season: "winter", today: MILD_DAY, conditions: { date: MILD_DAY, highF: 65, wet: false, windy: false } },
+      );
+      expect(sug.alternates.length, occasion).toBeGreaterThan(0);
+      for (const alt of sug.alternates) expect(alt.pieces.filter(shearlingOuter).map((g) => g.name), occasion).toEqual([]);
+    }
+  }, 120_000);
+
+  it("a cold wet December day is a legal non-suede look", () => {
+    const weather = dailyPickWeather("winter", { highF: 38, wet: true, windy: false });
+    for (const occasion of ["weekday", "weekend", "out", "travel"] as const) {
+      const picked = pickDropWith(CLOSET, weather, occasion, { salt: 4, season: "winter", today: COLD_DAY });
+      expect(picked.ids.length, occasion).toBeGreaterThanOrEqual(3);
+      for (const id of DELETED_SNEAKERS) expect(picked.ids, occasion).not.toContain(id);
+      const look = owned(picked.ids);
+      const outer = look.find((g) => countsAsOuter(g));
+      expect(outer, occasion).toBeTruthy();
+      expect(nap(outer!), occasion).toBe(false);
+      expect(knitLayer(outer!), occasion).toBe(false);
+      expect(isTrueOuter(outer!), occasion).toBe(true);
+      const shoe = look.find((g) => slotOf(g) === "footwear");
+      expect(shoe, occasion).toBeTruthy();
+      if (nap(shoe!)) expect(picked.relaxed, occasion).toContain("JKT-WET-2");
+      else expect(leatherShoe(shoe!), occasion).toBe(true);
+      const failed = ruleFails(look, {
+        occasion,
+        season: "winter",
+        weatherF: 38,
+        conditions: { highF: 38, wet: true, windy: false },
+        pool: CLOSET,
+        relax: picked.relaxed,
+      });
+      expect(failed, occasion).toEqual([]);
+      expect(picked.relaxed, occasion).not.toContain("JKT-WET-1");
+    }
+  }, 180_000);
+
+  it("a Harrington over the cream cable fails JKT-LAY-5, and with no mid fails JKT-COV-2 in winter", () => {
+    const donor = CLOSET.find((g) => g.category === "outerwear" && g.warmth === 3 && !/suede|shearling|sherpa/i.test(`${g.material} ${g.name}`));
+    expect(donor).toBeTruthy();
+    const harrington: Garment = {
+      ...donor!,
+      id: "g_v8836tq76i9r",
+      name: "Grey Harrington Jacket",
+      category: "outerwear",
+      subtype: "",
+      material: "",
+      warmth: 3,
+      colors: ["grey"],
+      brand: "",
+      notes: "",
+      fit: "regular",
+    };
+    const sweater = CLOSET.find((g) => g.id === "g_mqjsmpqgwwvm")!;
+    const bottom = CLOSET.find((g) => g.category === "bottom")!;
+    const shoe = CLOSET.find((g) => g.category === "footwear" && /leather/i.test(`${g.material} ${g.name}`))!;
+    const pool = [...CLOSET, harrington];
+    const layered = ruleFails([sweater, bottom, shoe, harrington], { occasion: "weekend", season: "fall", pool });
+    expect(layered).toContain("JKT-LAY-5");
+    const shirt = CLOSET.find((g) => g.category === "top" && !/cable|chunky|knit|sweater/i.test(`${g.name} ${g.subtype}`))!;
+    const bare = ruleFails([shirt, bottom, shoe, harrington], {
+      occasion: "weekday",
+      season: "winter",
+      weatherF: 40,
+      conditions: { highF: 40, wet: false, windy: false },
+      pool,
+    });
+    expect(bare).toContain("JKT-COV-2");
   });
 });

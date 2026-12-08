@@ -1597,6 +1597,12 @@ export function rowWays(ways: Way[], garments: Garment[], ctx: IdeaContext): Way
           });
         }
       }
+      /* A wet fill row does not ship a suede shoe. The relax ladder may have waived JKT-WET-2 to pad the row. */
+      if (conditions?.wet === true) looks = looks.filter((look) => !look.some(suedeShoe));
+      if (!looks.length) {
+        fillsSpent = true;
+        return;
+      }
       led = ledLocal;
       out.push({
         id: `${FILL_ID}-${fills + 1}`,
@@ -1666,7 +1672,26 @@ export function rowWays(ways: Way[], garments: Garment[], ctx: IdeaContext): Way
       out.push({ ...way, pieces: kept[0]!, looks: { ...way.looks, [occasion]: kept } });
     }
   }
-  if (forgotten) out.push(forgotten);
+  if (forgotten) {
+    /* The week row already counts. Forgotten cards may not put a piece on a third card. */
+    const screen = new Map<string, number>();
+    for (const id of ctx.onScreen ?? []) screen.set(id, (screen.get(id) ?? 0) + 1);
+    for (const way of out) {
+      for (const look of way.looks[occasion] ?? []) {
+        for (const g of look) screen.set(g.id, (screen.get(g.id) ?? 0) + 1);
+      }
+    }
+    const kept = (forgotten.looks[occasion] ?? []).filter((look) => {
+      if (look.some((g) => twinCount(screen, twins, g) >= SCREEN_CAP)) return false;
+      for (const g of look) screen.set(g.id, (screen.get(g.id) ?? 0) + 1);
+      return true;
+    });
+    if (kept.length >= 3) {
+      forgotten.looks[occasion] = kept;
+      forgotten.pieces = kept[0]!;
+      out.push(forgotten);
+    }
+  }
   pending = 0;
   fillRows(STORY_ROWS);
   const shoeRows = out.map((way) => way.looks[occasion] ?? []);

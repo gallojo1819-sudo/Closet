@@ -1,9 +1,12 @@
 import { register } from "node:module";
-import { describe, it } from "node:test";
+import { describe, it, mock } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import type { Garment } from "./types.ts";
 
+
+/** These draws assume a fall day. A December or January clock would dress the fixture as winter. */
+mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-10-14T16:00:00.000Z") });
 register(new URL("../../scripts/ts-ext.mjs", import.meta.url), {
   parentURL: import.meta.url,
 });

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { Plate } from "../house-profiles/evaluate.ts";
+import { jacketTempOf } from "../jacket-weather.ts";
 import { LIVE_SNAPSHOT_COUNT, testCloset } from "../__fixtures__/snapshot.ts";
 import { HOUSES } from "../houses.ts";
 import type { Garment } from "../types.ts";
@@ -20,6 +21,7 @@ import {
   jacketHits,
   jacketInfo,
   jacketRequired,
+  jacketSeason,
   slotPieces,
   wearSlot,
   type JacketHit,
@@ -482,11 +484,12 @@ describe("weather jacket gate", () => {
     if (occasion === "comfy") return false;
     const wet = cond?.wet === true;
     const windy = cond?.windy === true;
-    const gate = gateSeason(season, windy);
+    const sea = jacketSeason(season, temp);
+    const gate = gateSeason(sea, windy);
     let hard = false;
     if ((occasion === "weekday" || occasion === "out") && (gate === "fall" || gate === "winter")) hard = true;
     if ((occasion === "weekend" || occasion === "travel") && gate === "winter") hard = true;
-    if (wet && season === "fall" && (occasion === "weekend" || occasion === "travel")) hard = true;
+    if (wet && sea === "fall" && (occasion === "weekend" || occasion === "travel")) hard = true;
     if (!hard) return false;
     if (wet || windy) return true;
     if (temp >= 72 && (occasion === "weekday" || occasion === "out")) return false;
@@ -516,6 +519,110 @@ describe("weather jacket gate", () => {
     expect(jacketRequired("weekday", "spring", 86, { windy: true })).toBe(true);
     expect(jacketRequired("weekend", "summer", 80, { windy: true })).toBe(false);
     expect(jacketRequired("comfy", "winter", 60, { wet: true, windy: true })).toBe(false);
+  });
+
+  it("a mild winter high dresses as fall, and a bucket degree does not", () => {
+    const cases: [number | undefined, string][] = [
+      [undefined, "winter"],
+      [40, "winter"],
+      [54, "winter"],
+      [55, "fall"],
+      [65, "fall"],
+      [74, "fall"],
+    ];
+    for (const [high, expectSeason] of cases) {
+      expect(jacketSeason("winter", high), `winter ${high}`).toBe(expectSeason);
+      expect(jacketSeason("fall", high), `fall ${high}`).toBe("fall");
+      expect(jacketSeason("spring", high)).toBe("spring");
+      expect(jacketSeason("summer", high)).toBe("summer");
+    }
+    expect(jacketSeason("winter", Number.NaN)).toBe("winter");
+    const bucket = jacketTempOf({ weatherF: 40, label: "Cold", measured: false });
+    expect(bucket).toBeUndefined();
+    expect(jacketSeason("winter", bucket)).toBe("winter");
+    const labeled = jacketTempOf({ weatherF: 65, label: "Mild", measured: true });
+    expect(labeled).toBeUndefined();
+    expect(jacketSeason("winter", labeled)).toBe("winter");
+    const measured = jacketTempOf({ weatherF: 65, label: "Clear", measured: true });
+    expect(measured).toBe(65);
+    expect(jacketSeason("winter", measured)).toBe("fall");
+    const frozen = jacketTempOf({ highF: 65, weatherF: 40, label: "Cold" });
+    expect(frozen).toBe(65);
+    expect(jacketSeason("winter", frozen)).toBe("fall");
+    const coldFrozen = jacketTempOf({ highF: 40, weatherF: 40, label: "Cold" });
+    expect(jacketSeason("winter", coldFrozen)).toBe("winter");
+  });
+
+  it("December jacket gate: 5 occasions × dry/wet/windy at 45/58/65F", () => {
+    const expectRequired = (occasion: string, temp: number, cond?: { wet?: boolean; windy?: boolean }): boolean => {
+      if (occasion === "comfy") return false;
+      const mild = temp >= 55;
+      const wet = cond?.wet === true;
+      const windy = cond?.windy === true;
+      if (!mild) return true;
+      if (windy) return true;
+      if (wet && (occasion === "weekend" || occasion === "travel")) return true;
+      if (occasion === "weekend" || occasion === "travel") return false;
+      return true;
+    };
+    for (const occasion of OCCASIONS) {
+      for (const temp of [45, 58, 65] as const) {
+        for (const cond of CONDS) {
+          const wet = cond !== undefined && "wet" in cond;
+          const windy = cond !== undefined && "windy" in cond;
+          const name = `${occasion} ${wet ? "wet" : windy ? "windy" : "dry"} ${temp}`;
+          expect(jacketRequired(occasion, "winter", temp, cond), name).toBe(expectRequired(occasion, temp, cond));
+        }
+      }
+    }
+    expect(jacketRequired("weekend", "winter", 62, { wet: true })).toBe(true);
+    expect(jacketRequired("travel", "winter", 62, { wet: true })).toBe(true);
+    expect(jacketRequired("weekend", "winter", 58, { windy: true })).toBe(true);
+    expect(jacketRequired("weekday", "winter", 74)).toBe(false);
+    expect(jacketRequired("weekend", "winter", 74)).toBe(false);
+  });
+
+  it("a Harrington is a light waist jacket: JKT-LAY-5 over the cream cable, JKT-COV-2 with no mid in winter", () => {
+    const donor = by.get(CHORE)!;
+    const harrington: Plate = {
+      ...donor,
+      id: "g_v8836tq76i9r",
+      name: "Grey Harrington Jacket",
+      category: "outerwear",
+      subtype: "",
+      material: "",
+      warmth: 3,
+      colors: [],
+      brand: "",
+      notes: "",
+      fit: undefined,
+      oversized: undefined,
+    };
+    const info = jacketInfo(harrington);
+    expect(info.cut).toBe("waist");
+    expect(info.weight).toBe("light");
+    expect(info.formality).toBe(2);
+    expect(info.countsAsJacket).toBe(true);
+    expect(info.class).toBe("casual");
+    const bySubtype: Plate = { ...harrington, id: "g_harrington_word", name: "Grey jacket", subtype: "Harrington" };
+    expect(jacketInfo(bySubtype).cut).toBe("waist");
+    expect(jacketInfo(bySubtype).weight).toBe("light");
+    const sweater = by.get("g_mqjsmpqgwwvm")!;
+    const lay = jacketHits(
+      { top: sweater, outer: harrington, bottom: by.get(BOTTOM), shoe: by.get(LEATHER) },
+      { occasion: "weekend", season: "fall" },
+    );
+    expect(lay.some((h) => h.id === "JKT-LAY-5" && h.severity === "hard")).toBe(true);
+    const winter = jacketHits(
+      { top: by.get(TOP), outer: harrington, bottom: by.get(BOTTOM), shoe: by.get(LEATHER) },
+      { occasion: "weekday", season: "winter" },
+    );
+    expect(winter.some((h) => h.id === "JKT-COV-2" && h.severity === "soft")).toBe(true);
+    const mild = jacketHits(
+      { top: by.get(TOP), outer: harrington, bottom: by.get(BOTTOM), shoe: by.get(LEATHER) },
+      { occasion: "weekday", season: "winter", tempF: 65, highF: 65 },
+    );
+    expect(mild.some((h) => h.id === "JKT-COV-2")).toBe(false);
   });
 
   it("a wet day hard-fails suede and shearling outers and only demotes suede shoes", () => {

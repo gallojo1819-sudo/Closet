@@ -1,4 +1,4 @@
-import { describe, it } from "node:test";
+import { describe, it, mock } from "node:test";
 import assert from "node:assert/strict";
 import { LIVE_SNAPSHOT_COUNT, liveSnapshot } from "./__fixtures__/snapshot.ts";
 import { pickDrop } from "./drop-pick.ts";
@@ -7,6 +7,9 @@ import { buildLookbook, buildWeek, coverUnused, looksForHero } from "./lookbook.
 import { isUnslottedLock, slotOf, wornRole } from "./style.ts";
 import type { Garment, Occasion } from "./types.ts";
 
+
+/** These draws assume a fall day. A December or January clock would dress the fixture as winter. */
+mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-10-14T16:00:00.000Z") });
 const PINNED = "2026-11-05";
 
 const OCCASIONS = ["weekday", "out", "weekend", "travel", "comfy"] as const satisfies readonly Occasion[];
