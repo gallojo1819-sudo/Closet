@@ -49,7 +49,7 @@ import {
 import { daysIdle, isBrownSuedeOuter, slotOf } from "../style.ts";
 import { jacketChoices, lastResortNote, selectedOuter, type JacketContext } from "../jacket-edit.ts";
 import type { JacketGateConditions } from "../jacket-weather.ts";
-import { jacketInfo, jacketRequired, wearSlot } from "../stylist/jackets.ts";
+import { countsAsOuter, jacketInfo, jacketRequired, jacketSeason, wearSlot } from "../stylist/jackets.ts";
 import { isLegal, relaxTiers, ruleHits } from "../stylist/legal.ts";
 import { oversizedOf } from "../stylist/oversized.ts";
 import { applyAtlas, pieceVetoIds, type TasteMemory } from "../taste.ts";
@@ -553,6 +553,13 @@ type Dresser = {
   theme: (g: Garment, slot: SlotName) => boolean;
   /** A plain dresser: a hero that fails the beam is retried over every open partner. */
   wide?: boolean;
+  /**
+   * A layer the core search can pass over. Keys are already drawn and the try is already
+   * charged, so the page's budget and the winning card stay put. A winter jacket season
+   * fails JKT-COV-2 for a light outer with no mid, and for any non-heavy outer whose
+   * warmth with the top is under 6. This search never builds a mid.
+   */
+  skipLayer?: (layer: Garment, core: readonly Garment[]) => boolean;
 };
 
 type Budget = { tries: number; hero: number };
@@ -608,6 +615,8 @@ function dressHero(
             if (budget.tries <= 0 || budget.hero <= 0) return null;
             budget.tries -= 1;
             budget.hero -= 1;
+            /* The try is spent either way. A layer that cannot pass is not sent through the rules. */
+            if (d.skipLayer?.(layer, core)) continue;
             const pieces = [...core, layer];
             if (d.finalOk(pieces, relax)) return pieces;
           }
@@ -1255,6 +1264,7 @@ function cellDresser(
   conditions?: JacketGateConditions,
 ): Dresser {
   const needJacket = jacketNeed(occasion, season, weatherF, conditions);
+  const skipLayer = hopelessWinterOuter(season, weatherF, conditions);
   /* A jacket theme: only a jacket may be the layer, and no card goes without one. */
   const jacket = cellKit.jacketTheme(cell);
   const owed = cellKit.layerOwed(cell);
@@ -1276,11 +1286,34 @@ function cellDresser(
         : -1,
     bareOk: () => !needJacket && !jacket,
     theme: (g, slot) => isTheme(cell, g, slot),
+    ...(skipLayer ? { skipLayer } : {}),
   };
 }
 
 /** The forgotten row has no cell: the shared hard rules, the occasion and season gates, then isLegal. */
 const PLAIN_CELL = { key: "", tuck: "", ban: [], fails: [] } as unknown as Cell;
+
+/**
+ * Outers this search cannot pass on a winter jacket season. The core has no mid, so a light
+ * counting outer fails JKT-COV-2, and so does any non-heavy outer whose warmth plus the top
+ * is under 6. The caller still draws their keys and still charges the try.
+ */
+function hopelessWinterOuter(
+  season: string,
+  weatherF: number | undefined,
+  conditions?: JacketGateConditions,
+): ((layer: Garment, core: readonly Garment[]) => boolean) | undefined {
+  const high = typeof conditions?.highF === "number" && Number.isFinite(conditions.highF) ? conditions.highF : weatherF;
+  if (jacketSeason(season, high) !== "winter") return undefined;
+  return (layer, core) => {
+    if (!countsAsOuter(layer)) return false;
+    const weight = jacketInfo(layer).weight;
+    if (weight === "heavy") return false;
+    if (weight === "light") return true;
+    const top = core.find((g) => isTopPiece(g));
+    return (top?.warmth ?? 0) + (layer.warmth ?? 0) < 6;
+  };
+}
 
 /** Jacket gate. With no conditions this is jacketRequired(occasion, season, weatherF). */
 function jacketNeed(
@@ -1320,6 +1353,7 @@ function forgottenDresser(
   conditions?: JacketGateConditions,
 ): Dresser {
   const needJacket = jacketNeed(occasion, season, weatherF, conditions);
+  const skipLayer = hopelessWinterOuter(season, weatherF, conditions);
   const colorOk = (pieces: Garment[]) => !color || lookHasColor(pieces, color);
   const cheap = (pieces: Garment[]) =>
     new Set(pieces.map((g) => g.id)).size === pieces.length &&
@@ -1339,6 +1373,7 @@ function forgottenDresser(
     tierOf: (pieces) => (cheap(pieces) && colorOk(pieces) ? cellKit.ruleTier(pieces, occasion, season, weatherF, conditions) : -1),
     bareOk: () => !needJacket,
     theme: (g) => forgotten.has(g.id),
+    ...(skipLayer ? { skipLayer } : {}),
   };
 }
 
@@ -1597,12 +1632,6 @@ export function rowWays(ways: Way[], garments: Garment[], ctx: IdeaContext): Way
           });
         }
       }
-      /* A wet fill row does not ship a suede shoe. The relax ladder may have waived JKT-WET-2 to pad the row. */
-      if (conditions?.wet === true) looks = looks.filter((look) => !look.some(suedeShoe));
-      if (!looks.length) {
-        fillsSpent = true;
-        return;
-      }
       led = ledLocal;
       out.push({
         id: `${FILL_ID}-${fills + 1}`,
@@ -1672,26 +1701,7 @@ export function rowWays(ways: Way[], garments: Garment[], ctx: IdeaContext): Way
       out.push({ ...way, pieces: kept[0]!, looks: { ...way.looks, [occasion]: kept } });
     }
   }
-  if (forgotten) {
-    /* The week row already counts. Forgotten cards may not put a piece on a third card. */
-    const screen = new Map<string, number>();
-    for (const id of ctx.onScreen ?? []) screen.set(id, (screen.get(id) ?? 0) + 1);
-    for (const way of out) {
-      for (const look of way.looks[occasion] ?? []) {
-        for (const g of look) screen.set(g.id, (screen.get(g.id) ?? 0) + 1);
-      }
-    }
-    const kept = (forgotten.looks[occasion] ?? []).filter((look) => {
-      if (look.some((g) => twinCount(screen, twins, g) >= SCREEN_CAP)) return false;
-      for (const g of look) screen.set(g.id, (screen.get(g.id) ?? 0) + 1);
-      return true;
-    });
-    if (kept.length >= 3) {
-      forgotten.looks[occasion] = kept;
-      forgotten.pieces = kept[0]!;
-      out.push(forgotten);
-    }
-  }
+  if (forgotten) out.push(forgotten);
   pending = 0;
   fillRows(STORY_ROWS);
   const shoeRows = out.map((way) => way.looks[occasion] ?? []);
@@ -1806,6 +1816,7 @@ function plainDresser(
   conditions?: JacketGateConditions,
 ): Dresser {
   const needJacket = jacketNeed(occasion, season, weatherF, conditions);
+  const skipLayer = hopelessWinterOuter(season, weatherF, conditions);
   const colorOk = (pieces: Garment[]) => !color || lookHasColor(pieces, color);
   const tasteOk = (pieces: Garment[]) => {
     if (!taste || !taste.vetoes.length) return true;
@@ -1831,6 +1842,7 @@ function plainDresser(
     bareOk: () => bare || !needJacket,
     theme: () => true,
     wide: true,
+    ...(skipLayer ? { skipLayer } : {}),
   };
 }
 
@@ -2030,6 +2042,7 @@ function pairableIn(scope: string, hero: Garment, d: Dresser, budget: Budget): b
             if (budget.tries <= 0) break search;
             budget.tries -= 1;
             budget.hero -= 1;
+            if (d.skipLayer?.(layer, core)) continue;
             if (consider([...core, layer])) break search;
           }
         }

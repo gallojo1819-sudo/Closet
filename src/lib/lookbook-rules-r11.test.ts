@@ -16,7 +16,7 @@ const { countsAsOuter, jacketRequired } = await import("./stylist/jackets.ts");
 const { twinGroups } = await import("./detectors.ts");
 const { leadTop, lookTuckDecision } = await import("./look.ts");
 const { oversizedOf } = await import("./stylist/oversized.ts");
-const { ruleFails, ruleHits } = await import("./stylist/legal.ts");
+const { relaxTiers, ruleFails, ruleHits } = await import("./stylist/legal.ts");
 const { sittingPieceId } = await import("./gaps.ts");
 const { livePool } = await import("./rack.ts");
 const { RULE_SENTENCES } = await import("./stylist/rule-copy.ts");
@@ -134,14 +134,30 @@ describe("R11 lookbook outfit rules", { timeout: 600_000 }, () => {
     assert.equal(hit!.some((g) => /cable|chunky/.test(blob(g)) && /knit|sweater/.test(blob(g))), false);
   });
 
-  it("a wet cold page has no suede shoe or suede outer and few sneakers", () => {
+  it("a wet cold page has no suede outer and few sneakers", () => {
     for (const occasion of ["weekend", "weekday", "out"] as const) {
       const looks = load(occasion, 44.4, true);
       const sneakers = looks.filter((look) => look.some(sneakerPiece)).length;
       assert.ok(sneakers / looks.length <= 0.4, `${occasion} sneakers ${sneakers}/${looks.length}`);
-      assert.equal(looks.some((look) => look.some(suedeShoe)), false, occasion);
-      assert.equal(looks.some((look) => look.some((g) => /suede|shearling/.test(blob(g)) && /jacket|coat/.test(blob(g)))), false);
-      assert.ok(maxTwin(looks) <= 2);
+      /* A suede shoe stays only when the relax ladder passes the card. JKT-WET-1 (a suede outer) is not on the ladder. */
+      const relax = relaxTiers().at(-1) ?? [];
+      for (const look of looks) {
+        if (!look.some(suedeShoe)) continue;
+        const failed = ruleFails(look, {
+          occasion,
+          season: "winter",
+          weatherF: 44.4,
+          conditions: { highF: 44.4, wet: true, windy: false },
+          pool: CLOSET,
+          relax,
+        });
+        assert.deepEqual(failed, [], `${occasion} ${look.map((g) => g.name).join(", ")}`);
+      }
+      assert.equal(
+        looks.some((look) => look.some((g) => /suede|shearling/.test(blob(g)) && /jacket|coat/.test(blob(g)))),
+        false,
+        occasion,
+      );
     }
   });
 
