@@ -214,6 +214,30 @@ describe("ten daily picks on the snapshot closet, one day", () => {
     expect(first.length).toBeGreaterThanOrEqual(3);
     expect(second).toEqual(first);
   });
+
+  it("a mid-day reading that crosses 55F does not move a frozen winter day", () => {
+    const day = "2026-12-05";
+    const morning = { date: day, highF: 48, wet: false as const, windy: false as const };
+    const held = freezeConditions(morning, day, { highF: 66, wet: false, windy: false });
+    expect(held.next).toBeNull();
+    expect(held.conditions).toEqual(morning);
+    const season = freezeSeason({ date: day, season: "winter" }, day, "summer");
+    expect(season).toEqual({ season: "winter", next: null });
+    const roll = (reading: WeatherSnap) => {
+      vi.setSystemTime(new Date(`${day}T15:00:00`));
+      useCloset.setState({ drop: null, thisWeek: [], skipCount: 0 });
+      const wrote = useCloset.getState().rerollDrop(reading, "weekend", undefined, undefined, {
+        season: "winter",
+        conditions: held.conditions,
+      });
+      expect(wrote).toBe(true);
+      return [...(useCloset.getState().drop?.garmentIds ?? [])];
+    };
+    const below = roll({ f: 48, label: "Clear", code: 0, measured: true, highF: 48, wet: false, windy: false });
+    const above = roll({ f: 66, label: "Clear", code: 0, measured: true, highF: 66, wet: false, windy: false });
+    expect(below.length).toBeGreaterThanOrEqual(3);
+    expect(above).toEqual(below);
+  });
 });
 
 describe("the conditions key", () => {

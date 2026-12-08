@@ -1,12 +1,14 @@
 import { createServerFn } from "@tanstack/react-start";
 import type { WeatherSnap } from "./types";
 
-// Joe confirmed 2026-11-03
+// Joe confirmed 2026-11-03. MILD_WINTER_F: Joe confirmed 55°F on 2026-12-02.
 export const WEATHER_THRESHOLDS = {
   WET_PCT: 50,
   WIND_MPH: 15,
   GUST_MPH: 25,
   WARM_SHEARLING_F: 65,
+  /** Joe confirmed 55°F on 2026-12-02 */
+  MILD_WINTER_F: 55,
 } as const;
 
 const WMO: Record<number, string> = {

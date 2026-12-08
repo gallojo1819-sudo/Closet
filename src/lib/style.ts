@@ -17,8 +17,8 @@ import {
 import { lastDays, todayISO, todayNY } from "./utils.ts";
 import { garmentMemo, piecesMemo } from "./garment-memo.ts";
 import { isLinenCampPiece, isOvercoatPiece, lookFitsSeason, pieceFitsSeason, seasonFromWeather, seasonWarmth, type Season } from "./season.ts";
-import { thinSoloTop } from "./outfit-rules.ts";
-import { jacketInfo, jeansWithBlazer, slotPieces, wearSlot } from "./stylist/jackets.ts";
+import { cardiganPiece, nonCollaredKnit, thinSoloTop } from "./outfit-rules.ts";
+import { countsAsOuter, jacketInfo, jeansWithBlazer, slotPieces, wearSlot } from "./stylist/jackets.ts";
 import { JACKET_COVER_IDS, needsJacketOnly, pieceRuleFails, relaxTiers, ruleFails, type RuleCtx } from "./stylist/legal.ts";
 import { wordsCategory } from "./camera-tag.ts";
 import { livePool } from "./rack.ts";
@@ -898,6 +898,26 @@ function suedeShoe(g: Garment): boolean {
   return material.includes("suede") || name.includes("suede");
 }
 
+/** A boot, or leather that is not suede or shearling. */
+function leatherShoe(g: Garment): boolean {
+  if (suedeShoe(g)) return false;
+  const b = `${g.material ?? ""} ${g.name ?? ""} ${g.subtype ?? ""}`.toLowerCase();
+  if (/shearling|sherpa/.test(b)) return false;
+  return /leather|\bboots?\b/.test(b);
+}
+
+/** The knit worn under the jacket on a cold wet day: a crew, zip or cable, or a cardigan. Not a polo, hoodie or shirt. */
+function knitUnderLayer(g: Garment): boolean {
+  return nonCollaredKnit(g) || cardiganPiece(g);
+}
+
+/** A mid-weight jacket that is not suede or shearling. */
+function coldWetJacket(g: Garment): boolean {
+  if (!countsAsOuter(g) || jacketInfo(g).weight !== "mid") return false;
+  const b = `${g.material ?? ""} ${g.subtype ?? ""} ${g.name ?? ""}`.toLowerCase();
+  return !/suede|shearling|sherpa/.test(b);
+}
+
 /**
  * The pick: a seeded draw among rule-passing looks. A hero is drawn by rotation weight from the
  * core slots, its partners in each other slot by the same weights (Efraimidis–Spirakis order),
@@ -976,13 +996,29 @@ export function pickLookWith(garments: Garment[], opts: PickOpts): PickResultDet
     const key = s === "dress" ? "top" : s;
     if (!pin.has(key)) pin.set(key, g);
   }
-  const tops = pin.get("top") ? [pin.get("top")!] : by(isTopSlot);
+  let tops = pin.get("top") ? [pin.get("top")!] : by(isTopSlot);
   const bottoms = pin.get("bottom") ? [pin.get("bottom")!] : by((g) => slotOf(g) === "bottom");
   const shoePool = pin.get("footwear") ? [pin.get("footwear")!] : by((g) => slotOf(g) === "footwear");
   /* Wet day: dress without suede shoes first. They return only when that draw finds nothing. */
   const wetDay = conditions?.wet === true;
+  /* Below 45°F and wet: a knit under a non-suede mid-weight jacket, and leather shoes. */
+  const coldWet = wetDay && typeof highF === "number" && highF < 45;
   let shoes = wetDay ? shoePool.filter((g) => lockedSet.has(g.id) || !suedeShoe(g)) : shoePool;
-  const outers = pin.get("outerwear") ? [pin.get("outerwear")!] : by(isOuterCandidate, false);
+  let outers = pin.get("outerwear") ? [pin.get("outerwear")!] : by(isOuterCandidate, false);
+  if (coldWet) {
+    if (!pin.get("top")) {
+      const knits = tops.filter((g) => lockedSet.has(g.id) || knitUnderLayer(g));
+      if (knits.length) tops = knits;
+    }
+    if (!pin.get("footwear")) {
+      const leather = shoes.filter((g) => lockedSet.has(g.id) || leatherShoe(g));
+      if (leather.length) shoes = leather;
+    }
+    if (!pin.get("outerwear")) {
+      const mids = outers.filter((g) => lockedSet.has(g.id) || coldWetJacket(g));
+      if (mids.length) outers = mids;
+    }
+  }
   const banned = new Set(opts.excludeKeys ?? []);
   const previous = opts.previousIds ?? [];
   const wantOuter = Boolean(opts.requireOuter) || Boolean(pin.get("outerwear")) || f < 62;
@@ -1144,7 +1180,7 @@ export function pickLookWith(garments: Garment[], opts: PickOpts): PickResultDet
     return hit;
   };
   let found = search();
-  if (!found && wetDay && shoes.length !== shoePool.length) {
+  if (!found && wetDay && !coldWet && shoes.length !== shoePool.length) {
     shoes = shoePool;
     found = search();
   }

@@ -12,7 +12,7 @@ register(new URL("../../scripts/ts-ext.mjs", import.meta.url), { parentURL: impo
 
 const { benchPage } = await import("./__fixtures__/lookbook-bench.ts");
 const { colorHardFails } = await import("./color.ts");
-const { jacketRequired } = await import("./stylist/jackets.ts");
+const { countsAsOuter, jacketRequired } = await import("./stylist/jackets.ts");
 const { twinGroups } = await import("./detectors.ts");
 const { leadTop, lookTuckDecision } = await import("./look.ts");
 const { oversizedOf } = await import("./stylist/oversized.ts");
@@ -287,5 +287,52 @@ describe("R11 lookbook outfit rules", { timeout: 600_000 }, () => {
     assert.equal(jacketRequired("weekday", "fall", 72, { wet: false, windy: false }), false);
     assert.equal(jacketRequired("weekday", "fall", 60, { wet: false, windy: false }), true);
     for (const sentence of Object.values(RULE_SENTENCES)) assert.equal(/\b\d+(?:\.\d+)?\s*\/\s*10\b/.test(sentence), false);
+  });
+
+  it("a mild December weekend follows the thermometer", () => {
+    const looks = load("weekend", 65, false, "winter");
+    assert.ok(looks.length > 0);
+    assert.equal(jacketRequired("weekend", "winter", 65, { wet: false, windy: false }), false);
+    assert.equal(jacketRequired("travel", "winter", 65, { wet: false, windy: false }), false);
+    for (const look of looks) {
+      const shearling = look.find((g) => /shearling|sherpa/i.test(`${g.material ?? ""} ${g.name}`) && countsAsOuter(g));
+      assert.equal(shearling, undefined, shearling?.name);
+      assert.equal(look.some((g) => /\bshorts?\b/i.test(`${g.name} ${g.subtype}`)), false);
+      const tops = look.filter((g) => g.category === "top" || g.category === "dress");
+      const linenOnly = tops.length > 0 && tops.every((g) => /linen/i.test(`${g.name} ${g.material ?? ""}`));
+      assert.equal(linenOnly, false);
+      const failed = ruleFails(look, {
+        occasion: "weekend",
+        season: "winter",
+        weatherF: 65,
+        conditions: { highF: 65, wet: false, windy: false },
+        pool: CLOSET,
+      });
+      assert.equal(failed.includes("JKT-COV-2"), false, failed.join(","));
+    }
+  });
+
+  it("a cold wet December weekday wears a non-suede outer", () => {
+    const looks = load("weekday", 38, true, "winter");
+    assert.ok(looks.length > 0);
+    for (const look of looks) {
+      const outer = look.find((g) => countsAsOuter(g));
+      assert.ok(outer, look.map((g) => g.name).join(" · "));
+      assert.equal(/suede|shearling|sherpa/i.test(`${outer!.material ?? ""} ${outer!.name}`), false);
+      assert.equal(/\bknit\b|fleece|cardigan/i.test(`${outer!.material ?? ""} ${outer!.subtype}`), false);
+      const shoe = look.find((g) => g.category === "footwear");
+      assert.ok(shoe);
+      const suede = /suede/i.test(`${shoe!.material ?? ""} ${shoe!.name}`);
+      const failed = ruleFails(look, {
+        occasion: "weekday",
+        season: "winter",
+        weatherF: 38,
+        conditions: { highF: 38, wet: true, windy: false },
+        pool: CLOSET,
+      });
+      assert.equal(failed.includes("JKT-WET-1"), false, look.map((g) => g.name).join(" · "));
+      if (suede) assert.ok(failed.includes("JKT-WET-2"), shoe!.name);
+      else assert.match(`${shoe!.material ?? ""} ${shoe!.name} ${shoe!.subtype}`, /leather|boot/i);
+    }
   });
 });

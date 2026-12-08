@@ -1,4 +1,4 @@
-import { describe, it } from "node:test";
+import { describe, it, mock } from "node:test";
 import assert from "node:assert/strict";
 import {
   buildLookbook,
@@ -18,6 +18,9 @@ import { lookFitsSeason } from "./season.ts";
 import { HOUSE_CHIPS, isUnslottedLock, leadHouse, slotOf } from "./style.ts";
 import { OCCASIONS, SEASONS, type Garment, type Look } from "./types.ts";
 
+
+/** These draws assume a fall day. A December or January clock would dress the fixture as winter. */
+mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-10-14T16:00:00.000Z") });
 function plate(
   partial: Pick<Garment, "id" | "name" | "category" | "subtype"> & Partial<Garment>,
 ): Garment {

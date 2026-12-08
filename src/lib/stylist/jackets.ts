@@ -298,9 +298,15 @@ const DUAL_LAYER: JacketInfo = {
   countsAsJacket: true,
 };
 
+/** Name or subtype, never an id, so any closet's Harrington classifies the same. */
+function harringtonPiece(g: Plate): boolean {
+  return /harrington/i.test(`${g.name ?? ""} ${g.subtype ?? ""}`);
+}
+
 function heuristicFormality(g: Plate, cls: JacketClass): number {
   if (cls === "sport_coat_structured") return 5;
   if (cls === "sport_coat_soft" || cls === "coat") return 4;
+  if (harringtonPiece(g)) return 2;
   const b = blob(g);
   if (hasText(b, ["toggle", "parka", "fleece", "vest"])) return 1;
   if (hasText(b, ["suede", "leather", "corduroy", "plaid", "shearling", "sherpa"])) return 3;
@@ -308,6 +314,7 @@ function heuristicFormality(g: Plate, cls: JacketClass): number {
 }
 
 function heuristicWeight(g: Plate, cls: JacketClass): JacketWeight {
+  if (harringtonPiece(g)) return "light";
   const b = blob(g);
   if ((g.warmth ?? 0) >= 4 || hasText(b, ["shearling", "sherpa", "parka", "overcoat"])) return "heavy";
   if ((g.warmth ?? 0) <= 2 || hasText(b, ["trucker", "overshirt", "zip blouson", "linen", "mint"])) return "light";
@@ -320,7 +327,7 @@ function fromHeuristic(g: Plate): JacketInfo {
   const tailored = jsig(g, "tailored", "outer");
   const coat = jsig(g, "outer_coat", "outer");
   const mid = jsig(g, "mid_layer", "any") && (g.category === "outerwear" || slotOfPlate(g) === "mid" || slotOfPlate(g) === "outer");
-  const named = hasText(blob(g), ["jacket", "blazer", "bomber", "parka", "overshirt", "coat"]);
+  const named = hasText(blob(g), ["jacket", "blazer", "bomber", "parka", "overshirt", "coat"]) || harringtonPiece(g);
   // A hoodie or fleece filed as outerwear is not a jacket. Classification plates override this.
   if (!named && hasText(blob(g), ["hoodie", "sweatshirt", "cardigan", "fleece"])) return NONE;
   if (!tailored && !coat && !mid && !named && g.category !== "outerwear") return NONE;
@@ -334,6 +341,7 @@ function fromHeuristic(g: Plate): JacketInfo {
   let cut: JacketCut = null;
   if (cls?.startsWith("sport_coat")) cut = "tailored";
   else if (cls === "mid") cut = null;
+  else if (harringtonPiece(g)) cut = "waist";
   else if (jsig(g, "roomy_casual_jacket", "outer")) cut = "roomy";
   else if (jsig(g, "waist_casual_jacket", "outer")) cut = "waist";
   else if (jsig(g, "close_light_jacket", "outer") || (g.warmth ?? 3) <= 2) cut = "close_light";
@@ -568,6 +576,25 @@ export function fwEligibleJackets(): string[] {
   return out;
 }
 
+/**
+ * The season jacket rules use. A winter month with a frozen or measured daily high at or
+ * above MILD_WINTER_F dresses as fall. A bucket degree is not a high: pass what jacketTempOf
+ * returns, which is undefined for one. Never turns a season into spring or summer.
+ */
+export function jacketSeason(season: string, highF?: number): string {
+  const sea = season.toLowerCase();
+  if (sea !== "winter") return sea;
+  if (typeof highF === "number" && Number.isFinite(highF) && highF >= WEATHER_THRESHOLDS.MILD_WINTER_F) return "fall";
+  return "winter";
+}
+
+/** Frozen daily high when one was passed, otherwise the jacket temperature. */
+function jacketHigh(ctx: JacketCtx): number | undefined {
+  if (typeof ctx.highF === "number" && Number.isFinite(ctx.highF)) return ctx.highF;
+  if (typeof ctx.tempF === "number" && Number.isFinite(ctx.tempF)) return ctx.tempF;
+  return undefined;
+}
+
 export function jacketRequired(
   occasion: string,
   season: string,
@@ -576,7 +603,7 @@ export function jacketRequired(
 ): boolean {
   const occ = occasion.toLowerCase();
   if (occ === "comfy") return false;
-  const sea = season.toLowerCase();
+  const sea = jacketSeason(season, tempF);
   const wet = cond?.wet === true;
   const windy = cond?.windy === true;
   /* Wind is one step colder for this gate only. Wet fall also puts a jacket on weekend and travel. */
@@ -796,6 +823,9 @@ export function jacketHits(ps: Partial<Record<string, Plate>>, ctx: JacketCtx): 
       const regular = chunky.every(([, g]) => (g.fit ?? "").toLowerCase() === "regular");
       if (info.cut === "roomy") {
         /* roomy is allowed over a chunky knit */
+      } else if (info.cut === "waist" && harringtonPiece(outer)) {
+        /* A Harrington is a light shell. The waist cut's regular-knit allowance is for a trucker. */
+        hit("JKT-LAY-5", "hard", 0, `close or light jacket ${outer.name} over a chunky knit`);
       } else if (info.cut === "waist") {
         if (!regular) hit("JKT-LAY-5", "hard", 0, `waist jacket ${outer.name} over a relaxed chunky knit`);
       } else if (info.cut === "close_light" || (outer.warmth ?? 3) <= 2) {
@@ -851,21 +881,23 @@ export function jacketHits(ps: Partial<Record<string, Plate>>, ctx: JacketCtx): 
   const covered = countsAsOuter(outer);
   const wet = ctx.wet === true;
   const windy = ctx.windy === true;
-  const hardNeed = jacketRequired(occ, season, ctx.tempF, { wet: ctx.wet, windy: ctx.windy });
-  const hot = ctx.tempF != null && ctx.tempF >= 72 && (occ === "weekday" || occ === "out") && !wet && !windy;
+  const high = jacketHigh(ctx);
+  const coatSeason = jacketSeason(season, high);
+  const hardNeed = jacketRequired(occ, season, high, { wet: ctx.wet, windy: ctx.windy });
+  const hot = high != null && high >= 72 && (occ === "weekday" || occ === "out") && !wet && !windy;
   if (!covered) {
-    if (hot && (occ === "weekday" || occ === "out") && (season === "fall" || season === "winter")) {
-      hit("JKT-COV-1", "soft", -10, `${occ}/${season} jacket waived above 72F`);
+    if (hot && (occ === "weekday" || occ === "out") && (coatSeason === "fall" || coatSeason === "winter")) {
+      hit("JKT-COV-1", "soft", -10, `${occ}/${coatSeason} jacket waived above 72F`);
     } else if (hardNeed) {
-      hit("JKT-COV-1", "hard", 0, `${occ}/${season}: no jacket or coat`);
-    } else if (occ === "weekend" && season === "fall") {
+      hit("JKT-COV-1", "hard", 0, `${occ}/${coatSeason}: no jacket or coat`);
+    } else if (occ === "weekend" && coatSeason === "fall") {
       const heavy = [top, mid].some((g) => g && (g.warmth ?? 0) >= 4 && jsig(g, "chunky_knit", g === mid ? "mid" : "top"));
       const weightMid = [top, mid].some((g) => g && jsig(g, "outerwear_weight_mid", g === mid ? "mid" : "top"));
       if (weightMid) {
         /* waived */
       } else if (heavy) hit("JKT-COV-1", "soft", -5, "Weekend/fall: heavy knit, jacket still preferred");
       else hit("JKT-COV-1", "soft", -15, "Weekend/fall: no jacket");
-    } else if (occ === "travel" && season === "fall") {
+    } else if (occ === "travel" && coatSeason === "fall") {
       hit("JKT-COV-1", "soft", -10, "Travel/fall: no jacket");
     }
   }
@@ -874,7 +906,7 @@ export function jacketHits(ps: Partial<Record<string, Plate>>, ctx: JacketCtx): 
   const warmthOuter = outer && mid && sportCoat(outer) && casualCover(mid) ? mid : outer;
   const warmthMid = warmthOuter === mid ? outer : mid;
   const warmthInfo = warmthOuter ? jacketInfo(warmthOuter) : NONE;
-  if (warmthOuter && countsAsOuter(warmthOuter) && season === "winter") {
+  if (warmthOuter && countsAsOuter(warmthOuter) && coatSeason === "winter") {
     const heavy = warmthInfo.weight === "heavy";
     const light = warmthInfo.weight === "light";
     if (!heavy && light && !warmthMid) hit("JKT-COV-2", "soft", -15, `light outer ${warmthOuter.name} with no mid in winter`);
@@ -901,7 +933,7 @@ export function jacketHits(ps: Partial<Record<string, Plate>>, ctx: JacketCtx): 
   if (outer && covered) {
     const heavy = info.weight === "heavy" || hasText(blob(outer), ["shearling", "sherpa"]);
     const warmShearling =
-      season === "fall" &&
+      coatSeason === "fall" &&
       !wet &&
       shearlingOuter(outer) &&
       typeof ctx.highF === "number" &&
@@ -909,12 +941,12 @@ export function jacketHits(ps: Partial<Record<string, Plate>>, ctx: JacketCtx): 
     if (warmShearling) {
       /* A soft hit fails the look, the same as any other soft hit. Probability v2 does not rank by the delta. */
       hit("JKT-COV-3", "soft", -20, `shearling ${outer.name} on a warm fall day`);
-    } else if (heavy && (season === "spring" || season === "summer")) {
-      hit("JKT-COV-3", "hard", 0, `heavy ${outer.name} in ${season}`);
-    } else if (heavy && season === "fall") {
+    } else if (heavy && (coatSeason === "spring" || coatSeason === "summer")) {
+      hit("JKT-COV-3", "hard", 0, `heavy ${outer.name} in ${coatSeason}`);
+    } else if (heavy && coatSeason === "fall") {
       hit("JKT-COV-3", "soft", -5, `heavy ${outer.name} in fall`);
     }
-    if (season === "winter" && hasText(`${blob(outer)} ${(outer.colors ?? []).join(" ")}`, ["mint"])) {
+    if (coatSeason === "winter" && hasText(`${blob(outer)} ${(outer.colors ?? []).join(" ")}`, ["mint"])) {
       hit("JKT-COV-3", "soft", -10, `pastel outer ${outer.name} in winter`);
     }
   }

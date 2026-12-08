@@ -16,7 +16,13 @@ describe("readingToSnap", () => {
   });
 
   it("classifies rain, snow, thunder and the proposed thresholds, and leaves gaps unset", () => {
-    expect(WEATHER_THRESHOLDS).toEqual({ WET_PCT: 50, WIND_MPH: 15, GUST_MPH: 25, WARM_SHEARLING_F: 65 });
+    expect(WEATHER_THRESHOLDS).toEqual({
+      WET_PCT: 50,
+      WIND_MPH: 15,
+      GUST_MPH: 25,
+      WARM_SHEARLING_F: 65,
+      MILD_WINTER_F: 55,
+    });
     const wet = readingToSnap(60, 0, { precipPct: 50, precip: 0, windMaxMph: 14, gustMaxMph: 24 });
     expect(wet?.wet).toBe(true);
     expect(wet?.windy).toBe(false);

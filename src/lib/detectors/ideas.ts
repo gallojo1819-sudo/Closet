@@ -49,7 +49,7 @@ import {
 import { daysIdle, isBrownSuedeOuter, slotOf } from "../style.ts";
 import { jacketChoices, lastResortNote, selectedOuter, type JacketContext } from "../jacket-edit.ts";
 import type { JacketGateConditions } from "../jacket-weather.ts";
-import { jacketInfo, jacketRequired, wearSlot } from "../stylist/jackets.ts";
+import { countsAsOuter, jacketInfo, jacketRequired, jacketSeason, wearSlot } from "../stylist/jackets.ts";
 import { isLegal, relaxTiers, ruleHits } from "../stylist/legal.ts";
 import { oversizedOf } from "../stylist/oversized.ts";
 import { applyAtlas, pieceVetoIds, type TasteMemory } from "../taste.ts";
@@ -553,6 +553,13 @@ type Dresser = {
   theme: (g: Garment, slot: SlotName) => boolean;
   /** A plain dresser: a hero that fails the beam is retried over every open partner. */
   wide?: boolean;
+  /**
+   * A layer the core search can pass over. Keys are already drawn and the try is already
+   * charged, so the page's budget and the winning card stay put. A winter jacket season
+   * fails JKT-COV-2 for a light outer with no mid, and for any non-heavy outer whose
+   * warmth with the top is under 6. This search never builds a mid.
+   */
+  skipLayer?: (layer: Garment, core: readonly Garment[]) => boolean;
 };
 
 type Budget = { tries: number; hero: number };
@@ -608,6 +615,8 @@ function dressHero(
             if (budget.tries <= 0 || budget.hero <= 0) return null;
             budget.tries -= 1;
             budget.hero -= 1;
+            /* The try is spent either way. A layer that cannot pass is not sent through the rules. */
+            if (d.skipLayer?.(layer, core)) continue;
             const pieces = [...core, layer];
             if (d.finalOk(pieces, relax)) return pieces;
           }
@@ -1079,24 +1088,55 @@ function spreadShoes(
     const rowUsed = new Set(looks.flat().map((g) => twins.key(g)));
     rowUsed.delete(twins.key(old));
     const core = look.filter((g) => g.id !== old.id);
-    const relax = waived?.get(lookKey(look)) ?? [];
-    const next = options.find((g) => {
+    const baseRelax = waived?.get(lookKey(look)) ?? [];
+    const fits = (g: Garment, wider: readonly string[]): boolean => {
       if (rowUsed.has(twins.key(g)) || twinCount(counts, twins, g) >= SCREEN_CAP) return false;
       const swapped = [...core, g];
-      if (repeatsShown(shown, swapped) || !d.finalOk(swapped, relax)) return false;
+      if (repeatsShown(shown, swapped) || !d.finalOk(swapped, wider)) return false;
       const lead = leadOf(swapped);
       const was = leadOf(look);
       return !lead || lead.id === was?.id || !led.has(twins.key(lead));
-    });
+    };
+    /* A suede shoe that fails the card's own tier can still take a leather shoe under the next
+       tier of the ladder. The card stays. */
+    let relax = baseRelax;
+    let next = options.find((g) => fits(g, baseRelax));
+    if (!next && wet && suede) {
+      for (const tier of relaxTiers()) {
+        const wider = [...new Set([...baseRelax, ...tier])];
+        const hit = options.find((g) => fits(g, wider));
+        if (!hit) continue;
+        next = hit;
+        relax = wider;
+        break;
+      }
+    }
+    /* Every loafer and boot is already on two cards. A leather sneaker still under the cap
+       keeps the card, and only when the page stays at or under 40% sneakers. */
+    if (!next && wet && suede && (sneakers + (sneakerPiece(old) ? 0 : 1)) / total <= 0.4) {
+      const leatherSneakers = d.shoes.filter(
+        (g) => sneakerPiece(g) && !suedeShoe(g) && /leather/i.test(`${g.material ?? ""} ${g.name ?? ""}`),
+      );
+      const hit = leatherSneakers.find((g) => fits(g, baseRelax));
+      if (hit) next = hit;
+      else {
+        for (const tier of relaxTiers()) {
+          const wider = [...new Set([...baseRelax, ...tier])];
+          const found = leatherSneakers.find((g) => fits(g, wider));
+          if (!found) continue;
+          next = found;
+          relax = wider;
+          break;
+        }
+      }
+    }
     if (!next) continue;
     const was = leadOf(look);
     const swapped = [...core, next];
     looks[spot.i] = swapped;
-    if (waived) {
-      const prev = waived.get(lookKey(look));
-      if (prev) waived.set(lookKey(swapped), prev);
-    }
+    if (waived && (relax.length || baseRelax.length)) waived.set(lookKey(swapped), relax);
     if (sneakerPiece(old) && !sneakerPiece(next)) sneakers -= 1;
+    else if (!sneakerPiece(old) && sneakerPiece(next)) sneakers += 1;
     counts.set(old.id, Math.max(0, (counts.get(old.id) ?? 1) - 1));
     counts.set(next.id, (counts.get(next.id) ?? 0) + 1);
     const now = leadOf(swapped);
@@ -1127,6 +1167,157 @@ function spreadShoes(
 /** Shoes a refill may use after a drop: no sneaker, and no suede on a wet day. */
 function refillShoes(shoes: readonly Garment[], wet: boolean): Garment[] {
   return shoes.filter((g) => !sneakerPiece(g) && !(wet && suedeShoe(g)));
+}
+
+/** The dresser's list for the slot `piece` is worn in. */
+function slotPool(d: Dresser, piece: Garment): Garment[] {
+  if (isOuterPiece(piece)) return d.layers;
+  const slot = slotOf(piece);
+  if (slot === "bottom") return d.bottoms;
+  if (slot === "footwear") return d.shoes;
+  return d.tops;
+}
+
+/**
+ * A wet page can seat one twin on a third card when a strict jacket is chosen past the cap.
+ * Swap that piece for another in the same slot that is still under the cap. The card stays.
+ * Dry pages are not walked: a dry third copy is left as the row built it.
+ */
+function swapOverCap(
+  rows: Garment[][][],
+  d: Dresser,
+  counts: Map<string, number>,
+  twins: Twins,
+  led: Set<string>,
+  leadOf: (pieces: readonly Garment[]) => Garment | null,
+  onScreen: readonly string[],
+  byId: Map<string, Garment>,
+  waived?: Map<string, string[]>,
+): void {
+  const screen = new Map<string, number>();
+  const add = (key: string) => screen.set(key, (screen.get(key) ?? 0) + 1);
+  for (const id of onScreen) {
+    const g = byId.get(id);
+    if (g) add(twins.key(g));
+  }
+  const tiers = relaxTiers();
+  const laterHas = (key: string, rowIndex: number, cardIndex: number): boolean => {
+    for (let r = rowIndex; r < rows.length; r += 1) {
+      const start = r === rowIndex ? cardIndex + 1 : 0;
+      for (let j = start; j < rows[r]!.length; j += 1) {
+        if (rows[r]![j]!.some((g) => twins.key(g) === key)) return true;
+      }
+    }
+    return false;
+  };
+  for (let r = 0; r < rows.length; r += 1) {
+    const row = rows[r]!;
+    for (let i = 0; i < row.length; i += 1) {
+      let look = row[i]!;
+      for (let guard = 0; guard < 4; guard += 1) {
+        const keys = [...new Set(look.map((g) => twins.key(g)))];
+        /* A piece with one seat left, which a later card also wears, gives that seat up when
+           another piece can sit here. The later card keeps it, and neither card is dropped. */
+        const hot = new Set(
+          keys.filter((key) => {
+            const seen = screen.get(key) ?? 0;
+            return seen >= SCREEN_CAP || (seen === SCREEN_CAP - 1 && laterHas(key, r, i));
+          }),
+        );
+        if (!hot.size) break;
+        const piece = look.find((g) => hot.has(twins.key(g)));
+        if (!piece) break;
+        const baseRelax = waived?.get(lookKey(look)) ?? [];
+        const rowUsed = new Set(row.flat().map((g) => twins.key(g)));
+        rowUsed.delete(twins.key(piece));
+        const candidates = slotPool(d, piece)
+          .filter((g) => g.id !== piece.id && !rowUsed.has(twins.key(g)) && (screen.get(twins.key(g)) ?? 0) < SCREEN_CAP && !suedeShoe(g))
+          .sort((a, b) => a.id.localeCompare(b.id));
+        const core = look.filter((g) => g.id !== piece.id);
+        const wasLead = leadOf(look);
+        let swapped: Garment[] | undefined;
+        let relax: string[] = [...baseRelax];
+        const take = (wider: readonly string[]): boolean => {
+          for (const g of candidates) {
+            const next = [...core, g];
+            if (!d.finalOk(next, wider)) continue;
+            const lead = leadOf(next);
+            if (lead && lead.id !== wasLead?.id && led.has(twins.key(lead))) continue;
+            swapped = next;
+            relax = [...wider];
+            return true;
+          }
+          return false;
+        };
+        if (!take(baseRelax)) {
+          for (const tier of tiers) {
+            if (take([...new Set([...baseRelax, ...tier])])) break;
+          }
+        }
+        /* The only legal replacement already leads another card. Move that card onto a
+           different jacket, then this card can take the freed one. Both cards stay. */
+        if (!swapped) {
+          const wider = [...new Set([...baseRelax, ...tiers.at(-1)!])];
+          const blocked = candidates.filter((g) => {
+            if (!d.finalOk([...core, g], wider)) return false;
+            const lead = leadOf([...core, g]);
+            return Boolean(lead && lead.id !== wasLead?.id && led.has(twins.key(lead)));
+          });
+          for (const candidate of blocked) {
+            let freed = false;
+            for (const other of rows) {
+              if (freed) break;
+              for (let j = 0; j < other.length; j += 1) {
+                const card = other[j]!;
+                if (card === look) continue;
+                const lead = leadOf(card);
+                if (!lead || twins.key(lead) !== twins.key(candidate)) continue;
+                const jacket = card.find((g) => isOuterPiece(g)) ?? lead;
+                const otherCore = card.filter((g) => g.id !== jacket.id);
+                const otherUsed = new Set(other.flat().map((g) => twins.key(g)));
+                otherUsed.delete(twins.key(jacket));
+                const otherRelax = waived?.get(lookKey(card)) ?? [];
+                const alt = d.layers
+                  .filter((g) => g.id !== jacket.id && g.id !== candidate.id && !otherUsed.has(twins.key(g)) && (screen.get(twins.key(g)) ?? 0) < SCREEN_CAP && !suedeShoe(g))
+                  .sort((a, b) => a.id.localeCompare(b.id))
+                  .find((g) => {
+                    const next = [...otherCore, g];
+                    if (!d.finalOk(next, otherRelax) && !d.finalOk(next, wider)) return false;
+                    const newLead = leadOf(next);
+                    return !newLead || !led.has(twins.key(newLead)) || twins.key(newLead) === twins.key(jacket);
+                  });
+                if (!alt) continue;
+                const next = [...otherCore, alt];
+                other[j] = next;
+                if (waived && otherRelax.length) waived.set(lookKey(next), otherRelax);
+                counts.set(jacket.id, Math.max(0, (counts.get(jacket.id) ?? 1) - 1));
+                counts.set(alt.id, (counts.get(alt.id) ?? 0) + 1);
+                screen.set(twins.key(jacket), Math.max(0, (screen.get(twins.key(jacket)) ?? 1) - 1));
+                add(twins.key(alt));
+                led.delete(twins.key(lead));
+                const newLead = leadOf(next);
+                if (newLead) led.add(twins.key(newLead));
+                freed = true;
+                break;
+              }
+            }
+            if (freed && take(wider)) break;
+          }
+        }
+        if (!swapped) break;
+        row[i] = swapped;
+        look = swapped;
+        if (waived && (relax.length || baseRelax.length)) waived.set(lookKey(swapped), relax);
+        counts.set(piece.id, Math.max(0, (counts.get(piece.id) ?? 1) - 1));
+        const nowPiece = swapped.find((g) => !core.some((c) => c.id === g.id));
+        if (nowPiece) counts.set(nowPiece.id, (counts.get(nowPiece.id) ?? 0) + 1);
+        if (wasLead) led.delete(twins.key(wasLead));
+        const nowLead = leadOf(swapped);
+        if (nowLead) led.add(twins.key(nowLead));
+      }
+      for (const g of look) add(twins.key(g));
+    }
+  }
 }
 
 /**
@@ -1255,6 +1446,7 @@ function cellDresser(
   conditions?: JacketGateConditions,
 ): Dresser {
   const needJacket = jacketNeed(occasion, season, weatherF, conditions);
+  const skipLayer = hopelessWinterOuter(season, weatherF, conditions);
   /* A jacket theme: only a jacket may be the layer, and no card goes without one. */
   const jacket = cellKit.jacketTheme(cell);
   const owed = cellKit.layerOwed(cell);
@@ -1276,11 +1468,34 @@ function cellDresser(
         : -1,
     bareOk: () => !needJacket && !jacket,
     theme: (g, slot) => isTheme(cell, g, slot),
+    ...(skipLayer ? { skipLayer } : {}),
   };
 }
 
 /** The forgotten row has no cell: the shared hard rules, the occasion and season gates, then isLegal. */
 const PLAIN_CELL = { key: "", tuck: "", ban: [], fails: [] } as unknown as Cell;
+
+/**
+ * Outers this search cannot pass on a winter jacket season. The core has no mid, so a light
+ * counting outer fails JKT-COV-2, and so does any non-heavy outer whose warmth plus the top
+ * is under 6. The caller still draws their keys and still charges the try.
+ */
+function hopelessWinterOuter(
+  season: string,
+  weatherF: number | undefined,
+  conditions?: JacketGateConditions,
+): ((layer: Garment, core: readonly Garment[]) => boolean) | undefined {
+  const high = typeof conditions?.highF === "number" && Number.isFinite(conditions.highF) ? conditions.highF : weatherF;
+  if (jacketSeason(season, high) !== "winter") return undefined;
+  return (layer, core) => {
+    if (!countsAsOuter(layer)) return false;
+    const weight = jacketInfo(layer).weight;
+    if (weight === "heavy") return false;
+    if (weight === "light") return true;
+    const top = core.find((g) => isTopPiece(g));
+    return (top?.warmth ?? 0) + (layer.warmth ?? 0) < 6;
+  };
+}
 
 /** Jacket gate. With no conditions this is jacketRequired(occasion, season, weatherF). */
 function jacketNeed(
@@ -1320,6 +1535,7 @@ function forgottenDresser(
   conditions?: JacketGateConditions,
 ): Dresser {
   const needJacket = jacketNeed(occasion, season, weatherF, conditions);
+  const skipLayer = hopelessWinterOuter(season, weatherF, conditions);
   const colorOk = (pieces: Garment[]) => !color || lookHasColor(pieces, color);
   const cheap = (pieces: Garment[]) =>
     new Set(pieces.map((g) => g.id)).size === pieces.length &&
@@ -1339,6 +1555,7 @@ function forgottenDresser(
     tierOf: (pieces) => (cheap(pieces) && colorOk(pieces) ? cellKit.ruleTier(pieces, occasion, season, weatherF, conditions) : -1),
     bareOk: () => !needJacket,
     theme: (g) => forgotten.has(g.id),
+    ...(skipLayer ? { skipLayer } : {}),
   };
 }
 
@@ -1673,6 +1890,8 @@ export function rowWays(ways: Way[], garments: Garment[], ctx: IdeaContext): Way
   const shoeDresser = plainDresser(live, occasion, season, weatherF, color, pool, undefined, false, conditions);
   const beforeLengths = shoeRows.map((row) => row.length);
   const wet = conditions?.wet === true;
+  /* Before the shoe pass, so a jacket move still sees the card the row built. */
+  if (wet) swapOverCap(shoeRows, shoeDresser, counts, twins, led, leadPiece, ctx.onScreen ?? [], byId, waived);
   spreadShoes(
     shoeRows,
     shoeDresser,
@@ -1781,6 +2000,7 @@ function plainDresser(
   conditions?: JacketGateConditions,
 ): Dresser {
   const needJacket = jacketNeed(occasion, season, weatherF, conditions);
+  const skipLayer = hopelessWinterOuter(season, weatherF, conditions);
   const colorOk = (pieces: Garment[]) => !color || lookHasColor(pieces, color);
   const tasteOk = (pieces: Garment[]) => {
     if (!taste || !taste.vetoes.length) return true;
@@ -1806,6 +2026,7 @@ function plainDresser(
     bareOk: () => bare || !needJacket,
     theme: () => true,
     wide: true,
+    ...(skipLayer ? { skipLayer } : {}),
   };
 }
 
@@ -2005,6 +2226,7 @@ function pairableIn(scope: string, hero: Garment, d: Dresser, budget: Budget): b
             if (budget.tries <= 0) break search;
             budget.tries -= 1;
             budget.hero -= 1;
+            if (d.skipLayer?.(layer, core)) continue;
             if (consider([...core, layer])) break search;
           }
         }
