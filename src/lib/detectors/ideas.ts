@@ -1114,11 +1114,11 @@ function spreadShoes(
       led.add(twins.key(now));
     }
   }
-  const drop = (want: (look: Garment[]) => boolean, whileOver: () => boolean) => {
+  const drop = (want: (look: Garment[]) => boolean, whileOver: () => boolean, keepOne: boolean) => {
     for (let r = rows.length - 1; r >= 0 && whileOver(); r -= 1) {
       if (!dropRow(r)) continue;
       const looks = rows[r]!;
-      for (let i = looks.length - 1; i >= 0 && whileOver() && looks.length > 1; i -= 1) {
+      for (let i = looks.length - 1; i >= 0 && whileOver() && (!keepOne || looks.length > 1); i -= 1) {
         const look = looks[i]!;
         if (!want(look)) continue;
         looks.splice(i, 1);
@@ -1128,9 +1128,10 @@ function spreadShoes(
       }
     }
   };
-  /* A sneaker card that nothing legal can replace is left off, so the page stays at or under 40%. */
-  drop((look) => look.some(sneakerPiece), over);
-  if (wet) drop((look) => look.some(suedeShoe), () => rows.some((looks) => looks.some((look) => look.some(suedeShoe))));
+  /* A sneaker card that nothing legal can replace is left off, so the page stays at or under 40%.
+     A wet page keeps no suede shoe, including when that card is the last one in its row. */
+  drop((look) => look.some(sneakerPiece), over, true);
+  if (wet) drop((look) => look.some(suedeShoe), () => rows.some((looks) => looks.some((look) => look.some(suedeShoe))), false);
 }
 
 /** Shoes a refill may use after a drop: no sneaker, and no suede on a wet day. */
@@ -1211,6 +1212,8 @@ export function preferStrictJackets(
     let replaced: Garment[] | undefined;
     const accept = (candidate: Garment, busy: boolean) => {
       if (candidate.id === jacket.id || wornUnder(candidate, jacket.id)) return false;
+      /* One jacket on one card of this row. A later card keeps its own jacket rather than repeating this one. */
+      if (looks.some((row, index) => index !== i && row.some((g) => keyOf(g) === keyOf(candidate)))) return false;
       /* A full cap ranks this jacket later. It does not take the jacket off the list. */
       const leads = book?.led && book.twins ? book.led.has(book.twins.key(candidate)) : false;
       if (!busy && leads) return false;
@@ -1751,6 +1754,33 @@ export function rowWays(ways: Way[], garments: Garment[], ctx: IdeaContext): Way
     row.splice(0, row.length, ...restored);
   }
   breakHeld(shoeRows, shoeDresser, ctx.rotation, twins, waived);
+  /* The week is already on screen (leadIds). A strict-jacket swap may seat a piece past
+     SCREEN_CAP. Leave that later card out. A row that still has cards ships short. */
+  if (ctx.leadIds) {
+    const screen = new Map<string, number>();
+    for (const id of ctx.onScreen ?? []) {
+      const g = byId.get(id);
+      if (!g) continue;
+      const key = twins.key(g);
+      screen.set(key, (screen.get(key) ?? 0) + 1);
+    }
+    for (const way of out) {
+      const looks = way.looks[occasion] ?? [];
+      const kept: Garment[][] = [];
+      for (const look of looks) {
+        const keys = [...new Set(look.map((g) => twins.key(g)))];
+        if (keys.some((key) => (screen.get(key) ?? 0) >= SCREEN_CAP)) continue;
+        for (const key of keys) screen.set(key, (screen.get(key) ?? 0) + 1);
+        kept.push(look);
+      }
+      if (kept.length === looks.length) continue;
+      looks.splice(0, looks.length, ...kept);
+      if (kept[0]) way.pieces = kept[0]!;
+    }
+  }
+  for (let w = out.length - 1; w >= 0; w -= 1) {
+    if ((out[w]!.looks[occasion] ?? []).length === 0) out.splice(w, 1);
+  }
   return out;
 }
 
