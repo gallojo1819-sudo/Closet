@@ -389,7 +389,7 @@ describe("December jacket weather", () => {
 
   it("a cold wet day puts a knit under a non-suede mid jacket", () => {
     const weather = dailyPickWeather("winter", { highF: 40, wet: true, windy: false });
-    const knitUnder = (g: Garment) => nonCollaredKnit(g) || cardiganPiece(g);
+    const knitUnder = (g: Parameters<typeof nonCollaredKnit>[0]) => nonCollaredKnit(g) || cardiganPiece(g);
     for (const occasion of ["weekday", "weekend", "out", "travel"] as const) {
       for (let salt = 0; salt < 24; salt += 1) {
         const where = `${occasion} salt ${salt}`;
