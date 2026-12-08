@@ -1212,8 +1212,6 @@ export function preferStrictJackets(
     let replaced: Garment[] | undefined;
     const accept = (candidate: Garment, busy: boolean) => {
       if (candidate.id === jacket.id || wornUnder(candidate, jacket.id)) return false;
-      /* One jacket on one card of this row. A later card keeps its own jacket rather than repeating this one. */
-      if (looks.some((row, index) => index !== i && row.some((g) => keyOf(g) === keyOf(candidate)))) return false;
       /* A full cap ranks this jacket later. It does not take the jacket off the list. */
       const leads = book?.led && book.twins ? book.led.has(book.twins.key(candidate)) : false;
       if (!busy && leads) return false;
