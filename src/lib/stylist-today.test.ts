@@ -15,10 +15,11 @@ import { answerTodayAsk, asksAboutToday, swapBaseIds } from "./stylist-page.ts";
 import { recordStylistQuestion, restoreIfAskWrote } from "./stylist-thread.ts";
 import { dailyPickWeather } from "./daily-pick.ts";
 import { pickDropIds, pickDropWith, rerollWeather } from "./drop-pick.ts";
+import { cardiganPiece, nonCollaredKnit } from "./outfit-rules.ts";
 import { lookFitsSeason, pieceFitsSeason } from "./season.ts";
 import { isTrueOuter, slotOf } from "./style.ts";
 import { DELETED_SNEAKERS } from "./stylist/deleted.ts";
-import { countsAsOuter } from "./stylist/jackets.ts";
+import { countsAsOuter, jacketInfo, slotPieces } from "./stylist/jackets.ts";
 import { ruleFails } from "./stylist/legal.ts";
 import { todayLookIds, todayLookPieces } from "./today-look.ts";
 import { todaySuggestions } from "./today-suggest.ts";
@@ -383,6 +384,39 @@ describe("December jacket weather", () => {
       });
       expect(failed, occasion).toEqual([]);
       expect(picked.relaxed, occasion).not.toContain("JKT-WET-1");
+    }
+  }, 180_000);
+
+  it("a cold wet day puts a knit under a non-suede mid jacket", () => {
+    const weather = dailyPickWeather("winter", { highF: 40, wet: true, windy: false });
+    const knitUnder = (g: Garment) => nonCollaredKnit(g) || cardiganPiece(g);
+    for (const occasion of ["weekday", "weekend", "out", "travel"] as const) {
+      for (let salt = 0; salt < 24; salt += 1) {
+        const where = `${occasion} salt ${salt}`;
+        const picked = pickDropWith(CLOSET, weather, occasion, { salt, season: "winter", today: COLD_DAY });
+        expect(picked.ids.length, where).toBeGreaterThanOrEqual(3);
+        for (const id of DELETED_SNEAKERS) expect(picked.ids, where).not.toContain(id);
+        const look = owned(picked.ids);
+        expect(look.some(nap), where).toBe(false);
+        const slots = slotPieces(look);
+        const under = slots.mid ?? slots.top;
+        expect(under && knitUnder(under), where).toBe(true);
+        const outer = look.find((g) => countsAsOuter(g));
+        expect(outer, where).toBeTruthy();
+        expect(nap(outer!), where).toBe(false);
+        expect(jacketInfo(outer!).weight, where).toBe("mid");
+        const shoe = look.find((g) => slotOf(g) === "footwear");
+        expect(shoe && leatherShoe(shoe), where).toBe(true);
+        const failed = ruleFails(look, {
+          occasion,
+          season: "winter",
+          weatherF: 40,
+          conditions: { highF: 40, wet: true, windy: false },
+          pool: CLOSET,
+          relax: picked.relaxed,
+        });
+        expect(failed, where).toEqual([]);
+      }
     }
   }, 180_000);
 
