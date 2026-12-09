@@ -5,13 +5,22 @@
  * fails and is not a listed known engine gap fails the test with its problems; so does a listed
  * gap whose pass condition now holds.
  */
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { LIVE_SNAPSHOT_COUNT } from "../__fixtures__/snapshot.ts";
 import { reportTable, runBench, SCENARIOS, SKIPPED, summaryLine } from "./bench.ts";
 
 const PLAN_RUN = [...Array.from({ length: 21 }, (_, i) => i + 1), 28, 29];
 
 describe("closet-bench (scripted)", () => {
+  /* The scenarios were written against an October closet. Dec 9 is winter, and the mule row then finds no fall dinner look. */
+  beforeAll(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-10-14T16:00:00.000Z"));
+  });
+  afterAll(() => {
+    vi.useRealTimers();
+  });
+
   it("numbers the scenarios as the plan's Closet-bench table does: 1-21, 28 and 29 run, 22-27 and 30 skipped", () => {
     const run = [...new Set(SCENARIOS.map((s) => s.n))];
     expect(run).toEqual(PLAN_RUN);

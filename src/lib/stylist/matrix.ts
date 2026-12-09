@@ -9,6 +9,7 @@
 import { approvedProfile } from "../house-profiles/load.ts";
 import { gateOff, primaryKey } from "../house-profiles/evaluate.ts";
 import { HOUSES, type House } from "../houses.ts";
+import { readPool } from "../garment-read.ts";
 import type { Garment, Occasion, Season } from "../types.ts";
 import { canonTokens } from "./colorChip.ts";
 import { clashes } from "../style.ts";
@@ -774,19 +775,20 @@ function capAllJackets(
 type SavedMatrix = { matrix: Matrix; jackets: [string, number][] };
 
 export function buildHouseMatrix(garments: Garment[], occasion: Occasion | string, season: Season | string): Matrix {
-  const key = `${occasion}|${season}|${garmentKey(garments)}`;
+  const pool = readPool(garments);
+  const key = `${occasion}|${season}|${garmentKey(pool)}`;
   const hit = CACHE.get(key);
   if (hit) return hit;
   const forbid = new Map<string, string>();
   const sibling = siblingOf(occasion, season);
   if (sibling) {
-    const other = buildHouseMatrix(garments, sibling.occasion, sibling.season);
+    const other = buildHouseMatrix(pool, sibling.occasion, sibling.season);
     for (const house of HOUSES) {
       const looks = other.houses[house]?.looks ?? [];
       if (looks.length >= 3) forbid.set(house, looks.map((l) => coreOf(l)).join("||"));
     }
   }
-  const matrix = savedOrBuilt(garments, occasion, season, forbid);
+  const matrix = savedOrBuilt(pool, occasion, season, forbid);
   CACHE.set(key, matrix);
   if (CACHE.size > 12) {
     const first = CACHE.keys().next().value;

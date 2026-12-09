@@ -15,6 +15,7 @@
  * relaxed in `ctx.relax` and reports them.
  */
 import { harmony } from "../color.ts";
+import { readPool } from "../garment-read.ts";
 import { lookFitsOccasion } from "../occasion-gate.ts";
 import { clashes, occasionFails, sameScaleChecks, seasonFails, slotOf, trendFails } from "../style.ts";
 import type { Garment, Occasion, Season } from "../types.ts";
@@ -163,12 +164,13 @@ function houseVerdict(ps: Partial<Record<string, Plate>>, ctx: LegalCtx): { pass
 }
 
 export function isLegal(pieces: Garment[], ctx: LegalCtx): boolean {
-  if (pieces.length < 3) return false;
-  if (coatSharesLookWithGraphic(pieces)) return false;
-  if (shortOuterHits(pieces).length) return false;
-  if (deletedSneaker(pieces.map((p) => p.id))) return false;
-  if (clashes(pieces)) return false;
-  const ps = slotted(pieces);
+  const view = readPool(pieces);
+  if (view.length < 3) return false;
+  if (coatSharesLookWithGraphic(view)) return false;
+  if (shortOuterHits(view).length) return false;
+  if (deletedSneaker(view.map((p) => p.id))) return false;
+  if (clashes(view)) return false;
+  const ps = slotted(view);
   if (!ps.top || !ps.bottom || !ps.shoe) return false;
   if (!houseVerdict(ps, ctx).passed) return false;
   if (activeHits(ps, ctx).some((h) => h.severity === "hard")) return false;
@@ -211,6 +213,7 @@ export type RuleHits = {
  * scale, colour harmony and the blazer-casual check are soft).
  */
 export function ruleHits(pieces: Garment[], ctx: RuleCtx): RuleHits {
+  const view = readPool(pieces);
   const hard: string[] = [];
   const soft: string[] = [];
   const pushHard = (id: string) => {
@@ -219,13 +222,13 @@ export function ruleHits(pieces: Garment[], ctx: RuleCtx): RuleHits {
   const pushSoft = (id: string) => {
     if (!soft.includes(id) && !hard.includes(id)) soft.push(id);
   };
-  const ps = slotted(pieces);
-  if (pieces.length < 3 || !ps.top || !ps.bottom || !ps.shoe) pushHard("SLOTS");
-  if (new Set(pieces.map((p) => p.id)).size !== pieces.length || slotsOverfull(pieces)) pushHard("SLOTS");
-  if (deletedSneaker(pieces.map((p) => p.id))) pushHard("DELETED");
-  if (clashes(pieces)) pushHard("CLASH");
-  if (coatSharesLookWithGraphic(pieces)) pushHard("GRAPHIC-COAT");
-  for (const id of shortOuterHits(pieces)) pushHard(id);
+  const ps = slotted(view);
+  if (view.length < 3 || !ps.top || !ps.bottom || !ps.shoe) pushHard("SLOTS");
+  if (new Set(view.map((p) => p.id)).size !== view.length || slotsOverfull(view)) pushHard("SLOTS");
+  if (deletedSneaker(view.map((p) => p.id))) pushHard("DELETED");
+  if (clashes(view)) pushHard("CLASH");
+  if (coatSharesLookWithGraphic(view)) pushHard("GRAPHIC-COAT");
+  for (const id of shortOuterHits(view)) pushHard(id);
   const verdict = houseVerdict(ps, ctx);
   if (ctx.house && !verdict.passed) {
     for (const id of verdict.eval?.hardFails ?? []) pushHard(id);
@@ -245,17 +248,17 @@ export function ruleHits(pieces: Garment[], ctx: RuleCtx): RuleHits {
   const occasion = String(ctx.occasion) as Occasion;
   const f = measuredF(ctx);
   /* The chapter's own gate (occasion-gate.ts): what weekday, out, weekend, comfy and travel admit. */
-  if (!lookFitsOccasion(pieces, occasion, ctx.pool, ctx.house ?? undefined, { wideWeekdayTops: true })) pushHard("OCC-GATE");
-  for (const id of occasionFails(pieces, occasion, f)) pushHard(id);
-  for (const id of seasonFails(pieces, season, f, ctx.pool, ctx.conditions?.highF)) pushHard(id);
-  if (sameScaleChecks(pieces)) pushSoft("PATTERN-SCALE");
-  if (harmony(pieces, { occasion, ...(f !== undefined ? { f } : {}) }) < 0) pushSoft("COLOR-HARMONY");
-  for (const id of trendFails(pieces)) pushSoft(id);
+  if (!lookFitsOccasion(view, occasion, ctx.pool, ctx.house ?? undefined, { wideWeekdayTops: true })) pushHard("OCC-GATE");
+  for (const id of occasionFails(view, occasion, f)) pushHard(id);
+  for (const id of seasonFails(view, season, f, ctx.pool, ctx.conditions?.highF)) pushHard(id);
+  if (sameScaleChecks(view)) pushSoft("PATTERN-SCALE");
+  if (harmony(view, { occasion, ...(f !== undefined ? { f } : {}) }) < 0) pushSoft("COLOR-HARMONY");
+  for (const id of trendFails(view)) pushSoft(id);
   if (ctx.taste) {
     const locked = new Set(ctx.lockedIds ?? []);
     const vetoed = pieceVetoIds(ctx.taste);
-    if (pieces.some((g) => vetoed.has(g.id) && !locked.has(g.id))) pushHard("VETO-PIECE");
-    if (pairingBlocked(pieces, ctx.taste) && !pieces.some((g) => locked.has(g.id))) pushSoft("VETO-PAIR");
+    if (view.some((g) => vetoed.has(g.id) && !locked.has(g.id))) pushHard("VETO-PIECE");
+    if (pairingBlocked(view, ctx.taste) && !view.some((g) => locked.has(g.id))) pushSoft("VETO-PAIR");
   }
   const soft2 = soft.filter((id) => !hard.includes(id));
   return { hard, soft: soft2 };

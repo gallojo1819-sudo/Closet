@@ -1,8 +1,12 @@
 /**
  * Attribute checks for the Lookbook outfit rules. A piece qualifies by its
- * name, subtype, material, colour and warmth. No stored id is read here.
+ * name, subtype, material, colour and warmth. When the piece has an id, the
+ * photo-checked read correction is what those words are (garment-read.ts).
  */
+import { readGarment } from "./garment-read.ts";
+
 type Cloth = {
+  id?: string;
   name?: string;
   subtype?: string;
   material?: string;
@@ -13,7 +17,8 @@ type Cloth = {
 };
 
 function blob(g: Cloth): string {
-  return `${g.subtype ?? ""} ${g.name ?? ""} ${g.material ?? ""} ${g.notes ?? ""}`.toLowerCase();
+  const view = g.id ? readGarment({ ...g, id: g.id }) : g;
+  return `${view.subtype ?? ""} ${view.name ?? ""} ${view.material ?? ""} ${view.notes ?? ""}`.toLowerCase();
 }
 
 export function sportCoatPiece(g: Cloth): boolean {

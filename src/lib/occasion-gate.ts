@@ -5,6 +5,7 @@
  * 2026): no occasion bans loafers from that look family. Pure: relative imports only.
  */
 import { garmentMemo } from "./garment-memo.ts";
+import { readGarment } from "./garment-read.ts";
 import { shoeFamily, type House } from "./houses.ts";
 import {
   clashes,
@@ -27,7 +28,8 @@ function pieceBlob(g: Garment): string {
 }
 
 function buildPieceBlob(g: Garment): string {
-  return `${g.subtype} ${g.name} ${g.notes ?? ""}`.toLowerCase();
+  const view = readGarment(g);
+  return `${view.subtype} ${view.name} ${view.notes ?? ""}`.toLowerCase();
 }
 
 function lookBlob(pieces: Garment[]): string {

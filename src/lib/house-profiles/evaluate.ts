@@ -2,7 +2,10 @@
  * Port of house-profiles-src/build.py matching + evaluate (lines 16–52, 173–291)
  * and enumerate scoring (297–331). Keywords come from each approved profile.
  * Match is word-start, case-insensitive, over name | subtype | material. Never notes.
+ * `readGarment` runs before the slot and the text, so a photo-checked id is classified
+ * on its corrected type (garment-read.ts).
  */
+import { readGarment } from "../garment-read.ts";
 
 export type Plate = {
   id: string;
@@ -97,13 +100,17 @@ export function legacyChipOf(profile: { legacy_chip?: string | null }): string |
 /** name | subtype | material. Never notes. */
 export function blob(g: Plate): string {
   const m = memoOf(g);
-  m.blob ??= [g.name ?? "", g.subtype ?? "", g.material ?? ""].join(" | ").toLowerCase();
+  if (m.blob === undefined) {
+    const view = readGarment(g);
+    m.blob = [view.name ?? "", view.subtype ?? "", view.material ?? ""].join(" | ").toLowerCase();
+  }
   return m.blob;
 }
 
 export function slotOfPlate(g: Plate): string {
-  const cat = g.category;
-  const b = blob(g);
+  const view = readGarment(g);
+  const cat = view.category;
+  const b = blob(view);
   if (cat === "outerwear" && hasText(b, ["cardigan", "fleece", "vest", "gilet", "zip sweater", "zip-up knit"])) {
     return "mid";
   }
@@ -218,7 +225,10 @@ function sameList(a: string[], b: string[] | undefined): boolean {
 
 export function colorText(g: Plate): string {
   const m = memoOf(g);
-  m.color ??= (g.colors ?? []).join(" ").toLowerCase();
+  if (m.color === undefined) {
+    const colors = readGarment(g).colors ?? g.colors;
+    m.color = (colors ?? []).join(" ").toLowerCase();
+  }
   return m.color;
 }
 

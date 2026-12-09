@@ -233,9 +233,13 @@ const isSneaker = (g: Garment): boolean => /sneaker/i.test(`${g.subtype ?? ""} $
 const isDistressed = (g: Garment): boolean => /distress/i.test(`${g.subtype ?? ""} ${g.name}`);
 const isFleece = (g: Garment): boolean => /fleece/i.test(`${g.material ?? ""} ${g.subtype ?? ""} ${g.name}`);
 const isDressTop = (g: Garment): boolean => /dress shirt|oxford|button-down|blazer|sport coat/i.test(`${g.subtype ?? ""} ${g.name}`);
-const isShirtOrFineKnit = (g: Garment): boolean =>
-  (slotOf(g) === "top" && /shirt|polo|button|henley|oxford/i.test(`${g.subtype ?? ""} ${g.name}`)) ||
-  (slotOf(g) === "top" && /knit|sweater/i.test(`${g.subtype ?? ""} ${g.name} ${g.material ?? ""}`) && g.warmth <= 2);
+const isShirtOrFineKnit = (g: Garment): boolean => {
+  const text = `${g.subtype ?? ""} ${g.name} ${g.material ?? ""}`;
+  if (slotOf(g) !== "top") return false;
+  if (/shirt|polo|button|henley|oxford/i.test(text)) return true;
+  /* A knit the blazer rule accepts: not a cable, a chunky, or a hoodie. Warmth 2 was the old fine-knit cut. */
+  return /knit|sweater/i.test(text) && !/cable|chunky|fair\s*isle/i.test(text) && !/hoodie|sweatshirt/i.test(text);
+};
 
 function firstStepData(run: AssistantRun, name: string): any {
   const step = run.steps.find((s) => s.call.name === name && s.result.ok);

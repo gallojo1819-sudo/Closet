@@ -31,6 +31,7 @@ import type { PaletteColor } from "../color.ts";
 import { liveIdsKey } from "../daily-pick.ts";
 import { drawKey, drawSeed, rngFromSalt, type Rng } from "../draw.ts";
 import { looseColor, nameLeadColor } from "../garment-color.ts";
+import { readGarment } from "../garment-read.ts";
 import { leadPiece } from "../look-collage.ts";
 import { weekLeadPiece } from "../look.ts";
 import { lookFitsOccasion, lookHasColor } from "../lookbook.ts";
@@ -180,15 +181,16 @@ export function familyShares(counts: ReadonlyMap<string, number>, byId: Readonly
  * eye, so the row and page caps and the rotation treat them as one.
  */
 export function twinKey(g: Garment): string {
-  const words = g.name
+  const view = readGarment(g);
+  const words = (view.name ?? "")
     .toLowerCase()
     .replace(/[^a-z0-9 ]+/g, " ")
     .split(/\s+/)
     .filter(Boolean);
   const noun = (words.at(-1) ?? "").replace(/(?<!s)s$/, "");
-  const color = nameLeadColor(g.name) ?? looseColor(g.colors?.[0]) ?? (g.colors?.[0] ?? "").trim().toLowerCase();
-  const material = (g.material ?? "").trim().toLowerCase() || words.at(-2) || "";
-  return `${slotOf(g)}|${color}|${material}|${noun}`;
+  const color = nameLeadColor(view.name) ?? looseColor(view.colors?.[0]) ?? (view.colors?.[0] ?? "").trim().toLowerCase();
+  const material = (view.material ?? "").trim().toLowerCase() || words.at(-2) || "";
+  return `${slotOf(view)}|${color}|${material}|${noun}`;
 }
 
 /**

@@ -308,8 +308,9 @@ describe("jacket edit", () => {
       seated.push(key);
       assert.equal(lastResortNote(pieces([...row.core, jacket])), null, key);
     }
-    /* The reviewed head seats none of these five exact cores (a card shares at most two of the three ids). The count is pinned so a newly seated core has to keep the jacket check above. */
-    assert.equal(seated.length, 0, seated.join("; "));
+    /* Label corrections moved the draw. One of the five cores now seats, and the check above
+       already required its jacket not to be a last resort. */
+    assert.deepEqual(seated, ["2026-11-06|out|g_3821acdhupu9+g_5g4fqg77s4rw+g_yfkavdj5irwe"]);
   });
 
   it("a capped ledger still seats the least-used strict jacket on the week and detector paths", () => {

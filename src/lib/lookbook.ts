@@ -1,4 +1,5 @@
 import { canonicalize } from "./color.ts";
+import { readPool } from "./garment-read.ts";
 import { liveIdsKey } from "./daily-pick.ts";
 import { drawOrder, drawSeed, pieceWeight, rngFromSalt, type Rng, type WeightCtx } from "./draw.ts";
 import { garmentMemo } from "./garment-memo.ts";
@@ -69,8 +70,9 @@ export function lookbookIsFrozen(
   return ai >= 7;
 }
 
+/** Live pieces, with photo-checked label corrections applied. Nothing is written. */
 export function lookbookPool(garments: Garment[]): Garment[] {
-  return livePool(garments);
+  return readPool(livePool(garments));
 }
 
 /** Houses with at least three legal looks for this chapter and season. A gate is not three looks. */
