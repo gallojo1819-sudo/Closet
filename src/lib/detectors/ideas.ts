@@ -47,6 +47,7 @@ import {
   suedeShoe,
 } from "../outfit-rules.ts";
 import { daysIdle, isBrownSuedeOuter, slotOf } from "../style.ts";
+import { garmentForFamily, isStyleFamily, pieceCanJoin, type StyleFamily } from "../style-family.ts";
 import { jacketChoices, lastResortNote, selectedOuter, type JacketContext } from "../jacket-edit.ts";
 import type { JacketGateConditions } from "../jacket-weather.ts";
 import { countsAsOuter, jacketInfo, jacketRequired, jacketSeason, wearSlot } from "../stylist/jackets.ts";
@@ -1654,8 +1655,16 @@ function forgottenWay(
  * same season and jacket rules), so a thin closet still shows what it has. The usual way asks usualFromCloset as before. A
  * "Forgotten pieces" row closes the list when three cards of forgotten pieces are legal.
  */
+/** Corrected, family-eligible pieces when the chip is a family. The stored garments are not written. */
+function rackForFamily(garments: Garment[], occasion: string): Garment[] {
+  if (!isStyleFamily(occasion)) return garments;
+  const family: StyleFamily = occasion;
+  return garments.map(garmentForFamily).filter((g) => pieceCanJoin(g, family, slotOf(g)));
+}
+
 export function rowWays(ways: Way[], garments: Garment[], ctx: IdeaContext): Way[] {
   const occasion = (ctx.occasion || "weekday") as Occasion;
+  garments = rackForFamily(garments, String(ctx.occasion || occasion));
   const season = (ctx.season || "fall") as Season;
   const color = ctx.color ?? null;
   const weatherF = finiteTemp(ctx.weatherF);
@@ -2281,6 +2290,7 @@ export function weekRotationRow(
   ctx: IdeaContext & { cap?: number; taste?: TasteMemory },
 ): WeekRotation {
   const occasion = (ctx.occasion || "weekday") as Occasion;
+  garments = rackForFamily(garments, String(ctx.occasion || occasion));
   const season = (ctx.season || "fall") as Season;
   const color = ctx.color ?? null;
   const weatherF = finiteTemp(ctx.weatherF);

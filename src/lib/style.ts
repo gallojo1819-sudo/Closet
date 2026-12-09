@@ -22,6 +22,7 @@ import { countsAsOuter, jacketInfo, jeansWithBlazer, slotPieces, wearSlot } from
 import { JACKET_COVER_IDS, needsJacketOnly, pieceRuleFails, relaxTiers, ruleFails, type RuleCtx } from "./stylist/legal.ts";
 import { wordsCategory } from "./camera-tag.ts";
 import { livePool } from "./rack.ts";
+import { garmentForFamily, isStyleFamily, pieceCanJoin, type StyleFamily } from "./style-family.ts";
 import { onlyTopIsUntucked } from "./tuck.ts";
 import { pieceVetoIds, type TasteMemory } from "./taste.ts";
 import {
@@ -824,7 +825,13 @@ export function pickTrueOuter(outers: Garment[], core: Garment[], opts: OuterDra
 
 export type PickOpts = {
   weather?: WeatherSnap;
-  occasion: Occasion;
+  /**
+   * The chapter. A StyleFamily id generates that family. Weekday, out, weekend,
+   * comfy and travel stay the old chapters.
+   */
+  occasion: Occasion | StyleFamily;
+  /** Set when the chip is a family and `occasion` is still an old id. The family wins. */
+  family?: StyleFamily;
   /** The season bucket; from the weather (or the calendar) when absent. */
   season?: Season;
   /** Last drop's ids: a Skip changes at least minSlotChange slots from them when it can. */
@@ -929,7 +936,10 @@ function coldWetJacket(g: Garment): boolean {
  * per-piece rule (a hoodie on a weekday) is passed over at once. Empty ids mean nothing legal.
  */
 export function pickLookWith(garments: Garment[], opts: PickOpts): PickResultDetail {
-  const pool = livePool(garments);
+  const family = opts.family ?? (isStyleFamily(opts.occasion) ? opts.occasion : null);
+  /* Corrected types for the draw only. The caller's garments are not written. */
+  const source = family ? garments.map(garmentForFamily) : garments;
+  const pool = livePool(source);
   const rng = rngFromSalt(opts.salt ?? 1);
   const lockedSet = new Set(opts.lockedIds ?? []);
   for (const id of lockedSet) {
@@ -965,7 +975,7 @@ export function pickLookWith(garments: Garment[], opts: PickOpts): PickResultDet
   const season = opts.season ?? seasonFromWeather(opts.weather?.f);
   const house = opts.house && opts.house !== "all" ? opts.house : undefined;
   const baseCtx: RuleCtx = {
-    occasion: opts.occasion,
+    occasion: family ?? opts.occasion,
     season,
     house: house ?? null,
     ...(measuredF !== undefined ? { weatherF: measuredF } : {}),
@@ -982,8 +992,9 @@ export function pickLookWith(garments: Garment[], opts: PickOpts): PickResultDet
   };
   const excluded = new Set(opts.excludeIds ?? []);
   const dressable = excluded.size ? pool.filter((g) => !excluded.has(g.id) || lockedSet.has(g.id)) : pool;
+  const inFamily = (g: Garment) => !family || lockedSet.has(g.id) || pieceCanJoin(g, family, slotOf(g));
   const by = (test: (g: Garment) => boolean, required = true) => {
-    const raw = dressable.filter(test);
+    const raw = dressable.filter((g) => test(g) && inFamily(g));
     const kept = raw.filter((g) => !vetoed.has(g.id) || lockedSet.has(g.id));
     return kept.length || !required ? kept : raw;
   };
@@ -1032,7 +1043,8 @@ export function pickLookWith(garments: Garment[], opts: PickOpts): PickResultDet
     if (strict && previous.length >= 3) {
       const ids = core.map((g) => g.id);
       if (opts.minSlotChange && slotsChanged(previous, ids, pool) < opts.minSlotChange) return false;
-      if (opts.requireSilhouetteChange && silhouetteKey(ids, pool, opts.occasion) === silhouetteKey(previous, pool, opts.occasion)) {
+      const silhouetteOccasion = isStyleFamily(opts.occasion) ? undefined : opts.occasion;
+      if (opts.requireSilhouetteChange && silhouetteKey(ids, pool, silhouetteOccasion) === silhouetteKey(previous, pool, silhouetteOccasion)) {
         return false;
       }
     }

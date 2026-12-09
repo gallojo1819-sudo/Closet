@@ -48,6 +48,7 @@ import {
   todayOccasion,
   type House,
 } from "./style";
+import type { StyleFamily } from "./style-family";
 import { mapOccasion, type DailyDrop, type Garment, type Look, type Occasion, type Season, type StylistMessage, type WearEntry, type WeatherSnap } from "./types";
 import { isAccountSignedIn } from "./cloud/account";
 import { forgetCoverSha } from "./cloud/blobs";
@@ -93,7 +94,7 @@ type ClosetState = {
   /** True when a new look was written. Never writes an empty drop. skippedKeys: today's skipped combos, carried onto the new drop. */
   rerollDrop: (
     weather?: WeatherSnap,
-    occasion?: Occasion,
+    occasion?: Occasion | StyleFamily,
     previousIds?: string[],
     skippedKeys?: string[],
     daily?: DailyPick,

@@ -28,6 +28,7 @@ import { lookReply } from "./stylist-page.ts";
 import { daysIdle } from "./style.ts";
 import type { AtlasConditions } from "./jacket-weather.ts";
 import { composeAtlasLook, emptyTaste, type TasteMemory } from "./taste.ts";
+import { isStyleFamily } from "./style-family.ts";
 import type { Garment, Occasion, Season, StylistMessage } from "./types.ts";
 import { todayNY } from "./utils.ts";
 
@@ -198,5 +199,6 @@ export function leastWornReply(input: { garments: readonly Garment[]; occasion: 
   if (!dressed) return { text: `Nothing in your closet dresses the ${piece.name.trim()} today.`, garmentIds: [], occasion: input.occasion };
   const line = lookReply(dressed.pieces);
   if (!line) return null;
-  return { text: line, garmentIds: dressed.garmentIds, occasion: dressed.occasion };
+  const occasion = isStyleFamily(dressed.occasion) ? input.occasion : dressed.occasion;
+  return { text: line, garmentIds: dressed.garmentIds, occasion };
 }

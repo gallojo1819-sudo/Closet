@@ -47,6 +47,7 @@ import {
 import { buildHouseMatrix, type MatrixLook } from "./stylist/matrix.ts";
 import { engineKey, engineStore } from "./engine-store.ts";
 import { lookFitsOccasion } from "./occasion-gate.ts";
+import { familyOfSavedLook, isStyleFamily, type StyleFamily } from "./style-family.ts";
 import { isLegal, passesRules, pieceRuleFails } from "./stylist/legal.ts";
 import { fwEligibleJackets, houseCode, jacketHits, jacketRequired, slotPieces, wearSlot as jacketWearSlot } from "./stylist/jackets.ts";
 import { rep3Fails, repCaps, recipeOuterIssue } from "./stylist/row.ts";
@@ -1384,7 +1385,7 @@ export function emptyFilterCopy(
 export function chapterVisible(
   looks: Look[],
   garments: Garment[],
-  occasion: Occasion,
+  occasion: Occasion | StyleFamily,
   opts?: {
     season?: Season;
     house?: House | "all";
@@ -1402,10 +1403,17 @@ export function chapterVisible(
   const resolve = (l: Look) =>
     l.garmentIds.map((id) => byId.get(id)).filter((g): g is Garment => Boolean(g));
 
+  const family = isStyleFamily(occasion) ? occasion : null;
   const rows = looks.filter((look) => {
     const pieces = resolve(look);
     if (pieces.length < 3) return false;
-    if (mapOccasion(look.occasion) !== occasion) return false;
+    /*
+     * An old saved occasion is not a family chip. The clothes pick the family,
+     * and the stored occasion string is left alone.
+     */
+    if (family) {
+      if (familyOfSavedLook(look, pool, slotOf) !== family) return false;
+    } else if (mapOccasion(look.occasion) !== occasion) return false;
     if (lookClashes(pieces)) return false;
     if (season && !lookFitsSeason(pieces, season)) return false;
     return true;
@@ -1413,7 +1421,7 @@ export function chapterVisible(
 
   const fit = new Map<string, number>();
   const hard = new Map<string, number>();
-  if (house) {
+  if (house && !isStyleFamily(occasion)) {
     for (const look of rows) {
       const pieces = resolve(look);
       fit.set(look.id, lookFitsHouse(pieces, house, occasion, pool) ? 1 : 0);
@@ -1441,7 +1449,7 @@ export function chapterVisible(
       return 0;
     });
   const shown = (byHouse: boolean) => enforcePieceCap(stripRepeatBlazers(order(byHouse), garments), garments);
-  if (!house) return shown(false);
+  if (isStyleFamily(occasion) || !house) return shown(false);
 
   /* House ranks. The untapped chapter is the floor; a note only when the rack itself is short. */
   let out = shown(true);

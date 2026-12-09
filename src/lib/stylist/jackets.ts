@@ -15,6 +15,7 @@ import {
   slotOfPlate,
   type Plate,
 } from "../house-profiles/evaluate.ts";
+import { isStyleFamily } from "../style-family.ts";
 import { WEATHER_THRESHOLDS } from "../weather.ts";
 import { casualCover, sportCoatPiece } from "../outfit-rules.ts";
 import { oversizedOf } from "./oversized.ts";
@@ -603,6 +604,21 @@ export function jacketRequired(
 ): boolean {
   const occ = occasion.toLowerCase();
   if (occ === "comfy") return false;
+  /*
+   * A family chip has no weekday/out/weekend split. Fall and winter still ask
+   * for a jacket, waived at or above 72F, the same thresholds as a dressed day.
+   * Wind still steps one season colder. Spring and summer do not require one.
+   */
+  if (isStyleFamily(occ)) {
+    const sea = jacketSeason(season, tempF);
+    const wet = cond?.wet === true;
+    const windy = cond?.windy === true;
+    const gate = windy ? stepColder(sea) : sea;
+    if (gate !== "fall" && gate !== "winter") return false;
+    if (wet || windy) return true;
+    if (tempF != null && tempF >= 72) return false;
+    return true;
+  }
   const sea = jacketSeason(season, tempF);
   const wet = cond?.wet === true;
   const windy = cond?.windy === true;
@@ -732,6 +748,21 @@ export function coatSharesLookWithGraphic(pieces: Plate[]): boolean {
  * knit, a cardigan, a resort shirt, an unrated top) are superseded: nothing scores, and these
  * are not fails.
  */
+/**
+ * What a blazer refuses under it. JKT-LAY-1 already names chunky, athletic and
+ * fleece through the signals. The words cover a fair isle, a cable, a textured
+ * knit, a ribbed warmth-4 sweater, a hoodie and a fleece when a signal misses.
+ * A ribbed polo is not this.
+ */
+function heavyUnderBlazer(g: Plate, worn: string): boolean {
+  if (jsig(g, "chunky_knit", worn) || jsig(g, "athletic_layer", worn) || jsig(g, "sweat_fleece_top", worn)) return true;
+  const b = blob(g);
+  if (hasText(b, ["hoodie", "fleece", "cable", "chunky", "fair isle", "fairisle", "textured"])) return true;
+  const ribbed = /\bribb?ed\b/i.test(b) || (g.material ?? "").toLowerCase().includes("rib");
+  if (ribbed && (g.warmth ?? 0) >= 4 && !hasText(b, ["polo"])) return true;
+  return false;
+}
+
 function underHit(g: Plate, worn: string, outer: Plate, ctx: JacketCtx, hits: JacketHit[]) {
   void ctx;
   const push = (why: string) => {
@@ -774,13 +805,17 @@ export function jacketHits(ps: Partial<Record<string, Plate>>, ctx: JacketCtx): 
   const tailored = Boolean(coat && (coatInfo.class === "sport_coat_soft" || coatInfo.class === "sport_coat_structured"));
   const casual = Boolean(outer && !sportCoat(outer) && (info.class === "casual" || info.class === "coat"));
 
-  if (tailored && coat) {
+  /* Any blazer, including one whose class is not filled in: no heavy sweater under it. */
+  if (coat) {
     for (const [worn, g] of [["top", top], ["mid", mid]] as const) {
       if (!g || g.id === coat.id) continue;
-      if (jsig(g, "chunky_knit", worn) || jsig(g, "athletic_layer", worn) || jsig(g, "sweat_fleece_top", worn)) {
-        hit("JKT-LAY-1", "hard", 0, `chunky or athletic ${g.name} under sport coat ${coat.name}`);
+      if (heavyUnderBlazer(g, worn)) {
+        hit("JKT-LAY-1", "hard", 0, `heavy sweater ${g.name} under sport coat ${coat.name}`);
       }
     }
+  }
+
+  if (tailored && coat) {
     if (top && top.id !== coat.id) underHit(top, "top", coat, { ...ctx, occasion: occ, season }, hits);
     if (mid && mid.id !== coat.id) underHit(mid, "mid", coat, { ...ctx, occasion: occ, season }, hits);
     if (bottom) {

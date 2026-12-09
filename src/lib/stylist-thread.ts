@@ -1,9 +1,10 @@
+import type { StyleFamily } from "./style-family.ts";
 import type { Occasion, StylistMessage } from "./types.ts";
 
 /** What an answer may become, once the user taps Save. Asking does not write it. */
 export type StylistDraft = {
   name: string;
-  occasion: Occasion;
+  occasion: Occasion | StyleFamily;
   garmentIds: string[];
 };
 
@@ -48,7 +49,7 @@ export function restoreIfAskWrote<L, D>(
 /** Save is the only write. Source is ai, and nothing already saved is removed. */
 export function stylistLookToSave(draft: StylistDraft): {
   name: string;
-  occasion: Occasion;
+  occasion: Occasion | StyleFamily;
   garmentIds: string[];
   source: "ai";
   lookbook: false;

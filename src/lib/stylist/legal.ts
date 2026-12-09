@@ -16,6 +16,7 @@
  */
 import { harmony } from "../color.ts";
 import { lookFitsOccasion } from "../occasion-gate.ts";
+import { isStyleFamily, lookFitsFamily } from "../style-family.ts";
 import { clashes, occasionFails, sameScaleChecks, seasonFails, slotOf, trendFails } from "../style.ts";
 import type { Garment, Occasion, Season } from "../types.ts";
 import type { House } from "../houses.ts";
@@ -242,14 +243,24 @@ export function ruleHits(pieces: Garment[], ctx: RuleCtx): RuleHits {
     for (const [id] of col.soft) pushSoft(id);
   }
   const season = seasonOf(ctx) as Season;
-  const occasion = String(ctx.occasion) as Occasion;
+  const occasion = String(ctx.occasion);
+  const family = isStyleFamily(occasion) ? occasion : null;
   const f = measuredF(ctx);
-  /* The chapter's own gate (occasion-gate.ts): what weekday, out, weekend, comfy and travel admit. */
-  if (!lookFitsOccasion(pieces, occasion, ctx.pool, ctx.house ?? undefined, { wideWeekdayTops: true })) pushHard("OCC-GATE");
-  for (const id of occasionFails(pieces, occasion, f)) pushHard(id);
+  /*
+   * A family chip uses the family rules. The old chapter gate stays for weekday,
+   * out, weekend, comfy and travel. Season and weather still run below either way.
+   */
+  if (family) {
+    if (!lookFitsFamily(pieces, family, slotOf)) pushHard("FAMILY");
+  } else if (!lookFitsOccasion(pieces, occasion, ctx.pool, ctx.house ?? undefined, { wideWeekdayTops: true })) {
+    pushHard("OCC-GATE");
+  }
+  if (!family) for (const id of occasionFails(pieces, occasion as Occasion, f)) pushHard(id);
   for (const id of seasonFails(pieces, season, f, ctx.pool, ctx.conditions?.highF)) pushHard(id);
   if (sameScaleChecks(pieces)) pushSoft("PATTERN-SCALE");
-  if (harmony(pieces, { occasion, ...(f !== undefined ? { f } : {}) }) < 0) pushSoft("COLOR-HARMONY");
+  if (harmony(pieces, { ...(family ? {} : { occasion: occasion as Occasion }), ...(f !== undefined ? { f } : {}) }) < 0) {
+    pushSoft("COLOR-HARMONY");
+  }
   for (const id of trendFails(pieces)) pushSoft(id);
   if (ctx.taste) {
     const locked = new Set(ctx.lockedIds ?? []);
