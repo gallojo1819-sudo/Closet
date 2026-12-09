@@ -25,9 +25,13 @@ export function parseCloudSrc(
 export function paintSrc(idbOrBlob: string, signedUrl: string): string {
   if (idbOrBlob.startsWith("sb:") || idbOrBlob.startsWith("idb:")) {
     /* fall through */
-  } else if (idbOrBlob.startsWith("blob:") || idbOrBlob.startsWith("data:")) {
-    return idbOrBlob;
-  } else if (idbOrBlob.startsWith("http://") || idbOrBlob.startsWith("https://")) {
+  } else if (
+    idbOrBlob.startsWith("blob:") ||
+    idbOrBlob.startsWith("data:") ||
+    idbOrBlob.startsWith("/") ||
+    idbOrBlob.startsWith("http://") ||
+    idbOrBlob.startsWith("https://")
+  ) {
     return idbOrBlob;
   }
   if (signedUrl.startsWith("http://") || signedUrl.startsWith("https://")) return signedUrl;
