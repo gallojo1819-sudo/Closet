@@ -49,7 +49,16 @@ import {
   suedeShoe,
 } from "../outfit-rules.ts";
 import { daysIdle, isBrownSuedeOuter, slotOf } from "../style.ts";
-import { garmentForFamily, isStyleFamily, lookFitsFamily, pieceCanJoin, type StyleFamily } from "../style-family.ts";
+import {
+  garmentForFamily,
+  isCleanPleatedWool,
+  isCollaredShirt,
+  isFineKnit,
+  isStyleFamily,
+  lookFitsFamily,
+  pieceCanJoin,
+  type StyleFamily,
+} from "../style-family.ts";
 import { jacketChoices, lastResortNote, selectedOuter, type JacketContext } from "../jacket-edit.ts";
 import type { JacketGateConditions } from "../jacket-weather.ts";
 import { countsAsOuter, jacketInfo, jacketRequired, jacketSeason, wearSlot } from "../stylist/jackets.ts";
@@ -676,6 +685,8 @@ type RowOpts = {
    * callers that may discard a row hand in a copy and commit it with the row.
    */
   led?: Set<string>;
+  /** Partners tried per slot. A family pool is thin, so the usual eight misses legal pieces. */
+  beam?: number;
   /** Which piece a card of this row leads with; leadPiece (the idea card) unless the caller says. */
   leadOf?: (pieces: readonly Garment[]) => Garment | null;
   /** Filled per card landed, by lookKey: the soft rules waived for it (empty for a strict card). */
@@ -841,6 +852,7 @@ function heroRow(d: Dresser, counts: Map<string, number>, opts: RowOpts): Garmen
       if (k === undefined) {
         const weight = (rank ? rotationWeight(g) : 1 + Math.max(0, fresh(g, countOf(g)))) * shoeWeight(g, climate);
         k = pinRng ? drawKey(weight, pinRng) - crowded(g) - over(g) : partnerKey(g);
+        k += modernShapeBoost(hero.g, hero.slot, g, opts.pass?.occasion);
         keys.set(g.id, k);
       }
       return k;
@@ -850,7 +862,7 @@ function heroRow(d: Dresser, counts: Map<string, number>, opts: RowOpts): Garmen
      * earlier page already judged the hero. A wide row then retries a pairable hero under the
      * relax tier its full search found (0: none), and the card records the waived ids.
      */
-    let look = dressHero(hero, dd, keyOf, openHere, countOf, budget);
+    let look = dressHero(hero, dd, keyOf, openHere, countOf, budget, opts.beam ?? BEAM);
     let waivedHere: readonly string[] = [];
     /* null: the hero dressed without a check; undefined: checked, the page's searches were spent. */
     let pairs: boolean | undefined | null = null;
@@ -902,7 +914,8 @@ function heroRow(d: Dresser, counts: Map<string, number>, opts: RowOpts): Garmen
       });
       const dry = opts.pass.conditions?.wet !== true;
       const casualDay = opts.pass.occasion === "weekday" || opts.pass.occasion === "weekend";
-      if (dry && casualDay) {
+      const modernDay = opts.pass.occasion === "modern";
+      if (dry && (casualDay || modernDay)) {
         const openNow = (have: readonly Garment[]) => (g: Garment) =>
           openLayer(g) && !have.some((p) => twins.key(p) === twins.key(g));
         const accept = (pieces: Garment[], relax?: readonly string[]) => dd.finalOk(pieces, relax);
@@ -1460,7 +1473,7 @@ function cellDresser(
   conditions?: JacketGateConditions,
 ): Dresser {
   const needJacket = jacketNeed(occasion, season, weatherF, conditions);
-  const skipLayer = hopelessWinterOuter(season, weatherF, conditions);
+  const skipLayer = isStyleFamily(occasion) ? undefined : hopelessWinterOuter(season, weatherF, conditions);
   /* A family page in warm weather uses the same jacket gate as a weekday: no outer. */
   const warmFamily = isStyleFamily(occasion) && !needJacket;
   /* A jacket theme: only a jacket may be the layer, and no card goes without one. */
@@ -1533,41 +1546,95 @@ function coldBlazerFail(pieces: readonly Garment[], occasion: string, season: st
   return blazer && tops.length >= 1 && !knit;
 }
 
-/** Joe's fall shape, seated on an unlocked Modern page when the four pieces are legal together. */
-const MODERN_KNIT = "g_xowln4uos3ug";
-const MODERN_TROUSERS = ["g_yfkavdj5irwe", "g_k75fdfdsnak0"] as const;
-const MODERN_LOAFER = "g_8nrtffa2s13s";
-const MODERN_JACKET = "g_3qjmw7n4wj2a";
+/**
+ * Modern, when the hero is a collarless fine knit, clean pleated wool, or a suede loafer:
+ * try that core first, and a patterned casual jacket ahead of a plain one. A blazer is not
+ * this jacket. The boost is a sort key only. The rules still accept or refuse the look.
+ */
+function modernShapeBoost(hero: Garment, heroSlot: SlotName, partner: Garment, occasion: string | undefined): number {
+  if (occasion !== "modern") return 0;
+  const collarlessKnit = isFineKnit(hero) && !isCollaredShirt(hero);
+  const wool = isCleanPleatedWool(hero);
+  const suedeLoafer = suedeShoe(hero) && /\bloafer/i.test(`${hero.name ?? ""} ${hero.subtype ?? ""}`);
+  const heroLeads = (heroSlot === "top" && collarlessKnit) || (heroSlot === "bottom" && wool) || (heroSlot === "shoe" && suedeLoafer);
+  if (!heroLeads) return 0;
+  if (isCleanPleatedWool(partner)) return 1_000_000;
+  if (suedeShoe(partner) && /\bloafer/i.test(`${partner.name ?? ""} ${partner.subtype ?? ""}`)) return 1_000_000;
+  const jacket = `${partner.name ?? ""} ${partner.subtype ?? ""} ${partner.material ?? ""}`;
+  if (/\bblazer\b|\bsport\s*coat\b/i.test(jacket)) return 0;
+  if (/plaid|check|herringbone|tweed/i.test(jacket)) return 1_000_000;
+  return 0;
+}
 
-function seatModernFall(
-  looks: Garment[][],
-  live: readonly Garment[],
+/** A stored themed look still wears the pieces the theme names. */
+function hitsTheme(cell: Cell, look: readonly Garment[]): boolean {
+  if (!cell.anchors) return true;
+  const top = look.find((g) => slotOf(g) === "top" || slotOf(g) === "dress");
+  const bottom = look.find((g) => slotOf(g) === "bottom");
+  const shoe = look.find((g) => slotOf(g) === "footwear");
+  if (!top || !bottom || !shoe) return false;
+  const layer = look.find((g) => isOuterPiece(g) || g.category === "outerwear");
+  return cellKit.anchorHits(cell, { top, bottom, shoe, ...(layer ? { layer } : {}) }) >= cell.anchors.min;
+}
+
+/**
+ * A look the page cap would drop is re-dressed first: the piece past the cap is swapped for
+ * another in its slot that is still under the cap. The look goes only when no swap holds.
+ */
+function keepUnderCap(
+  looks: readonly Garment[][],
+  d: Dresser,
+  twins: Twins,
+  seen: Map<string, number>,
+  led: Set<string>,
+  leadOf: (pieces: readonly Garment[]) => Garment | null,
   occasion: string,
   season: string,
   weatherF: number | undefined,
   conditions: JacketGateConditions | undefined,
-  led: Set<string>,
-  twins: Twins,
-  cap: number,
-): void {
-  if (occasion !== "modern" || season !== "fall") return;
-  if (weatherF !== undefined && weatherF !== 58) return;
-  const byId = new Map(live.map((g) => [g.id, g]));
-  const knit = byId.get(MODERN_KNIT);
-  const shoe = byId.get(MODERN_LOAFER);
-  const jacket = byId.get(MODERN_JACKET);
-  const bottom = MODERN_TROUSERS.map((id) => byId.get(id)).find((g): g is Garment => Boolean(g));
-  if (!knit || !shoe || !jacket || !bottom) return;
-  const pieces = [knit, bottom, shoe, jacket];
-  if (!lookFitsFamily(pieces, "modern") || !cellKit.legalOk(pieces, occasion, season, weatherF, undefined, conditions)) return;
-  const keys = new Set(pieces.map((g) => twins.key(g)));
-  if (looks.some((look) => pieces.every((p) => look.some((g) => g.id === p.id)))) return;
-  const rest = looks.filter((look) => !look.some((g) => keys.has(twins.key(g))));
-  if (rest.length >= cap) rest.pop();
-  rest.unshift(pieces);
-  looks.splice(0, looks.length, ...rest.slice(0, cap));
-  const lead = weekLeadPiece(pieces);
-  if (lead && !led.has(twins.key(lead))) led.add(twins.key(lead));
+): Garment[][] {
+  const warm = isStyleFamily(occasion) && !jacketNeed(occasion, season, weatherF, conditions);
+  const out: Garment[][] = [];
+  for (const original of looks) {
+    let cur = original.slice();
+    /* A knit worn over a shirt is a layer, not an outer. Only a real outer comes off on a warm page. */
+    if (warm && cur.some((g) => isOuterPiece(g))) {
+      const core = cur.filter((g) => !isOuterPiece(g));
+      if (core.length >= 3 && d.finalOk(core)) cur = core;
+      else continue;
+    }
+    if (coldBlazerFail(cur, occasion, season, weatherF)) continue;
+    let guard = 0;
+    let stuck = false;
+    while (guard < 4) {
+      guard += 1;
+      const piece = cur.find((g) => (seen.get(twins.key(g)) ?? 0) >= SCREEN_CAP);
+      if (!piece) break;
+      const rowUsed = new Set(cur.map((g) => twins.key(g)));
+      rowUsed.delete(twins.key(piece));
+      const alt = slotPool(d, piece).find(
+        (g) =>
+          g.id !== piece.id &&
+          !rowUsed.has(twins.key(g)) &&
+          (seen.get(twins.key(g)) ?? 0) < SCREEN_CAP &&
+          d.finalOk(cur.map((x) => (x.id === piece.id ? g : x))),
+      );
+      if (!alt) {
+        stuck = true;
+        break;
+      }
+      cur = cur.map((x) => (x.id === piece.id ? alt : x));
+    }
+    if (stuck || cur.some((g) => (seen.get(twins.key(g)) ?? 0) >= SCREEN_CAP)) continue;
+    const was = leadOf(original);
+    const lead = leadOf(cur);
+    if (lead && (!was || twins.key(lead) !== twins.key(was)) && led.has(twins.key(lead))) continue;
+    out.push(cur);
+    for (const g of cur) seen.set(twins.key(g), (seen.get(twins.key(g)) ?? 0) + 1);
+    if (was && lead && twins.key(was) !== twins.key(lead)) led.delete(twins.key(was));
+    if (lead) led.add(twins.key(lead));
+  }
+  return out;
 }
 
 /** Jacket gate. With no conditions this is jacketRequired(occasion, season, weatherF). */
@@ -1608,7 +1675,7 @@ function forgottenDresser(
   conditions?: JacketGateConditions,
 ): Dresser {
   const needJacket = jacketNeed(occasion, season, weatherF, conditions);
-  const skipLayer = hopelessWinterOuter(season, weatherF, conditions);
+  const skipLayer = isStyleFamily(occasion) ? undefined : hopelessWinterOuter(season, weatherF, conditions);
   const warmFamily = isStyleFamily(occasion) && !needJacket;
   const colorOk = (pieces: Garment[]) => !color || lookHasColor(pieces, color);
   const cheap = (pieces: Garment[]) =>
@@ -1762,6 +1829,7 @@ export function rowWays(ways: Way[], garments: Garment[], ctx: IdeaContext): Way
   const order = [...ways, ...extra].filter((way) => (way.looks[occasion] ?? []).length > 0);
   const out: Way[] = [];
   const short: Way[] = [];
+  const held: { way: Way; kept: Garment[][] }[] = [];
   const scope = scopeKey(occasion, season, color, weatherF, live, conditions);
   if (ctx.rotation) census(scope, plainDresser(live, occasion, season, weatherF, color, pool, undefined, false, conditions));
   const unpairable = new Set(ctx.stuck ?? []);
@@ -1813,6 +1881,7 @@ export function rowWays(ways: Way[], garments: Garment[], ctx: IdeaContext): Way
         const stored = ((way.looks as Record<string, Garment[][] | undefined>)[chapter] ?? []).filter(
           (look) =>
             lookFitsFamily(look, family) &&
+            hitsTheme(cell, look) &&
             cellKit.legalOk(look, occasion, season, weatherF, undefined, conditions) &&
             !coldBlazerFail(look, chapter, season, weatherF) &&
             !(isStyleFamily(chapter) && !jacketNeed(chapter, season, weatherF, conditions) && look.some((g) => isOuterPiece(g) || g.category === "outerwear")),
@@ -1824,11 +1893,10 @@ export function rowWays(ways: Way[], garments: Garment[], ctx: IdeaContext): Way
           if (keys.some((key) => kept.some((have) => have.some((g) => twins.key(g) === key)))) continue;
           if (look.some((g) => twinCount(counts, twins, g) >= SCREEN_CAP)) continue;
           kept.push(look);
-          for (const g of look) counts.set(g.id, (counts.get(g.id) ?? 0) + 1);
         }
+        /* Held, not charged. A short row must not spend the cap before the forgotten row dresses. */
         if (kept.length) {
-          noteLeads(kept, twins, led);
-          out.push({ ...way, pieces: kept[0]!, looks: { ...way.looks, [chapter]: kept }, waived: waivedOf(kept) });
+          held.push({ way, kept });
           continue;
         }
       }
@@ -1957,6 +2025,27 @@ export function rowWays(ways: Way[], garments: Garment[], ctx: IdeaContext): Way
     pass,
   });
   if (forgotten) noteLeads(forgotten.looks[occasion] ?? [], twins, led);
+  /* The forgotten row has its cards. A stored theme that still fits under the cap follows it. */
+  const chapterHeld = String(ctx.occasion || occasion);
+  for (const item of held) {
+    if (out.length + (forgotten ? 1 : 0) >= STORY_ROWS) break;
+    const fitting: Garment[][] = [];
+    for (const look of item.kept) {
+      if (look.some((g) => twinCount(counts, twins, g) >= SCREEN_CAP)) continue;
+      const lead = leadPiece(look);
+      if (lead && led.has(twins.key(lead))) continue;
+      fitting.push(look);
+      for (const g of look) counts.set(g.id, (counts.get(g.id) ?? 0) + 1);
+      if (lead) led.add(twins.key(lead));
+    }
+    if (!fitting.length) continue;
+    out.push({
+      ...item.way,
+      pieces: fitting[0]!,
+      looks: { ...item.way.looks, [chapterHeld]: fitting },
+      waived: waivedOf(fitting),
+    });
+  }
   pending = forgotten ? 1 : 0;
   fillRows(STORY_ROWS - pending);
   if (!out.length && !forgotten && short.length) {
@@ -2001,7 +2090,7 @@ export function rowWays(ways: Way[], garments: Garment[], ctx: IdeaContext): Way
   const wet = conditions?.wet === true;
   /* Before the shoe pass, so a jacket move still sees the card the row built. */
   if (wet) swapOverCap(shoeRows, shoeDresser, counts, twins, led, leadPiece, ctx.onScreen ?? [], byId, waived);
-  spreadShoes(
+  if (String(ctx.occasion || occasion) !== "streetwear") spreadShoes(
     shoeRows,
     shoeDresser,
     counts,
@@ -2062,14 +2151,38 @@ export function rowWays(ways: Way[], garments: Garment[], ctx: IdeaContext): Way
     }
     for (let i = 0; i < out.length; ) {
       const way = out[i]!;
-      const rows: Garment[][] = [];
-      for (const look of (way.looks as Record<string, Garment[][] | undefined>)[chapter] ?? []) {
-        const keys = [...new Set(look.map((g) => twins.key(g)))];
-        if (keys.some((key) => (seen.get(key) ?? 0) >= SCREEN_CAP)) continue;
-        if (!jacketNeed(chapter, season, weatherF, conditions) && look.some((g) => isOuterPiece(g) || g.category === "outerwear")) continue;
-        rows.push(look);
-        for (const key of keys) seen.set(key, (seen.get(key) ?? 0) + 1);
+      const cell = cellKit.cells().find((row) => row.id === way.id);
+      const dresser = cell
+        ? cellDresser(cell, live, occasion, season, weatherF, color, pool, conditions)
+        : plainDresser(live, occasion, season, weatherF, color, pool, undefined, false, conditions);
+      const rows = keepUnderCap(
+        (way.looks as Record<string, Garment[][] | undefined>)[chapter] ?? [],
+        dresser,
+        twins,
+        seen,
+        led,
+        leadPiece,
+        chapter,
+        season,
+        weatherF,
+        conditions,
+      );
+      if (!rows.length) {
+        out.splice(i, 1);
+        continue;
       }
+      way.looks = { ...way.looks, [chapter]: rows };
+      way.pieces = rows[0]!;
+      i += 1;
+    }
+    for (let i = 0; i < out.length; ) {
+      const way = out[i]!;
+      const cell = cellKit.cells().find((row) => row.id === way.id);
+      if (!cell?.anchors) {
+        i += 1;
+        continue;
+      }
+      const rows = ((way.looks as Record<string, Garment[][] | undefined>)[chapter] ?? []).filter((look) => hitsTheme(cell, look));
       if (!rows.length) {
         out.splice(i, 1);
         continue;
@@ -2091,17 +2204,44 @@ export function rowWays(ways: Way[], garments: Garment[], ctx: IdeaContext): Way
       way.pieces = rows[0]!;
     }
   }
+  /* Your usual is the thin-closet page. Beside a week that already dressed, only the looks still under the page cap are kept. */
   if (isStyleFamily(chapter) && out.every((way) => (((way.looks as Record<string, Garment[][] | undefined>)[chapter] ?? []).length === 0))) {
     const built = usualFromCloset(garments, { occasion: chapter, season, weatherF, conditions });
-    out.push({
-      id: "usual",
-      title: "Your usual",
-      pieces: built.looks[0] ?? [],
-      looks: { [chapter]: built.looks },
-      counts: { weekday: 0, out: 0, weekend: 0, travel: 0, comfy: 0, [chapter]: built.looks.length },
-      usual: true,
-      ...(built.looks.length ? {} : { reason: built.reason }),
-    });
+    const weekShown = (ctx.onScreen ?? []).length > 0;
+    const seen = new Map<string, number>();
+    if (weekShown) {
+      for (const [id, n] of counts) {
+        const g = byId.get(id);
+        if (!g) continue;
+        const key = twins.key(g);
+        seen.set(key, (seen.get(key) ?? 0) + n);
+      }
+    }
+    const looks = weekShown
+      ? keepUnderCap(
+          built.looks,
+          plainDresser(live, occasion, season, weatherF, color, pool, undefined, false, conditions),
+          twins,
+          seen,
+          led,
+          leadPiece,
+          chapter,
+          season,
+          weatherF,
+          conditions,
+        )
+      : built.looks;
+    if (!weekShown || looks.length) {
+      out.push({
+        id: "usual",
+        title: "Your usual",
+        pieces: looks[0] ?? [],
+        looks: { [chapter]: looks },
+        counts: { weekday: 0, out: 0, weekend: 0, travel: 0, comfy: 0, [chapter]: looks.length },
+        usual: true,
+        ...(looks.length ? {} : { reason: built.reason }),
+      });
+    }
   }
   return out;
 }
@@ -2168,7 +2308,7 @@ function plainDresser(
   conditions?: JacketGateConditions,
 ): Dresser {
   const needJacket = jacketNeed(occasion, season, weatherF, conditions);
-  const skipLayer = hopelessWinterOuter(season, weatherF, conditions);
+  const skipLayer = isStyleFamily(occasion) ? undefined : hopelessWinterOuter(season, weatherF, conditions);
   const warmFamily = isStyleFamily(occasion) && !needJacket;
   const colorOk = (pieces: Garment[]) => !color || lookHasColor(pieces, color);
   const tasteOk = (pieces: Garment[]) => {
@@ -2533,7 +2673,10 @@ export function weekRotationRow(
   const wetWeek = conditions?.wet === true;
   const beforeWeek = looks.length;
   const mayDrop = shoeClimate(weatherF, conditions?.highF, wetWeek).cold;
-  spreadShoes([looks], strict, counts, twins, led, weekLeadPiece, { cards: 0, sneakers: 0 }, wetWeek, waived, mayDrop ? () => true : () => false, shownLooks(ctx.rotation));
+  /* Streetwear's shoe is a sneaker. Swapping it off, or dropping the card, empties a legal look. */
+  if (String(ctx.occasion || occasion) !== "streetwear") {
+    spreadShoes([looks], strict, counts, twins, led, weekLeadPiece, { cards: 0, sneakers: 0 }, wetWeek, waived, mayDrop ? () => true : () => false, shownLooks(ctx.rotation));
+  }
   if (looks.length < beforeWeek) {
     const restored = heroRow(
       { ...strict, shoes: refillShoes(strict.shoes, wetWeek) },
@@ -2548,20 +2691,9 @@ export function weekRotationRow(
     const warm = looks.filter((look) => !coldBlazerFail(look, chapter, season, weatherF));
     looks.splice(0, looks.length, ...warm);
   }
-  seatModernFall(looks, live, chapter, season, weatherF, conditions, led, twins, cap);
-  if (isStyleFamily(chapter) && !jacketNeed(chapter, season, weatherF, conditions)) {
-    const bare = looks.filter((look) => !look.some((g) => isOuterPiece(g) || g.category === "outerwear"));
-    looks.splice(0, looks.length, ...bare);
-  }
   if (isStyleFamily(chapter)) {
     const seen = new Map<string, number>();
-    const kept: Garment[][] = [];
-    for (const look of looks) {
-      const keys = [...new Set(look.map((g) => twins.key(g)))];
-      if (keys.some((key) => (seen.get(key) ?? 0) >= SCREEN_CAP)) continue;
-      kept.push(look);
-      for (const key of keys) seen.set(key, (seen.get(key) ?? 0) + 1);
-    }
+    const kept = keepUnderCap(looks, strict, twins, seen, led, weekLeadPiece, chapter, season, weatherF, conditions);
     looks.splice(0, looks.length, ...kept);
   }
   if (ctx.rotation) settle(strict, pairable, ctx.rotation, twins, live.length);

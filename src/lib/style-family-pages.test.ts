@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { readFileSync } from "node:fs";
-import { visibleDetectors } from "./detectors/cells.ts";
+import { cellKit, visibleDetectors } from "./detectors/cells.ts";
 import { FILL_TITLES, FORGOTTEN_TITLE, isOuterPiece, rowWays, twinGroups, weekRotationRow } from "./detectors/ideas.ts";
 import { emptyRotation } from "./rotation.ts";
 import { isSneaker, lookFitsFamily, type StyleFamily } from "./style-family.ts";
@@ -61,19 +61,35 @@ describe("family pages", { timeout: 600_000 }, () => {
       it(`${family} ${season} ${weatherF}F has themed rows, a twin cap of 2, and no repeated top and bottom`, () => {
         const page = screen(family, season, weatherF);
         const ideaRows = page.rows.filter((way) => looksOf(way, family).length > 0);
-        const themedFound = page.found.filter((way) => !way.usual);
-        const themedShown = ideaRows.filter((way) => !GENERIC.has(way.title) && !way.usual);
-        if (themedFound.length) {
-          assert.ok(themedShown.length >= 1, `${family} ${season} dropped themed rows ${themedFound.map((way) => way.title).join(", ")}`);
-        } else {
-          const usual = page.rows.find((way) => way.usual);
-          const usualLooks = usual ? looksOf(usual, family) : [];
-          assert.ok(usualLooks.length === 0 || usualLooks.every((look) => lookFitsFamily(look, family)), `${family} ${season} usual`);
-        }
-        const sections = (page.week.length ? 1 : 0) + ideaRows.length;
-        if (themedFound.length) assert.ok(sections >= 1, `${family} ${season}: week ${page.week.length}, rows ${ideaRows.length}`);
-        const twins = twinGroups(FIXTURE);
         const cards = [...page.week, ...page.idea];
+        const sections = (page.week.length ? 1 : 0) + ideaRows.length;
+        if (cards.length === 0) {
+          const usual = page.rows.find((way) => way.usual);
+          assert.ok(usual, `${family} ${season} empty page has no Your usual row`);
+          assert.ok(usual?.reason && usual.reason.length > 0, `${family} ${season} empty page has no reason`);
+        } else if (season === "fall") {
+          assert.equal(page.rows.some((way) => way.usual), false, `${family} fall fell back to Your usual`);
+          assert.ok(sections >= 2, `${family} fall: week ${page.week.length}, rows ${ideaRows.length}`);
+        } else {
+          assert.ok(sections >= 1, `${family} ${season}: week ${page.week.length}, rows ${ideaRows.length}`);
+        }
+        for (const way of ideaRows) {
+          if (GENERIC.has(way.title) || way.usual) continue;
+          const cell = cellKit.cells().find((row) => row.id === way.id);
+          if (!cell?.anchors) continue;
+          for (const look of looksOf(way, family)) {
+            const top = look.find((g) => slotOf(g) === "top" || slotOf(g) === "dress");
+            const bottom = look.find((g) => slotOf(g) === "bottom");
+            const shoe = look.find((g) => slotOf(g) === "footwear");
+            assert.ok(top && bottom && shoe, `${way.title} is missing a core piece`);
+            const layer = look.find((g) => isOuterPiece(g));
+            assert.ok(
+              cellKit.anchorHits(cell, { top: top!, bottom: bottom!, shoe: shoe!, ...(layer ? { layer } : {}) }) >= cell.anchors.min,
+              `${way.title} card does not wear the theme: ${look.map((g) => g.name).join(" · ")}`,
+            );
+          }
+        }
+        const twins = twinGroups(FIXTURE);
         const uses = new Map<string, number>();
         for (const look of cards) {
           const seen = new Set<string>();
@@ -130,17 +146,22 @@ describe("family pages", { timeout: 600_000 }, () => {
     }
   });
 
-  it("unlocked Modern fall 58F draws Joe's shape within salts 0-19", () => {
+  it("unlocked Modern fall draws Joe's shape at 56F, 58F, and 60F", () => {
     const trousers = new Set(["g_k75fdfdsnak0", "g_yfkavdj5irwe"]);
-    let hit = false;
-    for (let salt = 0; salt < 20 && !hit; salt += 1) {
-      const page = screen("modern", "fall", 58, salt);
-      hit = [...page.week, ...page.idea].some((look) => {
-        const ids = new Set(look.map((g) => g.id));
-        return ids.has("g_xowln4uos3ug") && ids.has("g_8nrtffa2s13s") && ids.has("g_3qjmw7n4wj2a") && [...trousers].some((id) => ids.has(id));
-      });
+    const missed: string[] = [];
+    for (const weatherF of [56, 58, 60]) {
+      let hits = 0;
+      for (let salt = 0; salt < 20; salt += 1) {
+        const page = screen("modern", "fall", weatherF, salt);
+        const found = [...page.week, ...page.idea].some((look) => {
+          const ids = new Set(look.map((g) => g.id));
+          return ids.has("g_xowln4uos3ug") && ids.has("g_8nrtffa2s13s") && ids.has("g_3qjmw7n4wj2a") && [...trousers].some((id) => ids.has(id));
+        });
+        if (found) hits += 1;
+      }
+      if (hits === 0) missed.push(`${weatherF}F 0/20`);
     }
-    assert.equal(hit, true);
+    assert.deepEqual(missed, [], missed.join(", "));
   });
 
   it("the Modern fall 58F generator dresses Joe's shape", () => {

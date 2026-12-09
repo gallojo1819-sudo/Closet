@@ -36,21 +36,6 @@ export type OldOccasion = (typeof OLD_OCCASIONS)[number];
  */
 export const FAMILY_RULE_FIELDS = ["id", "category", "subtype", "name", "material", "fit", "warmth", "colors", "notes"] as const;
 
-/**
- * Zip knits, cardigans, and fleeces that are filed as outerwear. They are a
- * layer, never the jacket a family look counts. KNIT_LAYER_IDS in jackets.ts
- * is the same four ids; g_ukietgtd0g64 and the misfiled varsity are the same
- * kind of miss for these rules.
- */
-const NOT_A_JACKET = new Set<string>([
-  "g_xc4gr022xmvm",
-  "g_k0mfejxiu5f8",
-  "g_hhbz4ghpjmd1",
-  "g_j2id379jo424",
-  "g_ukietgtd0g64",
-  "g_j5og5jmzh5tx",
-]);
-
 export function isStyleFamily(id: string | null | undefined): id is StyleFamily {
   return id === "streetwear" || id === "preppy" || id === "modern" || id === "workwear" || id === "tailored";
 }
@@ -107,8 +92,7 @@ export function defaultFamilySlot(g: Garment): string | null {
 }
 
 export function notAJacket(g: Garment): boolean {
-  if (NOT_A_JACKET.has(g.id)) return true;
-  const blob = text(g);
+  const blob = text(garmentForFamily(g));
   if (/\bhoodies?\b|\bsweatshirts?\b/.test(blob) && !/\bjacket\b/.test(blob)) return true;
   if (/\b(cardigans?|fleece)\b/.test(blob) && !/\b(jacket|blazer|coat)\b/.test(blob)) return true;
   if (/zip[- ]?(up)?\s*(sweater|knit)/.test(blob) || /zip sweater/.test(subtype(g))) return true;
@@ -153,7 +137,7 @@ export function isHeavySweater(g: Garment): boolean {
   return false;
 }
 
-/** Subtype sweater wins over a stored name that still says sweatshirt (g_hslm9n4nmc79). */
+/** Subtype sweater wins over a stored name that still says sweatshirt. */
 export function isSweatshirt(g: Garment): boolean {
   const sub = subtype(g);
   if (/\bsweater\b/.test(sub) && !/sweatshirt/.test(sub)) return false;
@@ -165,13 +149,11 @@ export function isHoodie(g: Garment): boolean {
 }
 
 export function isGraphicTop(g: Garment): boolean {
-  if (g.id === "g_mq1ob9uc1npn") return true;
-  const blob = text(g);
+  const blob = text(garmentForFamily(g));
   return /\bgraphic\b|\blogo\b|\bflag\b/.test(blob);
 }
 
 export function isStreetwearTop(g: Garment): boolean {
-  if (g.id === "g_j5og5jmzh5tx" || g.id === "g_mq1ob9uc1npn") return true;
   if (isHoodie(g) || isSweatshirt(g)) return true;
   if (isGraphicTop(g)) return true;
   /* A fleece pullover is the sweatshirt's neighbour. It is still not a jacket. */
@@ -191,8 +173,7 @@ export function isFineKnit(g: Garment): boolean {
 }
 
 export function isZipLayer(g: Garment): boolean {
-  if (g.id === "g_ukietgtd0g64" || g.id === "g_hhbz4ghpjmd1" || g.id === "g_j2id379jo424") return true;
-  const blob = text(g);
+  const blob = text(garmentForFamily(g));
   return /zip/.test(blob) && /sweater|knit|fleece/.test(blob);
 }
 
@@ -215,8 +196,7 @@ export function isPreppyTop(g: Garment): boolean {
 }
 
 export function isWorkwearTop(g: Garment): boolean {
-  if (g.id === "g_yo7mwga1xi3m") return true;
-  const blob = text(g);
+  const blob = text(garmentForFamily(g));
   if (/\bflannels?\b/.test(blob) && !/\btrousers?\b|\bpants?\b/.test(subtype(g))) return true;
   if (/\bdenim shirt\b/.test(blob)) return true;
   if (/\bdenim\b/.test(blob) && /\bshirts?\b/.test(blob)) return true;
@@ -224,8 +204,7 @@ export function isWorkwearTop(g: Garment): boolean {
 }
 
 export function isJeans(g: Garment): boolean {
-  if (g.id === "g_c5tgp57bcuub") return true;
-  const blob = text(g);
+  const blob = text(garmentForFamily(g));
   if (/\btrousers?\b/.test(blob) && !/\bjeans?\b/.test(blob)) return false;
   return /\bjeans?\b|\bdenim\b/.test(blob);
 }
@@ -298,7 +277,7 @@ export function isFlannel(g: Garment): boolean {
 function isStreetwearJacket(g: Garment): boolean {
   if (isBlazer(g) || notAJacket(g)) return false;
   const blob = text(g);
-  if (/\bvarsity\b|\bletterman\b/.test(blob) && g.id !== "g_j5og5jmzh5tx") return true;
+  if (/\bvarsity\b|\bletterman\b/.test(blob)) return true;
   if (/\bdenim\b/.test(blob) && /\bjacket\b|\btrucker\b|\bovershirt\b/.test(blob)) return true;
   if (/\bbomber\b|\btoggle\b/.test(blob)) return true;
   return false;
@@ -312,7 +291,6 @@ function isCasualJacket(g: Garment): boolean {
 }
 
 function isWorkwearJacket(g: Garment): boolean {
-  if (g.id === "g_oyyiaxx6rls7") return true;
   if (isBlazer(g) || notAJacket(g)) return false;
   return /\bchore\b|\bfield\b/.test(text(g));
 }

@@ -4,6 +4,7 @@
  * Workwear does not wear loafers or pleated dress trousers.
  */
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { collageSlots } from "./look-collage.ts";
 import { jacketHits, slotPieces } from "./stylist/jackets.ts";
@@ -60,6 +61,24 @@ function lay1(top: Plate): boolean {
   const hits = jacketHits(slotPieces([top, blazer, loafer]), { occasion: "weekday", season: "fall" });
   return hits.some((hit) => hit.id === "JKT-LAY-1" && hit.severity === "hard");
 }
+
+describe("engine code has no garment ids", () => {
+  it("detectors and the family rules name pieces by their fields", () => {
+    const files = [
+      ...readdirSync(new URL("./detectors/", import.meta.url))
+        .filter((name) => name.endsWith(".ts") && !name.endsWith(".test.ts"))
+        .map((name) => new URL(`./detectors/${name}`, import.meta.url)),
+      new URL("./style-family.ts", import.meta.url),
+    ];
+    const hits: string[] = [];
+    for (const file of files) {
+      const text = readFileSync(file, "utf8");
+      const found = text.match(/\bg_[a-z0-9]{12}\b/g);
+      if (found) hits.push(`${file.pathname}: ${found.join(", ")}`);
+    }
+    assert.deepEqual(hits, []);
+  });
+});
 
 describe("JKT-LAY-1 heavy sweater under a blazer", () => {
   const heavy: Array<[string, Plate]> = [
