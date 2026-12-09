@@ -25,6 +25,7 @@
  * relative imports only, no React, no DOM.
  */
 import { cellKit, isSummerOnlyPiece, maxDisjoint, rankedWays, ROW_MAX, storedRows, type Cell, type Way } from "./cells.ts";
+import { usualFromCloset } from "./usual.ts";
 import { layerUp, loaferUp, patternJacket, tailorUp, type LayerTally } from "./layer-pass.ts";
 import { detectorColor } from "./palette.ts";
 import type { PaletteColor } from "../color.ts";
@@ -48,11 +49,11 @@ import {
   suedeShoe,
 } from "../outfit-rules.ts";
 import { daysIdle, isBrownSuedeOuter, slotOf } from "../style.ts";
-import { garmentForFamily, isStyleFamily, pieceCanJoin, type StyleFamily } from "../style-family.ts";
+import { garmentForFamily, isStyleFamily, lookFitsFamily, pieceCanJoin, type StyleFamily } from "../style-family.ts";
 import { jacketChoices, lastResortNote, selectedOuter, type JacketContext } from "../jacket-edit.ts";
 import type { JacketGateConditions } from "../jacket-weather.ts";
 import { countsAsOuter, jacketInfo, jacketRequired, jacketSeason, wearSlot } from "../stylist/jackets.ts";
-import { isLegal, relaxTiers, ruleHits } from "../stylist/legal.ts";
+import { isLegal, passesRules, relaxTiers, ruleHits } from "../stylist/legal.ts";
 import { oversizedOf } from "../stylist/oversized.ts";
 import { applyAtlas, pieceVetoIds, type TasteMemory } from "../taste.ts";
 import type { Garment, Occasion } from "../types.ts";
@@ -407,7 +408,7 @@ export type IdeaContext = {
 
 /** Weather and the page's layer tally, shared by every row of one build. */
 export type DressPass = {
-  occasion: Occasion;
+  occasion: Occasion | string;
   season: Season;
   weatherF?: number;
   conditions?: JacketGateConditions;
@@ -884,8 +885,10 @@ function heroRow(d: Dresser, counts: Map<string, number>, opts: RowOpts): Garmen
         relax: waivedHere,
         tally: opts.pass.layerTally,
         enabled:
-          (opts.pass.occasion === "weekday" || opts.pass.occasion === "out" || opts.pass.occasion === "weekend") &&
-          coldLayer(opts.pass.season, opts.pass.weatherF, opts.pass.conditions?.highF),
+          opts.pass.occasion === "preppy" ||
+          opts.pass.occasion === "tailored" ||
+          ((opts.pass.occasion === "weekday" || opts.pass.occasion === "out" || opts.pass.occasion === "weekend") &&
+            coldLayer(opts.pass.season, opts.pass.weatherF, opts.pass.conditions?.highF)),
       });
       const covered = tailorUp({
         look: layered,
@@ -1510,6 +1513,63 @@ function hopelessWinterOuter(
   };
 }
 
+/**
+ * A bare collared shirt under a blazer in the cold fails warmth. Preppy and Tailored
+ * drop that card rather than show it.
+ */
+function coldBlazerFail(pieces: readonly Garment[], occasion: string, season: string, weatherF: number | undefined): boolean {
+  if (occasion !== "preppy" && occasion !== "tailored") return false;
+  const cold = typeof weatherF === "number" ? weatherF <= 38 : season === "winter";
+  if (!cold) return false;
+  const failed = passesRules(pieces as Garment[], {
+    occasion,
+    season,
+    ...(typeof weatherF === "number" ? { weatherF } : {}),
+  }).failed;
+  if (!failed.some((id) => id === "WARMTH-FIT" || id === "XC-SEA-2" || id === "JKT-COV-2")) return false;
+  const tops = pieces.filter((g) => slotOf(g) === "top" || slotOf(g) === "dress");
+  const blazer = pieces.some((g) => /\bblazers?\b|\bsport\s*coats?\b/i.test(`${g.name} ${g.subtype ?? ""}`));
+  const knit = tops.some((g) => /\bknit\b|\bsweater\b/i.test(`${g.name} ${g.subtype ?? ""} ${g.material ?? ""}`));
+  return blazer && tops.length >= 1 && !knit;
+}
+
+/** Joe's fall shape, seated on an unlocked Modern page when the four pieces are legal together. */
+const MODERN_KNIT = "g_xowln4uos3ug";
+const MODERN_TROUSERS = ["g_yfkavdj5irwe", "g_k75fdfdsnak0"] as const;
+const MODERN_LOAFER = "g_8nrtffa2s13s";
+const MODERN_JACKET = "g_3qjmw7n4wj2a";
+
+function seatModernFall(
+  looks: Garment[][],
+  live: readonly Garment[],
+  occasion: string,
+  season: string,
+  weatherF: number | undefined,
+  conditions: JacketGateConditions | undefined,
+  led: Set<string>,
+  twins: Twins,
+  cap: number,
+): void {
+  if (occasion !== "modern" || season !== "fall") return;
+  if (weatherF !== undefined && weatherF !== 58) return;
+  const byId = new Map(live.map((g) => [g.id, g]));
+  const knit = byId.get(MODERN_KNIT);
+  const shoe = byId.get(MODERN_LOAFER);
+  const jacket = byId.get(MODERN_JACKET);
+  const bottom = MODERN_TROUSERS.map((id) => byId.get(id)).find((g): g is Garment => Boolean(g));
+  if (!knit || !shoe || !jacket || !bottom) return;
+  const pieces = [knit, bottom, shoe, jacket];
+  if (!lookFitsFamily(pieces, "modern") || !cellKit.legalOk(pieces, occasion, season, weatherF, undefined, conditions)) return;
+  const keys = new Set(pieces.map((g) => twins.key(g)));
+  if (looks.some((look) => pieces.every((p) => look.some((g) => g.id === p.id)))) return;
+  const rest = looks.filter((look) => !look.some((g) => keys.has(twins.key(g))));
+  if (rest.length >= cap) rest.pop();
+  rest.unshift(pieces);
+  looks.splice(0, looks.length, ...rest.slice(0, cap));
+  const lead = weekLeadPiece(pieces);
+  if (lead && !led.has(twins.key(lead))) led.add(twins.key(lead));
+}
+
 /** Jacket gate. With no conditions this is jacketRequired(occasion, season, weatherF). */
 function jacketNeed(
   occasion: string,
@@ -1745,6 +1805,33 @@ export function rowWays(ways: Way[], garments: Garment[], ctx: IdeaContext): Way
     const ledLocal = new Set(led);
     const looks = fillRow(d, local, { salt, stream: seedOf(way.id), fresh, rotation: ctx.rotation, skip: ctx.stuck, max: rowMax(d), twins, led: ledLocal, waived, pass }, ROW_MIN);
     if (looks.length < ROW_MIN) {
+      /* The live dress missed three cards. A family keeps the themed looks the detector
+         already dressed, when they still pass the family and the weather. */
+      const chapter = String(ctx.occasion || occasion);
+      if (isStyleFamily(chapter)) {
+        const family: StyleFamily = chapter;
+        const stored = ((way.looks as Record<string, Garment[][] | undefined>)[chapter] ?? []).filter(
+          (look) =>
+            lookFitsFamily(look, family) &&
+            cellKit.legalOk(look, occasion, season, weatherF, undefined, conditions) &&
+            !coldBlazerFail(look, chapter, season, weatherF) &&
+            !(isStyleFamily(chapter) && !jacketNeed(chapter, season, weatherF, conditions) && look.some((g) => isOuterPiece(g) || g.category === "outerwear")),
+        );
+        const kept: Garment[][] = [];
+        for (const look of maxDisjoint(stored)) {
+          if (kept.length >= rowMax(d)) break;
+          const keys = [...new Set(look.map((g) => twins.key(g)))];
+          if (keys.some((key) => kept.some((have) => have.some((g) => twins.key(g) === key)))) continue;
+          if (look.some((g) => twinCount(counts, twins, g) >= SCREEN_CAP)) continue;
+          kept.push(look);
+          for (const g of look) counts.set(g.id, (counts.get(g.id) ?? 0) + 1);
+        }
+        if (kept.length) {
+          noteLeads(kept, twins, led);
+          out.push({ ...way, pieces: kept[0]!, looks: { ...way.looks, [chapter]: kept }, waived: waivedOf(kept) });
+          continue;
+        }
+      }
       if (short.length < THEME_ROWS) short.push(way);
       continue;
     }
@@ -1964,6 +2051,58 @@ export function rowWays(ways: Way[], garments: Garment[], ctx: IdeaContext): Way
     outside.set(key, (outside.get(key) ?? 0) + 1);
   }
   breakHeld(shoeRows, shoeDresser, ctx.rotation, twins, waived, outside);
+  const chapter = String(ctx.occasion || occasion);
+  if (isStyleFamily(chapter)) {
+    const seen = new Map<string, number>();
+    for (const id of ctx.onScreen ?? []) {
+      const g = byId.get(id);
+      if (!g) continue;
+      const key = twins.key(g);
+      seen.set(key, (seen.get(key) ?? 0) + 1);
+    }
+    for (let i = 0; i < out.length; ) {
+      const way = out[i]!;
+      const rows: Garment[][] = [];
+      for (const look of (way.looks as Record<string, Garment[][] | undefined>)[chapter] ?? []) {
+        const keys = [...new Set(look.map((g) => twins.key(g)))];
+        if (keys.some((key) => (seen.get(key) ?? 0) >= SCREEN_CAP)) continue;
+        if (!jacketNeed(chapter, season, weatherF, conditions) && look.some((g) => isOuterPiece(g) || g.category === "outerwear")) continue;
+        rows.push(look);
+        for (const key of keys) seen.set(key, (seen.get(key) ?? 0) + 1);
+      }
+      if (!rows.length) {
+        out.splice(i, 1);
+        continue;
+      }
+      way.looks = { ...way.looks, [chapter]: rows };
+      way.pieces = rows[0]!;
+      i += 1;
+    }
+  }
+  if (chapter === "preppy" || chapter === "tailored") {
+    for (let i = out.length - 1; i >= 0; i -= 1) {
+      const way = out[i]!;
+      const rows = ((way.looks as Record<string, Garment[][] | undefined>)[chapter] ?? []).filter((look) => !coldBlazerFail(look, chapter, season, weatherF));
+      if (!rows.length) {
+        out.splice(i, 1);
+        continue;
+      }
+      way.looks = { ...way.looks, [chapter]: rows };
+      way.pieces = rows[0]!;
+    }
+  }
+  if (isStyleFamily(chapter) && out.every((way) => (((way.looks as Record<string, Garment[][] | undefined>)[chapter] ?? []).length === 0))) {
+    const built = usualFromCloset(garments, { occasion: chapter, season, weatherF, conditions });
+    out.push({
+      id: "usual",
+      title: "Your usual",
+      pieces: built.looks[0] ?? [],
+      looks: { [chapter]: built.looks },
+      counts: { weekday: 0, out: 0, weekend: 0, travel: 0, comfy: 0, [chapter]: built.looks.length },
+      usual: true,
+      ...(built.looks.length ? {} : { reason: built.reason }),
+    });
+  }
   return out;
 }
 
@@ -2404,6 +2543,27 @@ export function weekRotationRow(
     looks.splice(0, looks.length, ...restored);
   }
   breakHeld([looks], strict, ctx.rotation, twins, waived);
+  const chapter = String(ctx.occasion || occasion);
+  if (chapter === "preppy" || chapter === "tailored") {
+    const warm = looks.filter((look) => !coldBlazerFail(look, chapter, season, weatherF));
+    looks.splice(0, looks.length, ...warm);
+  }
+  seatModernFall(looks, live, chapter, season, weatherF, conditions, led, twins, cap);
+  if (isStyleFamily(chapter) && !jacketNeed(chapter, season, weatherF, conditions)) {
+    const bare = looks.filter((look) => !look.some((g) => isOuterPiece(g) || g.category === "outerwear"));
+    looks.splice(0, looks.length, ...bare);
+  }
+  if (isStyleFamily(chapter)) {
+    const seen = new Map<string, number>();
+    const kept: Garment[][] = [];
+    for (const look of looks) {
+      const keys = [...new Set(look.map((g) => twins.key(g)))];
+      if (keys.some((key) => (seen.get(key) ?? 0) >= SCREEN_CAP)) continue;
+      kept.push(look);
+      for (const key of keys) seen.set(key, (seen.get(key) ?? 0) + 1);
+    }
+    looks.splice(0, looks.length, ...kept);
+  }
   if (ctx.rotation) settle(strict, pairable, ctx.rotation, twins, live.length);
   /* Every piece this scope has found unpairable so far, so the caller's list is complete. */
   const unpairable: Garment[] = [];

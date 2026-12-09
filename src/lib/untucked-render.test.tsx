@@ -275,13 +275,13 @@ describe("plate and label", () => {
     const markup = renderToStaticMarkup(
       <HeroLookCard pieces={pieces} name="Weekday knit" occasion="weekday" />,
     );
-    expect(captionOf(markup)).toBe("weekday · untucked");
+    expect(captionOf(markup)).toBe("Weekday · untucked");
     expect(markup).toMatch(/\buntucked\b/);
     expect(markup).not.toMatch(/\btucked\b/);
     const out = renderToStaticMarkup(
       <HeroLookCard pieces={pieces} name="Weekend knit" occasion="weekend" />,
     );
-    expect(captionOf(out)).toBe("weekend · untucked");
+    expect(captionOf(out)).toBe("Weekend · untucked");
   });
 });
 

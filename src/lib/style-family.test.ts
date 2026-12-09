@@ -297,6 +297,9 @@ describe("a fine knit over a collared shirt", () => {
     assert.equal(fits("streetwear", [crew, oxford, relaxedJeans, sneakers]), false);
     assert.equal(fits("preppy", [cable, oxford, chinos, loafers, sport]), false);
     assert.equal(fits("tailored", [cable, oxford, pleated, loafers, sport]), false);
+    const cableLayer = piece({ id: "cable-zip", name: "brown cable zip sweater", category: "top", subtype: "zip sweater", material: "wool", colors: ["brown"] });
+    assert.equal(fits("preppy", [oxford, cableLayer, chinos, loafers, sport]), false);
+    assert.equal(fits("tailored", [oxford, cableLayer, pleated, loafers, sport]), false);
     const slots = collageSlots(stack);
     const slotOfId = (id: string) => slots.find((row) => row.g.id === id)?.slot;
     assert.ok(slotOfId(crew.id) === "top" || slotOfId(crew.id) === "top2");

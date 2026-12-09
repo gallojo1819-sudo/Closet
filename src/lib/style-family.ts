@@ -271,7 +271,10 @@ export function isCleanPleatedWool(g: Garment): boolean {
   const blob = text(g);
   if (!/\bpleat/.test(blob) || !/\btrousers?\b/.test(blob)) return false;
   if (/\bdress\b/.test(blob)) return false;
-  return /\bwool\b/.test(blob) || /\bgrey\b|\bgray\b/.test(blob);
+  const material = (g.material ?? "").trim().toLowerCase();
+  const woolCloth = !material || /\bwool\b|\bwoven\b|\bworsted\b|\bflannel\b/.test(`${material} ${blob}`);
+  if (/\bwool\b/.test(`${material} ${blob}`)) return true;
+  return (/\bgrey\b|\bgray\b/.test(blob)) && woolCloth;
 }
 
 export function isTrackPant(g: Garment): boolean {
@@ -408,6 +411,10 @@ function streetwearLook(parts: LookParts): boolean {
   return true;
 }
 
+function heavyKnitLayer(parts: LookParts): boolean {
+  return parts.layers.some((g) => isHeavySweater(g));
+}
+
 function preppyLook(parts: LookParts): boolean {
   const stack = knitOverShirt(parts);
   const top = stack?.shirt ?? topOf(parts);
@@ -418,10 +425,11 @@ function preppyLook(parts: LookParts): boolean {
   if (isSneaker(shoe) || !isLoafer(shoe)) return false;
   if (!isChinos(bottom) && !isCords(bottom)) return false;
   if (isPleatedDressTrouser(bottom)) return false;
+  if (jacket && isBlazer(jacket) && heavyKnitLayer(parts)) return false;
   if (stack && (isHeavySweater(stack.knit) || (jacket && !isBlazer(jacket)))) return false;
   if (jacket) {
     if (!isBlazer(jacket)) return false;
-    if (isHeavySweater(top) || isHoodie(top) || isSweatshirt(top) || (stack && isHeavySweater(stack.knit))) return false;
+    if (isHeavySweater(top) || isHoodie(top) || isSweatshirt(top) || (stack && isHeavySweater(stack.knit)) || heavyKnitLayer(parts)) return false;
     if (stack) return true;
     if (!isCollaredShirt(top) && !/\bpolos?\b/.test(text(top)) && !isFineKnit(top)) return false;
     return true;
@@ -471,10 +479,11 @@ function tailoredLook(parts: LookParts): boolean {
   if (!top || !bottom || !shoe) return false;
   if (isSneaker(shoe) || !isLoafer(shoe)) return false;
   if (isHoodie(top) || isSweatshirt(top) || isHeavySweater(top) || (stack && isHeavySweater(stack.knit))) return false;
+  if (jacket && isBlazer(jacket) && heavyKnitLayer(parts)) return false;
   if (!stack && !isCollaredShirt(top) && !isFineKnit(top)) return false;
   if (!isPleatedDressTrouser(bottom) && !isPinstripeTrouser(bottom)) return false;
   if (jacket && !isBlazer(jacket)) return false;
-  if (jacket && (isHeavySweater(top) || (stack && isHeavySweater(stack.knit)))) return false;
+  if (jacket && (isHeavySweater(top) || (stack && isHeavySweater(stack.knit)) || heavyKnitLayer(parts))) return false;
   return true;
 }
 

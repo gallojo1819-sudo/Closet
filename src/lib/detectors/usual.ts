@@ -1,10 +1,10 @@
 import { looseColor, nameLeadColor } from "../garment-color.ts";
 import { readGarment } from "../garment-read.ts";
-import { isStyleFamily } from "../style-family.ts";
+import { isStyleFamily, lookFitsFamily, pieceCanJoin, type StyleFamily } from "../style-family.ts";
 import { slotOf } from "../style.ts";
 import type { Garment, Occasion, Season } from "../types.ts";
 import { jacketRequired, wearSlot } from "../stylist/jackets.ts";
-import { isLegal } from "../stylist/legal.ts";
+import { isLegal, passesRules } from "../stylist/legal.ts";
 
 export type UsualResult = { looks: Garment[][]; reason: string };
 
@@ -68,7 +68,8 @@ export function usualFromCloset(
   const salt = opts.salt ?? 0;
   /* The 240-try cap stays for the default three; a longer row may look further, bounded. */
   const tryCap = max > 3 ? Math.min(800, 240 + (max - 3) * 112) : 240;
-  const live = garments.filter((g) => !g.archived);
+  const familyId: StyleFamily | null = isStyleFamily(opts.occasion) ? opts.occasion : null;
+  const live = garments.filter((g) => !g.archived && (!familyId || pieceCanJoin(g, familyId, slotOf(g))));
   const tops = rotate(live.filter(isTop), salt);
   const bottoms = rotate(live.filter((g) => slotOf(g) === "bottom"), salt * 7);
   const shoes = rotate(live.filter((g) => slotOf(g) === "footwear"), salt * 13);
@@ -95,7 +96,10 @@ export function usualFromCloset(
   const looks: Garment[][] = [];
   const seen = new Set<string>();
   let tries = 0;
-  const family = isStyleFamily(String(opts.occasion));
+  const family = familyId !== null;
+  const coldTailored =
+    (opts.occasion === "preppy" || opts.occasion === "tailored") &&
+    (weatherF !== undefined ? weatherF <= 38 : String(opts.season) === "winter");
   if (family) {
     /* Change the top and the bottom before repeating a pair. A warm day does not add a jacket. */
     const usedPairs = new Set<string>();
@@ -106,7 +110,7 @@ export function usualFromCloset(
       if (tries >= tryCap || looks.length >= max) return;
       tries += 1;
       if (new Set([top.id, bottom.id, shoe.id]).size < 3) return;
-      const pair = `${top.id}|${bottom.id}`;
+      const pair = `${repeatKey(top)}|${repeatKey(bottom)}`;
       if (usedPairs.has(pair)) return;
       const core = [top, bottom, shoe];
       if (core.some((g) => (usedKeys.get(repeatKey(g)) ?? 0) >= 2)) return;
@@ -119,7 +123,8 @@ export function usualFromCloset(
       }
       for (const pieces of candidates) {
         if (pieces.some((g) => (usedKeys.get(repeatKey(g)) ?? 0) >= 2)) continue;
-        if (!isLegal(pieces, ctx)) continue;
+        if (!isLegal(pieces, ctx) || (familyId && !lookFitsFamily(pieces, familyId))) continue;
+        if (coldTailored && !passesRules(pieces, ctx).pass) continue;
         const key = pieces.map((g) => g.id).sort().join("|");
         if (seen.has(key)) continue;
         seen.add(key);

@@ -711,15 +711,20 @@ function dressCell(
   }
   const stored: Garment[][] = [];
   const layerTally = { layered: 0, cards: 0 };
+  /* Preppy and Tailored try a fine knit over a collared shirt whenever one is strict-legal.
+     Weekday, out, and weekend still layer only in the cold. */
   const layerOn =
-    (occasion === "weekday" || occasion === "out" || occasion === "weekend") &&
-    coldLayer(season, finiteTemp(conditions?.highF) ?? finiteTemp(weatherF), conditions?.highF);
+    occasion === "preppy" ||
+    occasion === "tailored" ||
+    ((occasion === "weekday" || occasion === "out" || occasion === "weekend") &&
+      coldLayer(season, finiteTemp(conditions?.highF) ?? finiteTemp(weatherF), conditions?.highF));
   const needJacket = jacketRequired(
     occasion,
     season,
     finiteTemp(conditions?.highF) ?? finiteTemp(weatherF),
     conditions,
   );
+  const layerPool = isStyleFamily(occasion) && !needJacket ? [] : layers;
   const remember = (pieces: Garment[]) => {
     if (stored.length >= STORE_CAP) return;
     if (stored.some((row) => idsOf(row) === idsOf(pieces))) return;
@@ -731,7 +736,7 @@ function dressCell(
     const [top, bottom, shoe] = core as [Garment, Garment, Garment];
     const anchored = !cell.anchors || anchorHits(cell, { top, bottom, shoe }) >= cell.anchors.min;
     if (!needJacket && anchored) remember(core);
-    for (const layer of layers) {
+    for (const layer of layerPool) {
       if (core.some((g) => g.id === layer.id)) continue;
       const pieces = [...core, layer];
       if (!passesCheap(cell, pieces, occasion, season, pool)) continue;
@@ -896,22 +901,24 @@ function emptyCounts(): Record<Occasion, number> {
 function yourUsual(
   garments: Garment[],
   season: string,
-  occasion: Occasion,
+  occasion: Occasion | string,
   weatherF?: number,
   conditions?: { highF?: number; wet?: boolean; windy?: boolean },
 ): Way[] {
-  const built = usualFromCloset(garments, { occasion, season, weatherF, conditions });
-  const counts = emptyCounts();
+  const family = isStyleFamily(occasion) ? occasion : null;
+  const pool = family ? garments.filter((g) => pieceCanJoin(g, family, slotOf(g))) : garments;
+  const built = usualFromCloset(pool, { occasion, season, weatherF, conditions });
+  const counts = emptyCounts() as Record<string, number>;
   counts[occasion] = built.looks.length;
-  const looks: Partial<Record<Occasion, Garment[][]>> = {};
+  const looks: Record<string, Garment[][]> = {};
   if (built.looks.length) looks[occasion] = built.looks.slice(0, 3);
   return [
     {
       id: "usual",
       title: "Your usual",
       pieces: built.looks[0] ?? [],
-      looks,
-      counts,
+      looks: looks as Way["looks"],
+      counts: counts as Way["counts"],
       usual: true,
       ...(built.looks.length ? {} : { reason: built.reason }),
     },
@@ -1007,9 +1014,20 @@ export function storedRows(
   const book = warmCellBook(garments, season, weatherF, ctx.conditions);
   return ways.map((way) => {
     if (way.usual) {
-      if (!(way.looks[occasion] ?? []).length) return way;
       const built = usualFromCloset(garments, { occasion, season, weatherF, max: ROW_MAX, salt, conditions: ctx.conditions });
-      if (!built.looks.length) return way;
+      /* A family pool that cannot dress Your usual does not keep the unfiltered cards. */
+      if (!built.looks.length) {
+        if (isStyleFamily(String(occasion))) {
+          return {
+            ...way,
+            pieces: [],
+            looks: { ...way.looks, [occasion]: [] },
+            counts: { ...way.counts, [occasion]: 0 },
+            reason: built.reason,
+          };
+        }
+        return way;
+      }
       return {
         ...way,
         looks: { ...way.looks, [occasion]: built.looks.slice(0, ROW_MAX) },

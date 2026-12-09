@@ -1,7 +1,7 @@
 import { FlatLay } from "@/components/closet/flat-lay";
 import { leadTop, lookTuckDecision } from "@/lib/look";
 import { tuckMark } from "@/lib/tuck";
-import type { Garment } from "@/lib/types";
+import { occasionLabel, type Garment } from "@/lib/types";
 
 /** One "N looks with this" card. The plate and the caption share one decision. */
 export function HeroLookCard({
@@ -29,7 +29,7 @@ export function HeroLookCard({
       />
       <p className="mt-2 text-sm">{name}</p>
       <p className="micro text-ink-soft">
-        {occasion}
+        {occasionLabel(occasion)}
         {mark ? ` · ${mark}` : ""}
       </p>
     </>
