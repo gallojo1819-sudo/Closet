@@ -1,3 +1,4 @@
+import { readGarment } from "./garment-read.ts";
 import { mapOccasion, type Garment, type Occasion } from "./types.ts";
 import { oversizedOf } from "./stylist/oversized.ts";
 import { isShortOuter } from "./stylist/short-outer.ts";
@@ -38,9 +39,13 @@ export function shirtLockedOut(g: Garment): boolean {
   return false;
 }
 
+function kindText(g: Pick<Garment, "name" | "subtype"> & { id?: string }): string {
+  const view = g.id ? readGarment({ ...g, id: g.id }) : g;
+  return `${view.subtype ?? ""} ${view.name ?? ""}`.toLowerCase();
+}
+
 export function isShirtLike(g: Garment): boolean {
-  const b = `${g.subtype} ${g.name}`.toLowerCase();
-  return /shirt|oxford|polo|rugby|camp|overshirt|collar|henley/.test(b);
+  return /shirt|oxford|polo|rugby|camp|overshirt|collar|henley/.test(kindText(g));
 }
 
 /**
@@ -50,7 +55,7 @@ export function isShirtLike(g: Garment): boolean {
  * plate treats that word as a knit.
  */
 export function isKnitTop(g: Garment): boolean {
-  const blob = `${g.subtype} ${g.name}`.toLowerCase();
+  const blob = kindText(g);
   if (/hoodie/.test(blob)) return false;
   const knitWord = /sweater|knit|cardigan|half-?zip|quarter-?zip|pullover|fleece/.test(blob);
   if (!knitWord) return false;

@@ -78,16 +78,23 @@ describe("house test_cases", () => {
     expect(cases).toHaveLength(29);
   });
 
+  /* g_m7bg5j5z10wc is lavender, not light blue (garment-read.ts). 545-B5 refuses lavender. The law file still describes the old light-blue henley. */
+  const SUPERSEDED: Record<string, { expected: string; rule_ids?: string[] }> = {
+    "fiveFourFive 545-T1": { expected: "fail", rule_ids: ["545-B5"] },
+  };
+
   for (const { house, tc } of cases) {
-    it(`${house} ${tc.id} ${tc.expected}`, () => {
+    const override = SUPERSEDED[`${house} ${tc.id}`];
+    const expected = override?.expected ?? tc.expected;
+    const want = override?.rule_ids ?? tc.rule_ids ?? [];
+    it(`${house} ${tc.id} ${expected}`, () => {
       const ev = evaluate(
         APPROVED[house] as never,
         tc.look ?? {},
         tc.context ?? {},
         by,
       );
-      const want = tc.rule_ids ?? [];
-      if (tc.expected === "pass") {
+      if (expected === "pass") {
         expect(ev.passed, ev.hardFails.join(",")).toBe(true);
       } else {
         expect(ev.passed, ev.hardFails.join(",")).toBe(false);

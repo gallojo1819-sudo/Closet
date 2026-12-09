@@ -21,6 +21,7 @@ import { cardiganPiece, nonCollaredKnit, thinSoloTop } from "./outfit-rules.ts";
 import { countsAsOuter, jacketInfo, jeansWithBlazer, slotPieces, wearSlot } from "./stylist/jackets.ts";
 import { JACKET_COVER_IDS, needsJacketOnly, pieceRuleFails, relaxTiers, ruleFails, type RuleCtx } from "./stylist/legal.ts";
 import { wordsCategory } from "./camera-tag.ts";
+import { readGarment, readPool } from "./garment-read.ts";
 import { livePool } from "./rack.ts";
 import { onlyTopIsUntucked } from "./tuck.ts";
 import { pieceVetoIds, type TasteMemory } from "./taste.ts";
@@ -81,7 +82,8 @@ function blobOf(g: Garment): string {
 }
 
 function buildBlob(g: Garment): string {
-  return `${g.subtype} ${g.name} ${g.notes ?? ""}`.toLowerCase();
+  const view = readGarment(g);
+  return `${view.subtype} ${view.name} ${view.notes ?? ""}`.toLowerCase();
 }
 
 /* The classifiers below read only fields garmentMemo checks, so each runs once per garment object. */
@@ -538,7 +540,9 @@ type Slot = (typeof KNOWN_SLOTS)[number];
 /**
  * Wear slot for pickLook. Name/subtype win when they name a garment
  * (a loafer tagged "bottom" is still footwear). True unknowns stay out
- * so they are never parked on the legs.
+ * so they are never parked on the legs. `readGarment` runs first, inside
+ * `slotTest`, so an id correction wins over a stored name: the brown jeans
+ * filed as "Cream knit" are a bottom.
  */
 const JACKET_WORD = /\b(jackets?|blazers?|coats?|bombers?|chore|field|trucker|trench)\b/;
 
@@ -646,12 +650,13 @@ export function anchorLookOk(anchor: Garment, pieces: readonly Garment[]): boole
 }
 
 function slotTest(g: Garment): Slot | null {
-  const worn = wearSlot(g);
+  const piece = readGarment(g);
+  const worn = wearSlot(piece);
   if (worn === "outer") return "outerwear";
   if (worn === "mid" || worn === "top") return "top";
   if (worn === "bottom") return "bottom";
   if (worn === "shoe") return "footwear";
-  const blob = `${g.subtype} ${g.name} ${g.notes ?? ""}`.toLowerCase();
+  const blob = `${piece.subtype} ${piece.name} ${piece.notes ?? ""}`.toLowerCase();
   const footwear = /\b(shoes?|loafers?|mules?|sneakers?|boots?|booties)\b/.test(blob);
   const bottom = /\b(pants?|chinos?|jeans?|trousers?|shorts?)\b/.test(blob);
   const hoodieTop = /\b(hoodies?|sweatshirts?)\b/.test(blob);
@@ -680,9 +685,9 @@ function slotTest(g: Garment): Slot | null {
   if (jacketWord) return "outerwear";
   if (top) return "top";
   if (outer) return "outerwear";
-  if (g.category === "other") return null;
-  if ((KNOWN_SLOTS as readonly string[]).includes(g.category)) {
-    return g.category as Slot;
+  if (piece.category === "other") return null;
+  if ((KNOWN_SLOTS as readonly string[]).includes(piece.category)) {
+    return piece.category as Slot;
   }
   return null;
 }
@@ -929,7 +934,7 @@ function coldWetJacket(g: Garment): boolean {
  * per-piece rule (a hoodie on a weekday) is passed over at once. Empty ids mean nothing legal.
  */
 export function pickLookWith(garments: Garment[], opts: PickOpts): PickResultDetail {
-  const pool = livePool(garments);
+  const pool = readPool(livePool(garments));
   const rng = rngFromSalt(opts.salt ?? 1);
   const lockedSet = new Set(opts.lockedIds ?? []);
   for (const id of lockedSet) {

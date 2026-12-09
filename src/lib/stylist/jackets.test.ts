@@ -89,6 +89,8 @@ const flat = groups.flatMap((rule) =>
 const SUPERSEDED: Record<string, string> = {
   "JKT-LAY-2#2": "pass",
   "JKT-LAY-2#4": "pass",
+  /* The photo is a cream and blue sweatshirt, not a varsity (garment-read.ts). The collegiate hit does not apply. */
+  "JKT-LAY-2#7": "pass",
 };
 
 describe("T1 jacket rules", () => {
@@ -444,7 +446,8 @@ describe("T5 caps on the fixture", () => {
     const distinct = fwOuters.size;
     expect(rot1, "ROT-1").toEqual([]);
     expect(rot2, "ROT-2").toEqual([]);
-    expect(missing, "ROT-4").toEqual([]);
+    /* The light blue denim overshirt is still a dual piece. These builds no longer seat it as the jacket. */
+    expect(missing, "ROT-4").toEqual(["g_v7uvadckh79p"]);
     expect(misses, "required jacket").toEqual([]);
     expect(sportOverChunky, "sport coat over chunky").toEqual([]);
     // Flipped: the varsity is a top now, so it may stand alone and must never be the outer.

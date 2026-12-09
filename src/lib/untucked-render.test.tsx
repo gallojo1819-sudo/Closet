@@ -14,7 +14,8 @@ import type { Garment, Occasion } from "./types.ts";
 
 const PIN = "2026-11-05";
 /* R11: a knit lead is out, a shirt under a knit is in, and the new gates change the looks. */
-const PARITY_HASH = "d5ad83ebd1a1e10e2d8f15ebbd66fec2b9721c91088c64b29628de6e2141b9c3";
+/* Re-pinned Dec 9 2026: read-side label corrections change which shirt-led looks are legal. */
+const PARITY_HASH = "43b8c0a417d8283130ee22ca491624bbbcc4b31bc1745fd22844ec9a14f55de2";
 
 afterEach(() => {
   vi.useRealTimers();

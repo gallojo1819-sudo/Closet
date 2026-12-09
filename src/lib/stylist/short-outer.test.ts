@@ -372,7 +372,8 @@ describe("unaffected look parity", () => {
     // The draw backfills when an oversized pairing drops, so this filtered set is the post-rule output.
     // R11 gates (thin tops, cardigan, lounge and frayed bottoms, colour anchor, out shirts) move this set.
     // FIX-2's near-shade gate drops a look that pairs maroon/brown with another near shade, so the set moved again.
-    expect(hash).toBe("395155e4f64e290fae66864ceedf220d25cb83450761a67a52710db0bf413991");
+    // Re-pinned Dec 9 2026: read-side label corrections move this set.
+    expect(hash).toBe("23349d9b007b712d6a3f8dbc51d0df3f7d6e5a2ca03074e475ed081b496d2456");
     vi.useRealTimers();
   });
 });
