@@ -399,10 +399,11 @@ describe("label wiring", () => {
     expect(today).not.toContain("FlatLay");
     expect(sheet).toContain("lookTuckDecision(activePieces, look.occasion, habits)");
     expect(sheet).toContain("{tuckText ? ` · ${tuckText}` : \"\"}");
-    expect(book.match(/spreadTitle\(pieces, look\.occasion/g)?.length).toBe(2);
+    expect(book.match(/spreadTitle\(pieces, look\.occasion/g)?.length).toBe(1);
+    expect(book).toContain("ideaTitle(pieces)");
     expect(book).toContain("lookTuckDecision(pieces, look.occasion, habits)");
     expect(book).toContain("<TuckNote d={tuckDecision} lead={leadTop(pieces)}");
-    const titleAt = book.indexOf("spreadTitle(pieces, look.occasion");
+    const titleAt = book.indexOf("{ideaTitle(pieces)}");
     const lineAt = book.indexOf("{cardTag(wayTitle, occasionLabel, seasonLabel)}");
     expect(book.slice(titleAt, lineAt)).toContain("<TuckNote");
   });

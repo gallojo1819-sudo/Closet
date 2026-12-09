@@ -23,6 +23,12 @@ export function lookbookCountLine(opts: {
   return `${opts.count} looks · ${opts.chapter} · ${opts.season}`;
 }
 
+/** The line under the look count. It says it is counting saved looks. */
+export function looksSavedLine(count: number): string {
+  const n = Math.max(0, Math.floor(count));
+  return n === 1 ? "1 look saved" : `${n} looks saved`;
+}
+
 /**
  * Look cards on the screen: the week cards that render (three or more resolvable pieces) plus
  * the idea-row cards the section renders. The hero strip and the open look are not counted.

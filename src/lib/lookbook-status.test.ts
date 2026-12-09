@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { FINDING_LOOKS, lookbookCountLine, pageResolved, screenLookCount, weekShowsEmptyReason, weekShowsSkeletons } from "./lookbook-status.ts";
+import { readFileSync } from "node:fs";
+import { FINDING_LOOKS, lookbookCountLine, looksSavedLine, pageResolved, screenLookCount, weekShowsEmptyReason, weekShowsSkeletons } from "./lookbook-status.ts";
 
 describe("Lookbook loading state", () => {
   it("never says 0 looks before the row resolves", () => {
@@ -10,6 +11,14 @@ describe("Lookbook loading state", () => {
   it("counts once resolved, including a true zero", () => {
     assert.equal(lookbookCountLine({ resolved: true, count: 8, chapter: "Weekday", season: "Fall" }), "8 looks · Weekday · Fall");
     assert.equal(lookbookCountLine({ resolved: true, count: 0, chapter: "Comfy", season: "Winter" }), "0 looks · Comfy · Winter");
+  });
+  it("the saved line says it is counting looks", () => {
+    assert.equal(looksSavedLine(602), "602 looks saved");
+    assert.equal(looksSavedLine(1), "1 look saved");
+    assert.equal(looksSavedLine(0), "0 looks saved");
+    const book = readFileSync(new URL("../routes/lookbook.tsx", import.meta.url), "utf8");
+    assert.match(book, /looksSavedLine\(looksAll\.length\)/);
+    assert.equal(book.includes("{looksAll.length} saved"), false);
   });
   it("counts the week cards that render plus the idea-row cards, not the week row alone", () => {
     const three = ["a", "b", "c"];

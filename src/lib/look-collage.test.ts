@@ -7,9 +7,14 @@ import {
   COLLAGE_GEOMETRY,
   collageLayout,
   collageSlots,
+  ideaTitle,
+  layoutInFrame,
   lookTitle,
+  looksHereLine,
+  missingPlateName,
   pieceLine,
   plainName,
+  shownRowTitle,
   tileTint,
   TINT_FALLBACK,
 } from "./look-collage.ts";
@@ -112,8 +117,21 @@ describe("collageSlots", () => {
     assert.equal(slots.find((p) => p.g.id === mid.id)!.slot, "top");
     assert.equal(slots.find((p) => p.g.id === shirtLike.id)!.slot, "top2");
     assert.ok(slots.find((p) => p.slot === "top")!.z > slots.find((p) => p.slot === "top2")!.z);
-    const top2 = collageLayout([shirtLike, trousers, loafers, mid]).find((p) => p.slot === "top2")!;
-    assert.deepEqual({ left: top2.left, top: top2.top, w: top2.w }, COLLAGE_GEOMETRY.top2);
+    const layered = collageLayout([shirtLike, trousers, loafers, mid]);
+    const top = layered.find((p) => p.slot === "top")!;
+    const top2 = layered.find((p) => p.slot === "top2")!;
+    assert.equal(top.drawn, true);
+    assert.equal(top2.drawn, true);
+    assert.deepEqual({ left: top.left, top: top.top, w: top.w }, { left: 0, top: 0, w: 48 });
+    assert.deepEqual({ left: top2.left, top: top2.top, w: top2.w }, { left: 46, top: 2, w: 48 });
+    assert.equal(layoutInFrame([shirtLike, trousers, loafers, mid]), true);
+    const jacketed = collageLayout([shirtLike, trousers, loafers, mid, jacket]);
+    const knit = jacketed.find((p) => p.slot === "top")!;
+    const shirt = jacketed.find((p) => p.slot === "top2")!;
+    const outer = jacketed.find((p) => p.slot === "outer")!;
+    assert.ok(shirt.left + 8 >= outer.left + outer.w, "the shirt is not buried under the jacket");
+    assert.ok(shirt.left >= knit.left + knit.w * 0.5, "the shirt sits beside the knit");
+    assert.equal(layoutInFrame([shirtLike, trousers, loafers, mid, jacket]), true);
   });
 
   it("the geometry is CD's, verbatim", () => {
@@ -249,6 +267,135 @@ describe("storedRows (the pre-variety fill) on the live-closet fixture", () => {
     const salted = usualFromCloset(FIXTURE, { occasion: "weekday", season: "fall", max: ROW_MAX, salt: 2 });
     for (const look of salted.looks) assert.equal(isLegal(look, { occasion: "weekday", season: "fall" }), true);
     assert.equal(new Set(salted.looks.map(key)).size, salted.looks.length);
+  });
+});
+
+describe("card titles, empty plates, and row names", () => {
+  it("a missing image is the piece name, and a clean cover is not replaced", () => {
+    const bare = g({
+      id: "g_ukietgtd0g64",
+      name: "Navy zip sweater",
+      category: "top",
+      subtype: "zip sweater",
+      colors: ["navy"],
+      imageSrc: "",
+      cutoutSrc: "",
+      imageSource: "photo",
+    });
+    assert.equal(missingPlateName(bare), "Navy zip sweater");
+    assert.equal(missingPlateName(jacket), null);
+    const comp = src("../components/closet/look-collage.tsx");
+    assert.match(comp, /missingPlateName\(p\.g\)/);
+    assert.match(comp, /data-plate-name=\{p\.g\.id\}/);
+    assert.match(comp, /\{plateName\}/);
+  });
+
+  it("the title is the garment names of the pieces in the look", () => {
+    const plaid = g({
+      id: "plaid",
+      name: "navy brown plaid jacket",
+      category: "outerwear",
+      subtype: "jacket",
+      material: "wool",
+      colors: ["navy", "brown"],
+    });
+    const shirt = g({ id: "sh", name: "charcoal button-up shirt", category: "top", subtype: "shirt", colors: ["charcoal"] });
+    const knit = g({ id: "kn", name: "brown cable-knit sweater", category: "top", subtype: "sweater", material: "wool", colors: ["brown"] });
+    const titled = ideaTitle([plaid, shirt, knit, trousers, loafers]);
+    assert.equal(titled.toLowerCase().includes("wool jacket"), false);
+    assert.ok(titled.toLowerCase().startsWith("navy brown plaid jacket"), titled);
+    assert.ok(titled.toLowerCase().includes("brown cable-knit sweater"), titled);
+    assert.ok(titled.toLowerCase().includes("charcoal button-up shirt"), titled);
+    assert.equal(titled.toLowerCase().includes("olive"), false);
+    for (const part of titled.toLowerCase().split(", ")) {
+      assert.ok([plaid, shirt, knit, trousers, loafers].some((p) => p.name.toLowerCase().includes(part)), part);
+    }
+  });
+
+  it("a row title that does not name the clothes is replaced with those clothes", () => {
+    const field = g({ id: "f", name: "olive field jacket", category: "outerwear", subtype: "field jacket", colors: ["olive"] });
+    const chore = g({ id: "c", name: "brown chore jacket", category: "outerwear", subtype: "chore jacket", colors: ["brown"] });
+    const navy = g({ id: "n", name: "navy field jacket", category: "outerwear", subtype: "field jacket", colors: ["navy"] });
+    const patch = g({ id: "p", name: "beige patchwork jeans", category: "bottom", subtype: "jeans", colors: ["beige"], material: "denim" });
+    const jeans = g({ id: "j", name: "cream straight-leg jeans", category: "bottom", subtype: "jeans", colors: ["cream"], material: "denim" });
+    const shirt = g({ id: "s", name: "grey shirt", category: "top", subtype: "shirt", colors: ["grey"] });
+    const sneaker = g({ id: "k", name: "white leather sneakers", category: "footwear", subtype: "sneakers", colors: ["white"] });
+    const looks = [
+      [field, shirt, jeans, sneaker],
+      [navy, shirt, jeans, sneaker],
+      [chore, shirt, patch, sneaker],
+    ];
+    const heading = shownRowTitle("Clean city sportswear", looks);
+    assert.equal(heading.includes("Clean city"), false);
+    assert.equal(heading.toLowerCase().includes("sportswear"), false);
+    assert.match(heading, /brown chore jacket/i);
+    assert.match(heading, /beige patchwork jeans/i);
+    const oxford = g({ id: "ox", name: "navy oxford", category: "top", subtype: "oxford", colors: ["navy"] });
+    const chinos = g({ id: "ch", name: "tan chinos", category: "bottom", subtype: "chino", colors: ["tan"] });
+    assert.equal(shownRowTitle("Oxford and chinos", [[oxford, chinos, sneaker]]), "Oxford and chinos");
+    assert.equal(shownRowTitle("Your usual", looks), "Your usual");
+    assert.equal(shownRowTitle("More from your closet", looks), "More from your closet");
+    for (const chip of ["Streetwear", "Preppy", "Modern", "Workwear", "Tailored"]) {
+      assert.notEqual(heading.toLowerCase(), chip.toLowerCase());
+    }
+  });
+
+  it("a short row says how many looks are here", () => {
+    assert.equal(looksHereLine(1), "Only 1 look here.");
+    assert.equal(looksHereLine(2), "Only 2 looks here.");
+    assert.equal(looksHereLine(2).includes("closet"), false);
+  });
+
+  it("renders the piece name on a plate with no image and the picture when there is one", async () => {
+    const ts = await import("typescript");
+    const { createElement } = await import("react");
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const { mkdtempSync, writeFileSync, rmSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const { pathToFileURL } = await import("node:url");
+    const dir = mkdtempSync(join(tmpdir(), "collage-"));
+    try {
+      const source = src("../components/closet/look-collage.tsx");
+      let js = ts.transpileModule(source, {
+        compilerOptions: { jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
+        fileName: "look-collage.tsx",
+      }).outputText;
+      const jsxHref = import.meta.resolve("react/jsx-runtime");
+      const stub = join(dir, "gimg.mjs");
+      writeFileSync(
+        stub,
+        `import { jsx } from ${JSON.stringify(jsxHref)};
+export function GarmentImg() { return jsx("span", { "data-garment-img": "1" }); }
+`,
+      );
+      js = js.replaceAll(`from "@/components/closet/gimg"`, `from ${JSON.stringify(pathToFileURL(stub).href)}`);
+      js = js.replaceAll(`from "@/lib/look-collage"`, `from ${JSON.stringify(new URL("./look-collage.ts", import.meta.url).href)}`);
+      js = js.replaceAll(`from "@/lib/types"`, `from ${JSON.stringify(new URL("./types.ts", import.meta.url).href)}`);
+      js = js.replaceAll(`from "@/lib/utils"`, `from ${JSON.stringify(new URL("./utils.ts", import.meta.url).href)}`);
+      js = js.replaceAll(`from "react/jsx-runtime"`, `from ${JSON.stringify(jsxHref)}`);
+      const file = join(dir, "collage.mjs");
+      writeFileSync(file, js);
+      const { LookCollage } = await import(pathToFileURL(file).href);
+      const bare = g({
+        id: "g_ukietgtd0g64",
+        name: "Navy zip sweater",
+        category: "top",
+        subtype: "zip sweater",
+        imageSrc: "",
+        cutoutSrc: "",
+        imageSource: "photo",
+      });
+      const missing = renderToStaticMarkup(createElement(LookCollage, { pieces: [bare, trousers, loafers] }));
+      assert.match(missing, /data-plate-name="g_ukietgtd0g64"/);
+      assert.match(missing, /Navy zip sweater/);
+      assert.equal(missing.includes('data-garment-img="1"'), true);
+      const covered = renderToStaticMarkup(createElement(LookCollage, { pieces: [jacket, shirt, trousers, loafers] }));
+      assert.equal(covered.includes("data-plate-name"), false);
+      assert.match(covered, /data-garment-img="1"/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

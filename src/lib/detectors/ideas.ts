@@ -1852,7 +1852,7 @@ export function rowWays(ways: Way[], garments: Garment[], ctx: IdeaContext): Way
   fillRows(STORY_ROWS - pending);
   if (!out.length && !forgotten && short.length) {
     /* No theme reaches three distinct heroes and nothing is forgotten: the stored disjoint rows,
-       under the cap, say "Only N in your closet" as before rather than leaving the page bare. */
+       under the cap, say "Only N looks here." as before rather than leaving the page bare. */
     const stored = storedRows(short, garments, { occasion, season, color, weatherF, salt });
     for (const [i, way] of short.entries()) {
       const cell = cellKit.cells().find((row) => row.id === way.id);

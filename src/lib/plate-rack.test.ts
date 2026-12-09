@@ -212,6 +212,8 @@ describe("plate rack component and styles", () => {
     assert.match(css, /\.plate-rack-track\s*\{[^}]*position: relative;\s*isolation: isolate;\s*z-index: 90;/);
     assert.match(css, /\.plate-rack-scrub\s*\{\s*position: relative;\s*z-index: 91;/);
     assert.match(css, /\.plate-rack-arrow\s*\{[^}]*z-index: 120;/);
+    assert.match(css, /@media \(min-width: 640px\) \{\s*\.plate-rack-stage \{\s*margin-inline: 48px;/);
+    assert.match(css, /\.plate-rack-arrow\.is-prev \{\s*left: -48px;/);
   });
 
   it("hover tilt reads the slide's own rect and is rAF-throttled", () => {
