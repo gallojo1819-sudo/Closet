@@ -90,6 +90,7 @@ describe("paintSrc", () => {
     assert.equal(paintSrc("idb:gid:c", "https://signed.example/c.jpg"), "https://signed.example/c.jpg");
     assert.equal(paintSrc("sb:uid/gid/o.jpg", "sb:uid/gid/o.jpg"), "");
     assert.equal(paintSrc("blob:abc", ""), "blob:abc");
+    assert.equal(paintSrc("/garments/navy-oxford.jpg", ""), "/garments/navy-oxford.jpg");
     const signed = "https://proj.supabase.co/storage/v1/object/sign/closet-images/u/g/c.jpg";
     assert.equal(paintSrc("", signed).startsWith("http"), true);
   });

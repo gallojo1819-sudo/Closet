@@ -2,13 +2,62 @@ import { useEffect, useRef } from "react";
 import { requestCutout, requestThumb } from "@/lib/cloud/blobs";
 import { isCloudSrc } from "@/lib/cloud/src";
 import { backupPhotos } from "@/lib/cloud/sync";
+import { derivedCategory } from "@/lib/garment-category";
 import { imageKey, isIdbKey } from "@/lib/images";
 import { coverBytesKnown, hasCleanCover } from "@/lib/plate";
 import { noteGarmentCoverBytes } from "@/lib/plate-pass";
 import { useCoverByteRev } from "@/lib/use-clean-cover";
 import { useImageSrc } from "@/lib/use-image";
-import type { Garment } from "@/lib/types";
+import { useUniformPhoto } from "@/lib/use-uniform-photo";
+import type { Category, Garment } from "@/lib/types";
 import { cn } from "@/lib/utils";
+
+/** A same-origin or remote photo the tile can paint when no thumb blob exists yet. */
+function directPhoto(src: string | undefined): string {
+  if (!src) return "";
+  if (
+    src.startsWith("/") ||
+    src.startsWith("blob:") ||
+    src.startsWith("data:") ||
+    src.startsWith("http://") ||
+    src.startsWith("https://")
+  ) {
+    return src;
+  }
+  return "";
+}
+
+/** A photo on the shared paper, cropped and scaled. No outline step. */
+export function UniformPhoto({
+  src,
+  category,
+  alt,
+  className,
+  eager = false,
+}: {
+  src: string;
+  category: Category;
+  alt: string;
+  className?: string;
+  eager?: boolean;
+}) {
+  const shown = useUniformPhoto(src, category);
+  return (
+    <div className={cn("relative", className)}>
+      {shown ? (
+        <img
+          src={shown}
+          alt={alt}
+          className="h-full w-full object-contain"
+          loading={eager ? "eager" : "lazy"}
+          decoding="async"
+        />
+      ) : (
+        <div className="absolute inset-0 paper-shimmer" aria-hidden />
+      )}
+    </div>
+  );
+}
 
 /** Grid uses :t only. Drawer / Look kit / On you pass thumb={false} for :c. */
 export function GarmentImg({
@@ -43,7 +92,10 @@ export function GarmentImg({
       : imageKey(garment.id, "t");
   const thumbSrc = useImageSrc(thumbKey);
   const fullSrc = useImageSrc(thumb ? "" : fullKey);
-  const src = !show ? "" : thumb ? thumbSrc : fullSrc || thumbSrc;
+  const direct =
+    directPhoto(garment.cutoutSrc) || directPhoto(garment.imageSrc);
+  const src = !show ? "" : thumb ? thumbSrc || direct : fullSrc || thumbSrc || direct;
+  const uniform = useUniformPhoto(src, derivedCategory(garment));
   const node = useRef<HTMLElement | null>(null);
   const phoneOnly = isIdbKey(garment.cutoutSrc) || isIdbKey(garment.imageSrc);
   const showChip =
@@ -78,9 +130,9 @@ export function GarmentImg({
       }}
       className={cn("relative", className)}
     >
-      {src ? (
+      {uniform ? (
         <img
-          src={src}
+          src={uniform}
           alt={alt ?? garment.name}
           className="h-full w-full object-contain"
           loading={eager ? "eager" : "lazy"}
