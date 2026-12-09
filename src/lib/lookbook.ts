@@ -1215,7 +1215,7 @@ export function visibleHero(
   g: Garment,
   looks: Look[],
   garments: Garment[],
-  opts?: { occasion?: Occasion; season?: Season; house?: House | "all"; color?: string | null; min?: number },
+  opts?: { occasion?: Occasion | StyleFamily; season?: Season; house?: House | "all"; color?: string | null; min?: number },
 ): Look[] {
   const pool = lookbookPool(garments);
   const byId = new Map(pool.map((x) => [x.id, x]));
@@ -1234,13 +1234,19 @@ export function visibleHero(
     return true;
   });
   if (opts?.occasion) {
-    const occRows = rows.filter((l) => mapOccasion(l.occasion) === opts.occasion);
+    const family = isStyleFamily(opts.occasion) ? opts.occasion : null;
+    const occRows = rows.filter((l) =>
+      family
+        ? l.occasion === family || familyOfSavedLook(l, pool, slotOf) === family
+        : mapOccasion(l.occasion) === opts.occasion,
+    );
     if (occRows.length >= min) rows = occRows;
   }
+  const houseOccasion = opts?.occasion && !isStyleFamily(opts.occasion) ? opts.occasion : "weekday";
   rows = [...rows].sort((a, b) => {
     if (!house) return 0;
-    const ha = lookFitsHouse(resolve(a), house, opts?.occasion ?? "weekday", pool) ? 1 : 0;
-    const hb = lookFitsHouse(resolve(b), house, opts?.occasion ?? "weekday", pool) ? 1 : 0;
+    const ha = lookFitsHouse(resolve(a), house, houseOccasion, pool) ? 1 : 0;
+    const hb = lookFitsHouse(resolve(b), house, houseOccasion, pool) ? 1 : 0;
     return hb - ha;
   });
   if (rows.length < min) {
@@ -1674,7 +1680,8 @@ function piecesOfLook(look: MatrixLook, byId: Map<string, Garment>): Garment[] {
     .filter((g): g is Garment => Boolean(g));
 }
 
-function stampRecipe(pieces: Garment[], occasion: Occasion, house?: House): string | undefined {
+function stampRecipe(pieces: Garment[], occasion: Occasion | StyleFamily, house?: House): string | undefined {
+  if (isStyleFamily(occasion)) return undefined;
   const id = matchRecipe(pieces, occasion, house);
   if (!id) return undefined;
   const outer = pieces.find((g) => slotOf(g) === "outerwear");
@@ -1685,7 +1692,7 @@ function stampRecipe(pieces: Garment[], occasion: Occasion, house?: House): stri
 
 function lookFromPieces(
   pieces: Garment[],
-  occasion: Occasion,
+  occasion: Occasion | StyleFamily,
   index: number,
   house?: House,
   extra?: Partial<Look>,
@@ -2012,7 +2019,7 @@ function leadsWithColor(pieces: Garment[], color: string): boolean {
  */
 export function firstWeekLooks(
   garments: Garment[],
-  occasion: Occasion,
+  occasion: Occasion | StyleFamily,
   opts?: {
     season?: Season;
     color?: string | null;
@@ -2098,7 +2105,7 @@ export function firstWeekLooks(
  * the same ids, names and recipe stamps the engine's row gets. `demoted` marks the cards that
  * go without the jacket the day asks for.
  */
-export function looksFromRows(rows: Garment[][], occasion: Occasion, demoted: readonly number[] = []): Look[] {
+export function looksFromRows(rows: Garment[][], occasion: Occasion | StyleFamily, demoted: readonly number[] = []): Look[] {
   const bare = new Set(demoted);
   return rows.map((pieces, index) =>
     lookFromPieces(pieces, occasion, index, undefined, bare.has(index) ? { demoted: "JKT-COV-1" } : undefined),

@@ -107,14 +107,15 @@ export function resolvePiecesFromText(text: string, garments: Garment[]): Garmen
 
 export function occasionFromDressPrompt(
   prompt: string,
-  fallback?: Occasion | null,
-): Occasion {
+  fallback?: Occasion | StyleFamily | null,
+): Occasion | StyleFamily {
   const p = prompt.toLowerCase();
   if (/client|dinner|\bout\b/.test(p)) return "out";
   if (/comfy|couch|at home|off duty/.test(p)) return "comfy";
   if (/saturday|weekend/.test(p)) return "weekend";
   if (/travel/.test(p)) return "travel";
   if (/weekday|work|office/.test(p)) return "weekday";
+  if (isStyleFamily(fallback)) return fallback;
   if (fallback) return mapOccasion(fallback);
   return "out";
 }
@@ -246,7 +247,8 @@ export function dressAcrossOccasions(opts: Parameters<typeof dressThisPiece>[0])
   const pool = livePool(opts.garments);
   const hero = pool.find((g) => g.id === opts.lockedIds[0]);
   if (!hero) return null;
-  const asked = mapOccasion(opts.occasion ?? "out");
+  const rawAsked = opts.occasion ?? "out";
+  const asked = isStyleFamily(rawAsked) ? rawAsked : mapOccasion(rawAsked);
   for (const occasion of heroOccasionsFor(hero, pool)) {
     if (occasion === asked) continue;
     const next = dressThisPiece({ ...opts, occasion });

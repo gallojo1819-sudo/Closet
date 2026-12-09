@@ -114,7 +114,7 @@ type ClosetState = {
   resetChapter: (occasion: Occasion, season?: Season, house?: House) => void;
   markSeen: (occasion: Occasion, keys: string[], house?: House) => void;
   keepLook: (id: string, patch?: { garmentIds?: string[]; name?: string }) => void;
-  outfitWith: (lockedIds: string[], occasion?: Occasion, house?: House) => Look | null;
+  outfitWith: (lockedIds: string[], occasion?: Occasion | StyleFamily, house?: House) => Look | null;
   thisWeek: Look[];
   skipCount: number;
   reshuffleCount: number;
@@ -391,7 +391,7 @@ export const useCloset = create<ClosetState>()(
       },
       saveLook: (look) => {
         const id = uid("l");
-        const occasion = mapOccasion(look.occasion);
+        const occasion = isStyleFamily(look.occasion) ? look.occasion : mapOccasion(look.occasion);
         const saved = {
           ...look,
           id,
@@ -416,12 +416,11 @@ export const useCloset = create<ClosetState>()(
         const s = get();
         /* The asked occasion first, then each hero occasion the piece can be dressed for; null when none holds a look. */
         const dropOccasion = s.drop?.occasion;
-        const fromDrop = isStoredOccasion(dropOccasion) ? dropOccasion : undefined;
+        const fromDrop = isStyleFamily(dropOccasion) || isStoredOccasion(dropOccasion) ? dropOccasion : undefined;
         const dressed = dressAcrossOccasions({
           lockedIds,
           garments: s.garments,
           looks: s.looks,
-          /* A family on the drop is not an engine occasion. Part 2 dresses by family. */
           occasion: occasion ?? fromDrop ?? "out",
           weather: s.drop?.weather,
           journal: s.journal,
@@ -451,7 +450,7 @@ export const useCloset = create<ClosetState>()(
                   ...l,
                   source: "manual" as const,
                   lookbook: true,
-                  occasion: mapOccasion(l.occasion),
+                  occasion: isStyleFamily(l.occasion) ? l.occasion : mapOccasion(l.occasion),
                   ...(patch?.garmentIds ? { garmentIds: patch.garmentIds } : {}),
                   ...(patch?.name ? { name: patch.name } : {}),
                 }

@@ -19,7 +19,15 @@ const NOTE = "Not enough of your pieces for this here yet.";
  * top) inside the card's single button, then CD's caption under it: a serif title and the
  * one-line piece list. The card surface (CD .card) is .plate-rack-card in styles.css.
  */
-type OpenPlate = (pieces: Garment[], occasion: Occasion, el: HTMLElement) => void;
+type ChapterId = Occasion | string;
+
+type OpenPlate = (pieces: Garment[], occasion: ChapterId, el: HTMLElement) => void;
+
+function chapterName(occasion: ChapterId, chapterLabel?: string): string {
+  if (chapterLabel) return chapterLabel;
+  if (occasion in OCCASION_LABEL) return OCCASION_LABEL[occasion as Occasion];
+  return occasion;
+}
 
 export type ProjectedLook = { show: Garment[]; base: Garment[]; warning?: string | null };
 
@@ -33,7 +41,7 @@ function PlateCard({
   look: Garment[];
   base: Garment[];
   warning?: string | null;
-  occasion: Occasion;
+  occasion: ChapterId;
   onOpen?: OpenPlate;
 }) {
   return (
@@ -66,7 +74,7 @@ function Chapter({
   onOpen,
 }: {
   title: string;
-  occasion: Occasion;
+  occasion: ChapterId;
   looks: Garment[][];
   /** Chip label for this chapter. Falls back to the stored occasion name. */
   chapterLabel?: string;
@@ -76,7 +84,7 @@ function Chapter({
   if (looks.length < 1) return null;
   return (
     <div>
-      <p className="mt-3 micro text-ink-soft">{chapterLabel || OCCASION_LABEL[occasion]}</p>
+      <p className="mt-3 micro text-ink-soft">{chapterName(occasion, chapterLabel)}</p>
       <PlateRack label={`${title} outfits`} looks={looks}>
         {looks.map((look, index) => {
           const projected = project?.(look) ?? { show: look, base: look };
@@ -116,8 +124,8 @@ export function DetectorSections({
 }: {
   garments: Garment[];
   ways?: Way[];
-  occasion?: Occasion;
-  /** Selected family chip. The rows still key off `occasion`. */
+  occasion?: ChapterId;
+  /** Selected family chip. The rows key off `occasion`, which is that family. */
   chapterLabel?: string;
   season?: Season;
   color?: string | null;

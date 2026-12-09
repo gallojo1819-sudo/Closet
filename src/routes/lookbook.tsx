@@ -63,7 +63,7 @@ import { useCloset } from "@/lib/store";
 import { useIdeaRows } from "@/lib/use-idea-rows";
 import { writeStylistPage } from "@/lib/stylist-page";
 import { emptyTaste } from "@/lib/taste";
-import { isStyleFamily, mapOccasion, OCCASIONS, occasionLabel, SEASONS, type Garment, type Look, type Occasion, type Season, type StyleFamily } from "@/lib/types";
+import { isStyleFamily, OCCASIONS, occasionLabel, SEASONS, type Garment, type Look, type Occasion, type Season, type StyleFamily } from "@/lib/types";
 import { cn, todayNY } from "@/lib/utils";
 
 const NO_WAYS: Way[] = [];
@@ -269,9 +269,9 @@ function LookbookPage() {
   const [play, setPlay] = useState(false);
   const [weekPulse, setWeekPulse] = useState(0);
   const [family, setFamily] = useState<StyleFamily>("streetwear");
-  /* Family rules are Part 2. mapOccasion sends a family id to weekday, so the
-     rows and the jacket gate still see a stored occasion. The chip does not. */
-  const occasion: Occasion = mapOccasion(family);
+  /* The selected family is the chapter. mapOccasion would turn it into weekday
+     before the rows and the jacket gate. Saved looks keep their old ids. */
+  const occasion: StyleFamily = family;
   const [seasonChip, setSeasonChip] = useState<"auto" | Season>("auto");
   const [color, setColor] = useState<string | null>(null);
   const [colorOpen, setColorOpen] = useState(false);
@@ -529,7 +529,12 @@ function LookbookPage() {
           sneakers: weekLooks.filter((look) => look.some((g) => sneakerPiece(g))).length,
         },
       });
-      recordPage(shown.flatMap((way) => (way.looks[occasion] ?? []).map((look) => look.map((g) => g.id))));
+      recordPage(
+        shown.flatMap((way) => {
+          const cards = (way.looks as Partial<Record<string, Garment[][]>>)[occasion] ?? [];
+          return cards.map((look) => look.map((g) => g.id));
+        }),
+      );
       return { ways: found, shown };
     },
   });
@@ -595,7 +600,7 @@ function LookbookPage() {
     setHeroLooks(looksForHero(g, garments));
   };
 
-  const openPlate = (pieces: Garment[], plateOccasion: Occasion, el: HTMLElement) => {
+  const openPlate = (pieces: Garment[], plateOccasion: string, el: HTMLElement) => {
     lastAnchor.current = el;
     const look = draftFromPlate(pieces, plateOccasion);
     setDressed(look);

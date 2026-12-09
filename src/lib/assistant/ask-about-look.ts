@@ -19,7 +19,7 @@ import type { StylistPageContext } from "../stylist-page.ts";
 import { NOT_IN_CLOSET } from "../stylist-page.ts";
 import { emptyTaste, normalizeTaste, occasionFromPrompt, tuckHabitIds, type TasteMemory } from "../taste.ts";
 import { tuckMark } from "../tuck.ts";
-import { STORED_OCCASIONS, type Garment, type Occasion } from "../types.ts";
+import { isStyleFamily, STORED_OCCASIONS, type Garment, type Occasion, type StyleFamily } from "../types.ts";
 import { todayISO } from "../utils.ts";
 import {
   CHECK_FLAG_USD,
@@ -56,11 +56,11 @@ export type AskAboutLookInput = {
   page?: StylistPageContext;
   weatherF?: number;
   taste?: TasteMemory;
-  occasion?: Occasion;
+  occasion?: Occasion | StyleFamily;
 };
 
 export type AskAboutLookResult =
-  | { ok: true; text: string; swaps: LookAskSwap[]; occasion: Occasion; tokens?: CheckTokens; estUsd?: number }
+  | { ok: true; text: string; swaps: LookAskSwap[]; occasion: Occasion | StyleFamily; tokens?: CheckTokens; estUsd?: number }
   | { ok: false; error: string; reason: "signed_out" | "quota" | "no_key" | "timeout" | "model" | "ids" };
 
 export type AskAboutLookDeps = {
@@ -310,7 +310,9 @@ export function harvestLookSwaps(steps: readonly Trace[]): LookAskSwap[] {
   return out;
 }
 
-function askOccasion(input: AskAboutLookInput): Occasion {
+function askOccasion(input: AskAboutLookInput): Occasion | StyleFamily {
+  if (isStyleFamily(input.occasion)) return input.occasion;
+  if (isStyleFamily(input.page?.occasion)) return input.page.occasion;
   if (isOccasion(input.occasion)) return input.occasion;
   if (isOccasion(input.page?.occasion)) return input.page.occasion;
   return occasionFromPrompt(input.prompt ?? "");

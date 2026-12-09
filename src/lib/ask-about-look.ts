@@ -8,7 +8,7 @@ import { SIGNED_OUT } from "./auth/ai-quota";
 import { callerGate, closetCaller } from "./auth/closet-caller";
 import { askAboutLookCore, type AskAboutLookResult } from "./assistant/ask-about-look";
 import type { XaiPost } from "./assistant/xai-adapter";
-import type { Occasion } from "./types";
+import type { Occasion, StyleFamily } from "./types";
 import type { StylistPageContext } from "./stylist-page";
 import type { TasteMemory } from "./taste";
 import type { Garment } from "./types";
@@ -25,7 +25,7 @@ export const askAboutLook = createServerFn({ method: "POST" })
       page?: StylistPageContext;
       weatherF?: number;
       taste?: TasteMemory;
-      occasion?: Occasion;
+      occasion?: Occasion | StyleFamily;
     }) => input,
   )
   .handler(async ({ data, context }): Promise<AskAboutLookResult> => {

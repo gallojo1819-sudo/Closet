@@ -29,7 +29,7 @@ import { daysIdle } from "./style.ts";
 import type { AtlasConditions } from "./jacket-weather.ts";
 import { composeAtlasLook, emptyTaste, type TasteMemory } from "./taste.ts";
 import { isStyleFamily } from "./style-family.ts";
-import type { Garment, Occasion, Season, StylistMessage } from "./types.ts";
+import type { Garment, Occasion, Season, StyleFamily, StylistMessage } from "./types.ts";
 import { todayNY } from "./utils.ts";
 
 /** The margin the client allows past the server's own deadline. */
@@ -108,7 +108,7 @@ export function markClosetReply(text: string): string {
   return `${clean} ${LOCAL_REPLY_NOTE}`;
 }
 
-export type LocalReply = { text: string; garmentIds: string[]; occasion: Occasion };
+export type LocalReply = { text: string; garmentIds: string[]; occasion: Occasion | StyleFamily };
 
 /**
  * A reply composed from the closet when the server does not answer in time: one legal look for
@@ -118,7 +118,7 @@ export type LocalReply = { text: string; garmentIds: string[]; occasion: Occasio
 export function localStylistReply(input: {
   prompt: string;
   garments: readonly Garment[];
-  occasion: Occasion;
+  occasion: Occasion | StyleFamily;
   taste?: TasteMemory;
   weatherF?: number;
   conditions?: AtlasConditions;

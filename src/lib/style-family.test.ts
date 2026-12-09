@@ -169,7 +169,9 @@ describe("corrected types the family rules read", () => {
     assert.equal(corrected.category, "bottom");
     assert.equal(corrected.subtype, "jeans");
     assert.equal(slotOf(corrected), "bottom");
-    assert.equal(slotOf(stored), "top");
+    /* slotOf reads garment-read first, so the stored "Cream knit" row is already a bottom. */
+    assert.equal(slotOf(stored), "bottom");
+    assert.notEqual(slotOf(stored), "top");
     assert.equal(fits("workwear", [flannel, corrected, boots]), true);
     assert.equal(fits("streetwear", [corrected, relaxedJeans, sneakers]), false);
   });

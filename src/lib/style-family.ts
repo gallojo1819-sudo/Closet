@@ -11,16 +11,14 @@
  * families. A saved look that still has one is classified by its clothes
  * (`familyOfSavedLook`), and the stored occasion is left as it was.
  *
- * Corrected types. Every family check runs pieces through `garmentForFamily`.
- * INTEGRATION: Part 3's module should become the body of that function
- * (`return correctedGarment(g)` from the module Part 3 documents, expected
- * `src/lib/garment-corrections.ts`). Do not keep two correction tables.
- * Until that module is on this branch, the patches below are the fields these
- * rules need.
+ * Corrected types. Every family check runs pieces through `garmentForFamily`,
+ * which is `readGarment` from garment-read.ts. That module is the one
+ * correction table. This file does not keep a second one.
  *
  * Fields the rules read, after correction: id, category, subtype, name,
  * material, fit, warmth, colors, notes. They do not read brand.
  */
+import { readGarment } from "./garment-read.ts";
 import type { Garment } from "./types.ts";
 
 export const STYLE_FAMILIES = ["streetwear", "preppy", "modern", "workwear", "tailored"] as const;
@@ -53,36 +51,6 @@ const NOT_A_JACKET = new Set<string>([
   "g_j5og5jmzh5tx",
 ]);
 
-type Patch = Partial<Pick<Garment, "category" | "subtype" | "name" | "material" | "colors">>;
-
-/**
- * In-memory view for generation. Stored rows are not changed.
- * Replace this table by pointing `garmentForFamily` at Part 3.
- */
-const TYPE_PATCH: Record<string, Patch> = {
-  /** Brown jeans. The stored name says knit, so an uncorrected slot reads it as a top. */
-  g_c5tgp57bcuub: { name: "brown jeans", category: "bottom", subtype: "jeans", material: "denim", colors: ["brown"] },
-  g_okvtcabq289s: { name: "light grey striped shirt", category: "top", subtype: "shirt", colors: ["grey"] },
-  /** Cream "about:blank" sweatshirt. Not a varsity jacket. */
-  g_j5og5jmzh5tx: { name: "cream and blue sweatshirt", category: "top", subtype: "sweatshirt", colors: ["cream", "blue"] },
-  g_7z48xpoqh5tx: { name: "grey crewneck sweater", category: "top", subtype: "sweater" },
-  /** Red graphic button-down. A streetwear shirt, not a plain button-down. */
-  g_mq1ob9uc1npn: { name: "red graphic button-down", category: "top", subtype: "shirt", colors: ["red"] },
-  g_v8836tq76i9r: { category: "outerwear", subtype: "harrington" },
-  /** Zip sweater. A mid layer, not a jacket. */
-  g_ukietgtd0g64: { category: "top", subtype: "zip sweater" },
-  /** Fine mock-neck. Subtype sweater, not sweatshirt, for family rules. */
-  g_hslm9n4nmc79: { category: "top", subtype: "sweater" },
-  g_oyyiaxx6rls7: { subtype: "field jacket" },
-  g_yo7mwga1xi3m: { subtype: "denim shirt" },
-  g_zzrq3j5n2njk: { subtype: "shirt" },
-  /** Filed as outerwear. Generation wears them as the layer, not the jacket. */
-  g_xc4gr022xmvm: { category: "top", subtype: "cardigan" },
-  g_k0mfejxiu5f8: { category: "top", subtype: "fleece" },
-  g_hhbz4ghpjmd1: { category: "top", subtype: "zip sweater" },
-  g_j2id379jo424: { category: "top", subtype: "zip knit" },
-};
-
 export function isStyleFamily(id: string | null | undefined): id is StyleFamily {
   return id === "streetwear" || id === "preppy" || id === "modern" || id === "workwear" || id === "tailored";
 }
@@ -100,13 +68,12 @@ export function isOldOccasion(id: string | null | undefined): id is OldOccasion 
 }
 
 /**
- * The garment generation classifies. Same object when nothing about this id
- * is corrected. Part 3 replaces the body with its correctedGarment.
+ * The garment generation classifies. The read-side table in garment-read.ts
+ * supplies the photo-checked type. Same object when this id has no correction.
+ * The stored closet row is not written.
  */
 export function garmentForFamily(g: Garment): Garment {
-  const patch = TYPE_PATCH[g.id];
-  if (!patch) return g;
-  return { ...g, ...patch };
+  return readGarment(g);
 }
 
 export type SlotReader = (g: Garment) => string | null;

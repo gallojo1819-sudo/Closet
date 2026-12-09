@@ -76,7 +76,7 @@ import {
   swapSlot,
   trendDue,
 } from "@/lib/taste";
-import { isStoredOccasion, occasionLabel, type Garment, type Occasion, type StylistMessage } from "@/lib/types";
+import { isStoredOccasion, isStyleFamily, occasionLabel, type Garment, type Occasion, type StyleFamily, type StylistMessage } from "@/lib/types";
 import { cn, todayISO, todayNY } from "@/lib/utils";
 
 let trendPassStarted = false;
@@ -86,10 +86,9 @@ let trendPassStarted = false;
 const SESSION_IDS = new Set<string>();
 
 
-function pageOccasion(value: string | undefined, fallback: Occasion): Occasion {
-  /* A family chip is not a stored occasion. Do not fold it onto weekday here.
-     The caller already holds a stored fallback. Part 2 threads the family in. */
-  if (isStoredOccasion(value)) return value;
+function pageOccasion(value: string | undefined, fallback: Occasion | StyleFamily): Occasion | StyleFamily {
+  /* A family chip is the chapter. mapOccasion would turn it into weekday. */
+  if (isStyleFamily(value) || isStoredOccasion(value)) return value;
   return fallback;
 }
 
@@ -424,7 +423,7 @@ export function StylistDock() {
       return;
     }
     /* The starter chips' other two asks answer from the closet: another draw for today, and the piece idle longest, dressed. */
-    const pushLocal = (reply: { text: string; garmentIds: string[]; occasion: Occasion } | null, none: string) => {
+    const pushLocal = (reply: { text: string; garmentIds: string[]; occasion: Occasion | StyleFamily } | null, none: string) => {
       if (!reply) {
         pushMessage({ role: "stylist", text: none });
         return;
