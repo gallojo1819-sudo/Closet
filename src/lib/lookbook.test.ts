@@ -1617,7 +1617,7 @@ describe("lookbook card stack", () => {
     /* Never a number before both the week row and the idea rows are ready (probability round). */
     assert.match(book, /const countResolved = pageResolved\(\{ week: weekResolved, ways: waysReady \}\);/);
     assert.match(book, /resolved: countResolved/);
-    assert.equal(book.split('layout="stack"').length - 1, 1);
+    assert.equal(book.split('layout="stack"').length - 1, 0);
     assert.equal(sheet.includes('layout="stack"'), false);
     assert.equal(book.includes('viewTransitionName: "none"'), false);
     assert.equal(book.split("viewTransitionName").length - 1, 1);
@@ -1625,9 +1625,12 @@ describe("lookbook card stack", () => {
     assert.match(book, /named=\{openId === look\.id\}/);
     const face = book.slice(book.indexOf("function LookCardFace"), book.indexOf("function pieceDots"));
     assert.equal(/<img\b/.test(face), false);
-    assert.match(face, /showOnYou=\{onYou === "on" \|\| onYou === "out"\}/);
+    assert.match(face, /<LookCollage pieces=\{pieces\} \/>/);
+    assert.equal(face.includes('layout="stack"'), false);
+    assert.match(face, /showOnYou && cachedSrc/);
+    assert.match(face, /OnYouCover/);
     assert.match(face, /On you/);
-    const titleAt = book.indexOf("spreadTitle(pieces, look.occasion");
+    const titleAt = book.indexOf("ideaTitle(pieces)");
     const lineAt = book.indexOf("{cardTag(wayTitle, occasionLabel, seasonLabel)}");
     assert.ok(titleAt > 0 && lineAt > titleAt);
     const between = book.slice(titleAt, lineAt);

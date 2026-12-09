@@ -397,8 +397,8 @@ describe("a short way is shown short", () => {
       const html = await renderSections({ ways: [way], occasion: "weekday", season: "fall" });
       assert.equal(html.split('data-collage=""').length - 1, looks.length);
       for (const look of looks) for (const g of look) assert.ok(html.includes(`>${g.name}<`), g.name);
-      assert.ok(html.includes(`Only ${looks.length} in your closet.`));
-      assert.equal(html.split("in your closet.").length - 1, 1);
+      assert.ok(html.includes(`Only ${looks.length} ${looks.length === 1 ? "look" : "looks"} here.`));
+      assert.equal(html.split("looks here.").length + html.split("look here.").length - 2, 1);
       assert.equal(html.includes("None"), false);
       assert.equal(html.includes("Not enough"), false);
     }
@@ -435,9 +435,9 @@ describe("a short way is shown short", () => {
     assert.equal(renderedSectionLooks([none], "weekday").length, 0);
     const html = await renderSections({ ways: [full, one, none], occasion: "weekday", season: "fall" });
     const titles = [...html.matchAll(/<h2[^>]*>([^<]*)<\/h2>/g)].map((hit) => hit[1]);
-    assert.deepEqual(titles, ["Clean city sportswear", "Henley and relaxed denim"]);
-    assert.equal(html.split("in your closet.").length - 1, 1);
-    assert.ok(html.includes("Only 1 in your closet."));
+    assert.deepEqual(titles, ["Top 1, top 2, top 3", "Top 4"]);
+    assert.equal(html.includes("in your closet."), false);
+    assert.ok(html.includes("Only 1 look here."));
     const tapped = await renderSections({
       ways: [full, one, none],
       occasion: "weekday",
@@ -445,7 +445,7 @@ describe("a short way is shown short", () => {
       activeId: "7",
     });
     const tappedTitles = [...tapped.matchAll(/<h2[^>]*>([^<]*)<\/h2>/g)].map((hit) => hit[1]);
-    assert.deepEqual(tappedTitles, ["Henley and relaxed denim", "Clean city sportswear"]);
+    assert.deepEqual(tappedTitles, ["Top 4", "Top 1, top 2, top 3"]);
     assert.equal(tapped.includes("Not enough"), false);
     assert.equal(tapped.includes("Weekend"), false);
     assert.deepEqual(

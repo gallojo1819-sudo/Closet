@@ -3,7 +3,8 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { DetectorSections } from "@/components/closet/detector-sections";
 import { IdleMount } from "@/components/closet/idle-mount";
 import { LookBuilder } from "@/components/closet/look-builder";
-import { LookKit } from "@/components/closet/look-kit";
+import { LookCollage } from "@/components/closet/look-collage";
+import { LookKit, OnYouCover } from "@/components/closet/look-kit";
 import { TuckNote } from "@/components/closet/tuck-note";
 import { LookSheet } from "@/components/closet/look-sheet";
 import { LookSkeleton, RackSkeleton } from "@/components/closet/look-skeleton";
@@ -45,7 +46,8 @@ import {
   visibleHero,
 } from "@/lib/lookbook";
 import { NO_OUTFIT_NOTE } from "@/lib/dress";
-import { lookbookCountLine, pageResolved, screenLookCount, weekShowsEmptyReason, weekShowsSkeletons } from "@/lib/lookbook-status";
+import { ideaTitle } from "@/lib/look-collage";
+import { lookbookCountLine, looksSavedLine, pageResolved, screenLookCount, weekShowsEmptyReason, weekShowsSkeletons } from "@/lib/lookbook-status";
 import { seasonChipRow, seasonControlLabel, seasonFromWeather } from "@/lib/season";
 import { paletteCss } from "@/lib/color";
 import { cardTag, leadTop, lookTuckDecision, spreadTitle, weekLeadPiece } from "@/lib/look";
@@ -90,28 +92,28 @@ function LookCardFace({
   const cachedSrc = useImageSrc(lookOnMeKey(look.id, extra));
   const [onYou, setOnYou] = useState<"off" | "on" | "out">("off");
 
+  const showOnYou = onYou === "on" || onYou === "out";
   return (
     <div
       ref={cardRef}
-      className="look-card card-lift relative w-full border border-hairline bg-paper aspect-[4/5]"
+      className="look-card card-lift relative w-full"
       style={named ? { viewTransitionName: `look-${look.id}` } : undefined}
     >
       <button
         type="button"
         onClick={onOpen}
-        aria-label={look.name}
-        className="absolute inset-0 block"
+        aria-label={ideaTitle(pieces)}
+        className="block w-full text-left"
       >
-        <LookKit
-          layout="stack"
-          pieces={pieces}
-          className="h-full pointer-events-none"
-          onYouSrc={cachedSrc || undefined}
-          showOnYou={onYou === "on" || onYou === "out"}
-          onYouLeaving={onYou === "out"}
-          onYouHidden={() => setOnYou((v) => (v === "out" ? "off" : v))}
-        />
+        <LookCollage pieces={pieces} />
       </button>
+      {showOnYou && cachedSrc ? (
+        <OnYouCover
+          src={cachedSrc}
+          leaving={onYou === "out"}
+          onHidden={() => setOnYou((v) => (v === "out" ? "off" : v))}
+        />
+      ) : null}
       {cachedSrc ? (
         <button
           type="button"
@@ -169,7 +171,6 @@ function LookCard({
   index,
   onOpen,
   cardRef,
-  season,
   wayTitle,
   occasionLabel,
   seasonLabel,
@@ -184,7 +185,6 @@ function LookCard({
   index: number;
   onOpen: () => void;
   cardRef: (el: HTMLElement | null) => void;
-  season: Season;
   wayTitle: string | null;
   occasionLabel: string;
   seasonLabel: string;
@@ -225,8 +225,8 @@ function LookCard({
           named={named}
         />
       </IdleMount>
-      <p className="mt-3">{spreadTitle(pieces, look.occasion as Occasion, "all", season)}</p>
-      <p className="mt-1 text-sm leading-snug">
+      <p className="mt-3 font-editorial text-[19px] leading-tight tracking-tight">{ideaTitle(pieces)}</p>
+      <p className="mt-1 text-xs leading-snug text-ink-soft">
         {pieces.map((g) => pieceLabel(g, pool)).join(" · ")}
       </p>
       <TuckNote d={tuckDecision} lead={leadTop(pieces)} className="mt-1" />
@@ -708,7 +708,9 @@ function LookbookPage() {
               season: seasonLabel.replace(/^Auto · /, ""),
             })}
           </p>
-          <p className="mt-1 micro text-ink-soft">{looksAll.length} saved</p>
+          <p className="mt-1 text-sm text-ink-soft" data-saved-count>
+            {looksSavedLine(looksAll.length)}
+          </p>
         </>
       )}
       {gap && (
@@ -956,7 +958,6 @@ function LookbookPage() {
                   look={look}
                   pieces={pieces}
                   index={i}
-                  season={season}
                   wayTitle={
                     waysReady
                       ? detectorTitle(pieces, { occasion, season, color, pool: garments, weatherF: pageWeather, ways })

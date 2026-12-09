@@ -1,6 +1,6 @@
 import { LookCollage } from "@/components/closet/look-collage";
 import { sectionRows, visibleDetectors, type Way } from "@/lib/detectors";
-import { ideaTitle, pieceLine } from "@/lib/look-collage";
+import { ideaTitle, looksHereLine, pieceLine, shownRowTitle } from "@/lib/look-collage";
 import type { Garment, Occasion, Season } from "@/lib/types";
 import { PlateRack } from "@/components/closet/plate-rack";
 
@@ -93,7 +93,7 @@ function Chapter({
         })}
       </PlateRack>
       {looks.length < 3 ? (
-        <p data-way-short className="mt-3 text-sm text-ink-soft">{`Only ${looks.length} in your closet.`}</p>
+        <p data-way-short className="mt-3 text-sm text-ink-soft">{looksHereLine(looks.length)}</p>
       ) : null}
     </div>
   );
@@ -164,19 +164,23 @@ export function DetectorSections({
   }
   return (
     <div data-detectors className="mt-8 space-y-6">
-      {rows.map((row) => (
-        <section key={row.id}>
-          <h2 className="font-editorial text-2xl tracking-tight">{row.title}</h2>
-          <Chapter
-            title={row.title}
-            occasion={occasion}
-            chapterLabel={chapterLabel}
-            looks={row.looks.map((plate) => plate.look)}
-            project={project}
-            onOpen={onOpen}
-          />
-        </section>
-      ))}
+      {rows.map((row) => {
+        const looks = row.looks.map((plate) => plate.look);
+        const heading = shownRowTitle(row.title, looks);
+        return (
+          <section key={row.id}>
+            <h2 className="font-editorial text-2xl tracking-tight">{heading}</h2>
+            <Chapter
+              title={heading}
+              occasion={occasion}
+              chapterLabel={chapterLabel}
+              looks={looks}
+              project={project}
+              onOpen={onOpen}
+            />
+          </section>
+        );
+      })}
     </div>
   );
 }

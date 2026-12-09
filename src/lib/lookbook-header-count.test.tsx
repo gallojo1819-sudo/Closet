@@ -26,6 +26,7 @@ import {
   weekRotationRow,
   type Way,
 } from "./detectors.ts";
+import { shownRowTitle } from "./look-collage.ts";
 import { looksFromRows, realWeekLooks } from "./lookbook.ts";
 import { pageResolved, screenLookCount } from "./lookbook-status.ts";
 import { advanceRotation, emptyRotation, type Rotation } from "./rotation.ts";
@@ -170,7 +171,10 @@ describe("the header counts the cards on the screen", () => {
     for (const run of RUNS) {
       for (const page of run.pages) {
         for (const row of page.rows) {
-          expect(page.markup, `${run.occasion} page ${page.n}: row ${row.id}`).toContain(`aria-label="${row.title} outfits"`);
+          const way = page.shown.find((item) => item.id === row.id);
+          const heading = shownRowTitle(row.title, way?.looks[run.occasion] ?? []);
+          expect(page.markup, `${run.occasion} page ${page.n}: row ${row.id}`).toContain(`aria-label="${heading} outfits"`);
+          expect(page.markup, `${run.occasion} page ${page.n}: row ${row.id} heading`).toContain(`>${heading}</h2>`);
         }
         expect(page.rows.reduce((sum, row) => sum + row.cards, 0)).toBe(page.sectionRendered);
       }

@@ -37,6 +37,7 @@ import {
 } from "./detectors.ts";
 import library from "./detectors/library.json" with { type: "json" };
 import { ideaTitle, outerLabel, pieceLine } from "./look-collage.ts";
+import { displayName } from "./piece-label.ts";
 import { buildReshuffleRow, lookbookPool } from "./lookbook.ts";
 import { isLinenCampPiece, lookFitsSeason } from "./season.ts";
 import { ordinaryUses } from "./jacket-edit.ts";
@@ -379,8 +380,8 @@ describe("jacket themes show the jacket", () => {
           for (const p of outers) jackets.add(p.id);
           const title = ideaTitle(look);
           assert.ok(
-            outers.some((p) => title.toLowerCase().startsWith(outerLabel(p).toLowerCase())),
-            `${occasion} / ${way.title}: "${title}" does not start with ${outers.map(outerLabel).join(" or ")}`,
+            outers.some((p) => title.toLowerCase().startsWith(displayName(p).toLowerCase())),
+            `${occasion} / ${way.title}: "${title}" does not start with ${outers.map((p) => displayName(p)).join(" or ")}`,
           );
         }
         assert.ok(jackets.size >= Math.min(looks.length, ROW_MIN), `${occasion} / ${way.title}: ${jackets.size} jackets`);
@@ -400,7 +401,7 @@ describe("jacket themes show the jacket", () => {
       [field, knit, jeans, boots],
       [knit, field, jeans, boots],
     ]) {
-      assert.ok(ideaTitle(look).toLowerCase().startsWith("olive field"), ideaTitle(look));
+      assert.ok(ideaTitle(look).toLowerCase().startsWith(displayName(field).toLowerCase()), ideaTitle(look));
     }
   });
 });
@@ -413,24 +414,59 @@ describe("idea titles", () => {
   const cords = g({ id: "c", name: "Brown corduroy trousers", category: "bottom", subtype: "trousers", colors: ["brown"], material: "corduroy" });
   const loafer = g({ id: "l", name: "Brown suede loafers", category: "footwear", subtype: "loafers", colors: ["brown"], material: "suede" });
 
-  it("names the jacket, the cloth and the shoe: what differs from the card beside it", () => {
-    assert.equal(ideaTitle([knit, jeans, sneaker, field]), "Olive field, denim, white sneaker");
-    assert.equal(ideaTitle([knit, cords, loafer]), "Cream knit, brown cords, brown suede loafer");
+  it("names the garments in the look, and only those", () => {
+    assert.equal(
+      ideaTitle([knit, jeans, sneaker, field]),
+      "Olive cotton field jacket, Cream knit, Light blue denim jeans, White leather sneakers",
+    );
+    assert.equal(ideaTitle([knit, cords, loafer]), "Cream knit, Brown corduroy trousers, Brown suede loafers");
     const branded = g({ ...knit, id: "b", name: "X Brand cream knit", brand: "X Brand" });
     assert.equal(ideaTitle([branded, cords, loafer]).includes("X Brand"), false);
+    const plaid = g({
+      id: "plaid",
+      name: "navy brown plaid jacket",
+      category: "outerwear",
+      subtype: "jacket",
+      material: "wool",
+      colors: ["navy", "brown", "beige"],
+    });
+    const burg = g({
+      id: "burg",
+      name: "burgundy corduroy pants",
+      category: "bottom",
+      subtype: "pants",
+      colors: ["burgundy"],
+      material: "corduroy",
+    });
+    const tassel = g({
+      id: "tassel",
+      name: "brown suede tassel loafer",
+      category: "footwear",
+      subtype: "loafer",
+      colors: ["brown"],
+      material: "suede",
+    });
+    const titled = ideaTitle([plaid, burg, tassel]);
+    assert.equal(titled, "Navy brown plaid jacket, burgundy corduroy pants, brown suede tassel loafer");
+    assert.equal(titled.toLowerCase().includes("wool"), false);
+    assert.equal(titled.toLowerCase().includes("olive"), false);
   });
 
-  it("never the old 'X and Y jacket' pattern, never a house name, on every card of every screen", () => {
+  it("uses only the names of pieces in the look, on every card of every screen", () => {
     for (const { occasion, rows } of SCREENS) {
       for (const way of rows) {
         for (const look of rowLooks(way, occasion)) {
           const title = ideaTitle(look);
           assert.ok(title.length > 0);
-          assert.equal(/\band\b/.test(title), false, title);
-          assert.equal(/ jacket$/.test(title), false, title);
           assert.equal(BANNED.test(title), false, title);
           assert.equal(title.charAt(0), title.charAt(0).toUpperCase());
           assert.ok(title.split(", ").length >= 2, title);
+          for (const part of title.toLowerCase().split(", ")) {
+            assert.ok(
+              look.some((p) => displayName(p).toLowerCase().includes(part)),
+              `${title} names "${part}" which is not in ${look.map((p) => displayName(p)).join(" / ")}`,
+            );
+          }
         }
       }
     }
