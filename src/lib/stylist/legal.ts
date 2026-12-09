@@ -17,6 +17,7 @@
 import { harmony } from "../color.ts";
 import { readPool } from "../garment-read.ts";
 import { lookFitsOccasion } from "../occasion-gate.ts";
+import { isStyleFamily, lookFitsFamily } from "../style-family.ts";
 import { clashes, occasionFails, sameScaleChecks, seasonFails, slotOf, trendFails } from "../style.ts";
 import type { Garment, Occasion, Season } from "../types.ts";
 import type { House } from "../houses.ts";
@@ -245,14 +246,25 @@ export function ruleHits(pieces: Garment[], ctx: RuleCtx): RuleHits {
     for (const [id] of col.soft) pushSoft(id);
   }
   const season = seasonOf(ctx) as Season;
-  const occasion = String(ctx.occasion) as Occasion;
+  const occasion = String(ctx.occasion);
+  const family = isStyleFamily(occasion) ? occasion : null;
   const f = measuredF(ctx);
-  /* The chapter's own gate (occasion-gate.ts): what weekday, out, weekend, comfy and travel admit. */
-  if (!lookFitsOccasion(view, occasion, ctx.pool, ctx.house ?? undefined, { wideWeekdayTops: true })) pushHard("OCC-GATE");
-  for (const id of occasionFails(view, occasion, f)) pushHard(id);
+  /*
+   * A family chip uses the family rules, on the corrected pieces. The old chapter
+   * gate stays for weekday, out, weekend, comfy and travel. Season and weather
+   * still run below either way.
+   */
+  if (family) {
+    if (!lookFitsFamily(view, family, slotOf)) pushHard("FAMILY");
+  } else if (!lookFitsOccasion(view, occasion, ctx.pool, ctx.house ?? undefined, { wideWeekdayTops: true })) {
+    pushHard("OCC-GATE");
+  }
+  if (!family) for (const id of occasionFails(view, occasion as Occasion, f)) pushHard(id);
   for (const id of seasonFails(view, season, f, ctx.pool, ctx.conditions?.highF)) pushHard(id);
   if (sameScaleChecks(view)) pushSoft("PATTERN-SCALE");
-  if (harmony(view, { occasion, ...(f !== undefined ? { f } : {}) }) < 0) pushSoft("COLOR-HARMONY");
+  if (harmony(view, { ...(family ? {} : { occasion: occasion as Occasion }), ...(f !== undefined ? { f } : {}) }) < 0) {
+    pushSoft("COLOR-HARMONY");
+  }
   for (const id of trendFails(view)) pushSoft(id);
   if (ctx.taste) {
     const locked = new Set(ctx.lockedIds ?? []);

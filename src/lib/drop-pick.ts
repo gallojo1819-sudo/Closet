@@ -15,6 +15,7 @@ import { seasonFromWeather, type Season } from "./season.ts";
 import { coreComboKey, defaultOccasion, momentOfDay, pickLookWith, weekUniformKeys } from "./style.ts";
 import { jacketRequired } from "./stylist/jackets.ts";
 import type { TasteMemory } from "./taste.ts";
+import { isStyleFamily, type StyleFamily } from "./style-family.ts";
 import { mapOccasion, type DailyDrop, type Garment, type Look, type Moment, type Occasion, type WearEntry, type WeatherSnap } from "./types.ts";
 import { todayNY } from "./utils.ts";
 
@@ -72,7 +73,7 @@ export function rerollWeather(live: WeatherSnap | undefined, today: string): Wea
 export function pickDropWith(
   garments: Garment[],
   weather?: WeatherSnap,
-  occasion?: Occasion,
+  occasion?: Occasion | StyleFamily,
   extra: PickDropExtra = {},
   now: Date = new Date(),
 ): PickDropDetail {
@@ -109,7 +110,7 @@ export function pickDropWith(
 export function pickDrop(
   garments: Garment[],
   weather?: WeatherSnap,
-  occasion?: Occasion,
+  occasion?: Occasion | StyleFamily,
   extra: PickDropExtra = {},
   now: Date = new Date(),
 ): string[] {
@@ -131,7 +132,7 @@ export type PickState = {
 
 export type PickOpts = {
   weather?: WeatherSnap;
-  occasion?: Occasion;
+  occasion?: Occasion | StyleFamily;
   previousIds?: string[];
   skippedKeys?: string[];
   daily?: DailyPick;
@@ -140,7 +141,7 @@ export type PickOpts = {
 
 export type PickResult = {
   ids: string[];
-  occ: Occasion;
+  occ: Occasion | StyleFamily;
   moment: Moment;
   lockedIds: string[];
   sameDay: boolean;
@@ -159,7 +160,8 @@ export function pickDropIds(state: PickState, opts: PickOpts = {}): PickResult {
   const today = opts.today ?? todayNY();
   const prev = state.drop;
   const sameDay = prev?.date === today;
-  const occ = mapOccasion(opts.occasion ?? (sameDay ? prev?.occasion : undefined) ?? defaultOccasion());
+  const rawOccasion = opts.occasion ?? (sameDay ? prev?.occasion : undefined) ?? defaultOccasion();
+  const occ = isStyleFamily(rawOccasion) ? rawOccasion : mapOccasion(rawOccasion);
   /* The drop shows the clock's moment; the pick itself does not read it. */
   const moment = momentOfDay();
   const lockedIds = sameDay ? (prev?.lockedIds ?? []) : [];

@@ -35,6 +35,7 @@ import {
 import { oversizedOf } from "../stylist/oversized.ts";
 import { isShortOuter, shortOuterHits } from "../stylist/short-outer.ts";
 import { daysIdle, slotOf } from "../style.ts";
+import { isStyleFamily } from "../style-family.ts";
 import { scrubHouseNames } from "../stylist-page.ts";
 import { explain, isLegal } from "../stylist/legal.ts";
 import { listActive } from "../stylist-notes/notes.ts";
@@ -333,7 +334,8 @@ const todayLook: ToolDef<Record<string, never>> = {
   run(ctx) {
     const pieces = todayLookPieces(ctx.today, dateOf(ctx));
     const drop = ctx.today.drop && "occasion" in ctx.today.drop ? ctx.today.drop.occasion : undefined;
-    const occasion = occasionFor(ctx, drop ?? undefined);
+    /* A family id on the drop is not an old occasion. The page chip is the ask until the tool takes a family. */
+    const occasion = occasionFor(ctx, drop && !isStyleFamily(drop) ? drop : undefined);
     return pieces.length ? reportLook(ctx, pieces, occasion, seasonFor(ctx)) : { occasion, season: seasonFor(ctx), pieces: [], legal: false, reasons: ["Nothing on Today yet."] };
   },
 };
@@ -388,7 +390,8 @@ const buildLook: ToolDef<{ prompt: string; occasion?: Occasion; season?: Season;
       ...dressWeather(ctx, season),
     });
     if (fromDresser) {
-      const next = reportLook(ctx, fromDresser.pieces, fromDresser.occasion, season);
+      const asked = isStyleFamily(fromDresser.occasion) ? occasion : fromDresser.occasion;
+      const next = reportLook(ctx, fromDresser.pieces, asked, season);
       if (dressed(next, fromDresser.pieces)) return next;
     }
     const hero = live.find((g) => g.id === locked[0]);

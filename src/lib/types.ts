@@ -1,3 +1,5 @@
+import type { StyleFamily } from "./style-family.ts";
+
 export const CATEGORIES = [
   "top",
   "bottom",
@@ -109,7 +111,7 @@ export type StylistMessage = {
   garmentIds?: string[];
   /** Draft stays on the message so a reload still shows Save and Wear. */
   draftName?: string;
-  draftOccasion?: Occasion;
+  draftOccasion?: Occasion | StyleFamily;
   /** Quiet technique name under the reply. Absent when none was used. */
   technique?: string;
   createdAt: string;
@@ -181,7 +183,7 @@ export type DailyDrop = {
   worn: boolean;
   verdict?: "pending" | "worn" | "skipped";
   weather?: WeatherSnap;
-  occasion?: Occasion;
+  occasion?: Occasion | StyleFamily;
   moment?: Moment;
   /** Piece ids pinned on Today. Survive skip / occasion / reroll. */
   lockedIds?: string[];
@@ -197,7 +199,8 @@ export type WearEntry = {
   date: string;
   garmentIds: string[];
   verdict: "worn" | "skipped";
-  occasion?: Occasion;
+  /** An old occasion, or a family id once Today was asked for one. Not rewritten. */
+  occasion?: Occasion | StyleFamily;
 };
 
 
