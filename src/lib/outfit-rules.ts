@@ -131,6 +131,17 @@ export function coldLayer(season: string | undefined, weatherF?: number, highF?:
   return season === "winter";
 }
 
+/**
+ * A fine knit over a collared shirt. Summer leaves the shirt alone, and so does a day at or
+ * above 70F. A fall day at 58F still layers.
+ */
+export function knitOverShirtOk(season: string | undefined, weatherF?: number, highF?: number): boolean {
+  if (season === "summer") return false;
+  const high = measuredHigh(weatherF, highF);
+  if (typeof high === "number" && high >= 70) return false;
+  return true;
+}
+
 /** Boot and sneaker weights: high at or under 45°F, or a wet day. */
 export function shoeClimate(
   weatherF?: number,

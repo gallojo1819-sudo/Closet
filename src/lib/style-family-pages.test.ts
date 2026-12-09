@@ -11,7 +11,7 @@ import { FILL_TITLES, FORGOTTEN_TITLE, isOuterPiece, rowWays, twinGroups, weekRo
 import { emptyRotation } from "./rotation.ts";
 import { isSneaker, lookFitsFamily, type StyleFamily } from "./style-family.ts";
 import { pickLook, slotOf } from "./style.ts";
-import { passesRules } from "./stylist/legal.ts";
+import { passesRules, ruleHits } from "./stylist/legal.ts";
 import type { Garment, Season } from "./types.ts";
 import type { Way } from "./detectors/cells.ts";
 
@@ -21,6 +21,7 @@ const FIXTURE = JSON.parse(
 const TODAY = "2026-11-14";
 const FAMILIES: StyleFamily[] = ["streetwear", "preppy", "modern", "workwear", "tailored"];
 const GENERIC = new Set<string>([...FILL_TITLES, FORGOTTEN_TITLE, "Your usual"]);
+const SEASON_HARD = ["XC-SEA-1", "WARMTH-FIT", "XC-SEA-2", "JKT-COV-2"] as const;
 
 function looksOf(way: Way, family: string): Garment[][] {
   return (way.looks as Partial<Record<string, Garment[][]>>)[family] ?? [];
@@ -59,8 +60,17 @@ describe("family pages", { timeout: 600_000 }, () => {
   for (const family of FAMILIES) {
     for (const [season, weatherF] of climates) {
       it(`${family} ${season} ${weatherF}F has themed rows, a twin cap of 2, and no repeated top and bottom`, () => {
-        const page = screen(family, season, weatherF);
+        for (let salt = 0; salt < 5; salt += 1) {
+        const page = screen(family, season, weatherF, salt);
         const ideaRows = page.rows.filter((way) => looksOf(way, family).length > 0);
+        const foundThemed = page.found.filter((way) => !way.usual && !GENERIC.has(way.title) && looksOf(way, family).length > 0);
+        const shownThemed = ideaRows.filter((way) => !way.usual && !GENERIC.has(way.title));
+        if (foundThemed.length) {
+          assert.ok(
+            shownThemed.length >= 1,
+            `${family} ${season} salt ${salt} found ${foundThemed.map((way) => way.title).join(", ")} and showed none`,
+          );
+        }
         const cards = [...page.week, ...page.idea];
         const sections = (page.week.length ? 1 : 0) + ideaRows.length;
         if (cards.length === 0) {
@@ -118,6 +128,13 @@ describe("family pages", { timeout: 600_000 }, () => {
         if ((family === "preppy" || family === "tailored") && weatherF <= 38) {
           const cold = cards.filter((look) => passesRules(look, { occasion: family, season, weatherF }).failed.some((id) => id === "WARMTH-FIT" || id === "XC-SEA-2" || id === "JKT-COV-2"));
           assert.equal(cold.length, 0, `${family} cold blazer`);
+        }
+        for (const look of cards) {
+          const hard = ruleHits(look, { occasion: family, season, weatherF }).hard.filter((id) =>
+            (SEASON_HARD as readonly string[]).includes(id),
+          );
+          assert.deepEqual(hard, [], `${family} ${season} salt ${salt} ${look.map((g) => g.name).join(" · ")}`);
+        }
         }
       });
     }

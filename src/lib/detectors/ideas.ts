@@ -24,7 +24,7 @@
  * brown suede jackets past a third of the page's jackets are swapped (spreadJackets). Pure:
  * relative imports only, no React, no DOM.
  */
-import { cellKit, isSummerOnlyPiece, maxDisjoint, rankedWays, ROW_MAX, storedRows, type Cell, type Way } from "./cells.ts";
+import { cellKit, isSummerOnlyPiece, maxDisjoint, rankedWays, ROW_MAX, storedRows, visibleDetectors, type Cell, type Way } from "./cells.ts";
 import { usualFromCloset } from "./usual.ts";
 import { layerUp, loaferUp, patternJacket, tailorUp, type LayerTally } from "./layer-pass.ts";
 import { detectorColor } from "./palette.ts";
@@ -42,6 +42,7 @@ import { lookFitsSeason, pieceFitsSeason, type Season } from "../season.ts";
 import {
   bootPiece,
   coldLayer,
+  knitOverShirtOk,
   leatherLoafer,
   shoeClimate,
   shoeWeight,
@@ -54,7 +55,10 @@ import {
   isCleanPleatedWool,
   isCollaredShirt,
   isFineKnit,
+  isHoodie,
+  isSweatshirt,
   isStyleFamily,
+  isZipLayer,
   lookFitsFamily,
   pieceCanJoin,
   type StyleFamily,
@@ -62,7 +66,7 @@ import {
 import { jacketChoices, lastResortNote, selectedOuter, type JacketContext } from "../jacket-edit.ts";
 import type { JacketGateConditions } from "../jacket-weather.ts";
 import { countsAsOuter, jacketInfo, jacketRequired, jacketSeason, wearSlot } from "../stylist/jackets.ts";
-import { isLegal, passesRules, relaxTiers, ruleHits } from "../stylist/legal.ts";
+import { colorClash, hardSeasonFail, isLegal, passesRules, relaxTiers, ruleHits } from "../stylist/legal.ts";
 import { oversizedOf } from "../stylist/oversized.ts";
 import { applyAtlas, pieceVetoIds, type TasteMemory } from "../taste.ts";
 import type { Garment, Occasion } from "../types.ts";
@@ -897,8 +901,8 @@ function heroRow(d: Dresser, counts: Map<string, number>, opts: RowOpts): Garmen
         relax: waivedHere,
         tally: opts.pass.layerTally,
         enabled:
-          opts.pass.occasion === "preppy" ||
-          opts.pass.occasion === "tailored" ||
+          ((opts.pass.occasion === "preppy" || opts.pass.occasion === "tailored") &&
+            knitOverShirtOk(opts.pass.season, opts.pass.weatherF, opts.pass.conditions?.highF)) ||
           ((opts.pass.occasion === "weekday" || opts.pass.occasion === "out" || opts.pass.occasion === "weekend") &&
             coldLayer(opts.pass.season, opts.pass.weatherF, opts.pass.conditions?.highF)),
       });
@@ -1577,6 +1581,20 @@ function hitsTheme(cell: Cell, look: readonly Garment[]): boolean {
   return cellKit.anchorHits(cell, { top, bottom, shoe, ...(layer ? { layer } : {}) }) >= cell.anchors.min;
 }
 
+/** A zip knit, half-zip, fleece, hoodie, or sweatshirt worn as the jacket, not as the only top. */
+function warmJacketLayer(g: Garment, look: readonly Garment[]): boolean {
+  const blob = `${g.subtype ?? ""} ${g.name ?? ""} ${g.material ?? ""}`;
+  const layer = isZipLayer(g) || isHoodie(g) || isSweatshirt(g) || /\bfleece\b|\bhalf-?zip\b/i.test(blob);
+  if (!layer && !isOuterPiece(g) && g.category !== "outerwear") return false;
+  if (isOuterPiece(g) || g.category === "outerwear" || slotOf(g) === "outerwear") return true;
+  const otherTop = look.some((p) => p.id !== g.id && (slotOf(p) === "top" || slotOf(p) === "dress"));
+  return layer && otherTop;
+}
+
+function ruleCtx(occasion: string, season: string, weatherF: number | undefined) {
+  return { occasion, season, ...(typeof weatherF === "number" ? { weatherF } : {}) };
+}
+
 /**
  * A look the page cap would drop is re-dressed first: the piece past the cap is swapped for
  * another in its slot that is still under the cap. The look goes only when no swap holds.
@@ -1594,16 +1612,19 @@ function keepUnderCap(
   conditions: JacketGateConditions | undefined,
 ): Garment[][] {
   const warm = isStyleFamily(occasion) && !jacketNeed(occasion, season, weatherF, conditions);
+  const rules = ruleCtx(occasion, season, weatherF);
+  const holds = (pieces: Garment[]) => d.finalOk(pieces) && !hardSeasonFail(pieces, rules);
   const out: Garment[][] = [];
   for (const original of looks) {
     let cur = original.slice();
-    /* A knit worn over a shirt is a layer, not an outer. Only a real outer comes off on a warm page. */
-    if (warm && cur.some((g) => isOuterPiece(g))) {
-      const core = cur.filter((g) => !isOuterPiece(g));
-      if (core.length >= 3 && d.finalOk(core)) cur = core;
+    /* A warm page takes off a real outer and a knit that is wearing the jacket's place. */
+    if (warm && cur.some((g) => warmJacketLayer(g, cur))) {
+      const core = cur.filter((g) => !warmJacketLayer(g, cur));
+      if (core.length >= 3 && holds(core)) cur = core;
       else continue;
     }
     if (coldBlazerFail(cur, occasion, season, weatherF)) continue;
+    if (hardSeasonFail(cur, rules)) continue;
     let guard = 0;
     let stuck = false;
     while (guard < 4) {
@@ -1617,7 +1638,7 @@ function keepUnderCap(
           g.id !== piece.id &&
           !rowUsed.has(twins.key(g)) &&
           (seen.get(twins.key(g)) ?? 0) < SCREEN_CAP &&
-          d.finalOk(cur.map((x) => (x.id === piece.id ? g : x))),
+          holds(cur.map((x) => (x.id === piece.id ? g : x))),
       );
       if (!alt) {
         stuck = true;
@@ -1626,6 +1647,17 @@ function keepUnderCap(
       cur = cur.map((x) => (x.id === piece.id ? alt : x));
     }
     if (stuck || cur.some((g) => (seen.get(twins.key(g)) ?? 0) >= SCREEN_CAP)) continue;
+    if (colorClash(cur, rules)) {
+      const jacket = cur.find((g) => isOuterPiece(g) || g.category === "outerwear");
+      if (!jacket) continue;
+      const alt = slotPool(d, jacket).find((g) => {
+        if (g.id === jacket.id || (seen.get(twins.key(g)) ?? 0) >= SCREEN_CAP) return false;
+        const next = cur.map((x) => (x.id === jacket.id ? g : x));
+        return holds(next) && !colorClash(next, rules);
+      });
+      if (!alt) continue;
+      cur = cur.map((x) => (x.id === jacket.id ? alt : x));
+    }
     const was = leadOf(original);
     const lead = leadOf(cur);
     if (lead && (!was || twins.key(lead) !== twins.key(was)) && led.has(twins.key(lead))) continue;
@@ -1873,9 +1905,23 @@ export function rowWays(ways: Way[], garments: Garment[], ctx: IdeaContext): Way
     const ledLocal = new Set(led);
     const looks = fillRow(d, local, { salt, stream: seedOf(way.id), fresh, rotation: ctx.rotation, skip: ctx.stuck, max: rowMax(d), twins, led: ledLocal, waived, pass }, ROW_MIN);
     if (looks.length < ROW_MIN) {
-      /* The live dress missed three cards. A family keeps the themed looks the detector
-         already dressed, when they still pass the family and the weather. */
       const chapter = String(ctx.occasion || occasion);
+      /* A family shows the theme with the legal cards it found, even under three. */
+      const dressed = isStyleFamily(chapter)
+        ? looks.filter(
+            (look) =>
+              !hardSeasonFail(look, ruleCtx(chapter, season, weatherF)) &&
+              !coldBlazerFail(look, chapter, season, weatherF),
+          )
+        : [];
+      if (dressed.length > 0) {
+        noteLeads(dressed, twins, led);
+        for (const look of dressed) for (const g of look) counts.set(g.id, (counts.get(g.id) ?? 0) + 1);
+        out.push({ ...way, pieces: dressed[0]!, looks: { ...way.looks, [chapter]: dressed }, waived: waivedOf(dressed) });
+        continue;
+      }
+      /* The live dress missed. A family keeps the themed looks the detector
+         already dressed, when they still pass the family and the weather. */
       if (isStyleFamily(chapter)) {
         const family: StyleFamily = chapter;
         const stored = ((way.looks as Record<string, Garment[][] | undefined>)[chapter] ?? []).filter(
@@ -1883,6 +1929,7 @@ export function rowWays(ways: Way[], garments: Garment[], ctx: IdeaContext): Way
             lookFitsFamily(look, family) &&
             hitsTheme(cell, look) &&
             cellKit.legalOk(look, occasion, season, weatherF, undefined, conditions) &&
+            !hardSeasonFail(look, ruleCtx(chapter, season, weatherF)) &&
             !coldBlazerFail(look, chapter, season, weatherF) &&
             !(isStyleFamily(chapter) && !jacketNeed(chapter, season, weatherF, conditions) && look.some((g) => isOuterPiece(g) || g.category === "outerwear")),
         );
@@ -2004,6 +2051,27 @@ export function rowWays(ways: Way[], garments: Garment[], ctx: IdeaContext): Way
       fills += 1;
     }
   };
+  /* A stored theme takes its pieces before the forgotten row, so the week does not starve it. */
+  const chapterHeld = String(ctx.occasion || occasion);
+  for (const item of held) {
+    if (out.length >= STORY_ROWS - (forgottenWanted ? 1 : 0)) break;
+    const fitting: Garment[][] = [];
+    for (const look of item.kept) {
+      if (look.some((g) => twinCount(counts, twins, g) >= SCREEN_CAP)) continue;
+      const lead = leadPiece(look);
+      if (lead && led.has(twins.key(lead))) continue;
+      fitting.push(look);
+      for (const g of look) counts.set(g.id, (counts.get(g.id) ?? 0) + 1);
+      if (lead) led.add(twins.key(lead));
+    }
+    if (!fitting.length) continue;
+    out.push({
+      ...item.way,
+      pieces: fitting[0]!,
+      looks: { ...item.way.looks, [chapterHeld]: fitting },
+      waived: waivedOf(fitting),
+    });
+  }
   /* The forgotten row is built before the plain rows (it has a theme to keep; they never lack
      heroes) and shown after them, closing the screen as before. */
   const forgotten = forgottenWay(garments, live, pool, counts, {
@@ -2025,27 +2093,6 @@ export function rowWays(ways: Way[], garments: Garment[], ctx: IdeaContext): Way
     pass,
   });
   if (forgotten) noteLeads(forgotten.looks[occasion] ?? [], twins, led);
-  /* The forgotten row has its cards. A stored theme that still fits under the cap follows it. */
-  const chapterHeld = String(ctx.occasion || occasion);
-  for (const item of held) {
-    if (out.length + (forgotten ? 1 : 0) >= STORY_ROWS) break;
-    const fitting: Garment[][] = [];
-    for (const look of item.kept) {
-      if (look.some((g) => twinCount(counts, twins, g) >= SCREEN_CAP)) continue;
-      const lead = leadPiece(look);
-      if (lead && led.has(twins.key(lead))) continue;
-      fitting.push(look);
-      for (const g of look) counts.set(g.id, (counts.get(g.id) ?? 0) + 1);
-      if (lead) led.add(twins.key(lead));
-    }
-    if (!fitting.length) continue;
-    out.push({
-      ...item.way,
-      pieces: fitting[0]!,
-      looks: { ...item.way.looks, [chapterHeld]: fitting },
-      waived: waivedOf(fitting),
-    });
-  }
   pending = forgotten ? 1 : 0;
   fillRows(STORY_ROWS - pending);
   if (!out.length && !forgotten && short.length) {
@@ -2590,6 +2637,7 @@ export function weekRotationRow(
   ctx: IdeaContext & { cap?: number; taste?: TasteMemory },
 ): WeekRotation {
   const occasion = (ctx.occasion || "weekday") as Occasion;
+  const source = garments;
   garments = rackForFamily(garments, String(ctx.occasion || occasion));
   const season = (ctx.season || "fall") as Season;
   const color = ctx.color ?? null;
@@ -2605,6 +2653,20 @@ export function weekRotationRow(
   const fresh = (g: Garment, onScreen: number) => freshness(g, { today, suggested: ctx.suggested }, onScreen);
   const salt = ctx.salt ?? 0;
   const strict = plainDresser(live, occasion, season, weatherF, color, pool, ctx.taste, false, conditions);
+  /* The week leaves a themed row its lead piece, so the cap does not spend the theme before it is drawn. */
+  const reserved = new Set<string>();
+  if (isStyleFamily(String(occasion))) {
+    const found = visibleDetectors(source, { occasion: String(occasion), season, weatherF, conditions, salt, today });
+    for (const way of found) {
+      if (way.usual) continue;
+      const first = ((way.looks as Record<string, Garment[][] | undefined>)[String(occasion)] ?? [])[0];
+      const lead = first ? leadPiece(first) : null;
+      if (lead) reserved.add(lead.id);
+    }
+  }
+  const dresser = reserved.size
+    ? { ...strict, tops: strict.tops.filter((g) => !reserved.has(g.id)) }
+    : strict;
   const scope = scopeKey(occasion, season, color, weatherF, live, conditions);
   if (ctx.rotation) census(scope, strict);
   const skip = new Set(ctx.stuck ?? []);
@@ -2647,7 +2709,7 @@ export function weekRotationRow(
     ...(occasion === "travel" ? { tries: 64000 } : {}),
   };
   /* The unseen looks first; when they run out, the least-recently-shown pieces fill the row to its cap. */
-  const looks = fillRow(strict, counts, opts, cap);
+  const looks = fillRow(dresser, counts, opts, cap);
   const demoted: number[] = [];
   const needJacket = jacketNeed(occasion, season, weatherF, conditions);
   if (needJacket && looks.length < cap) {

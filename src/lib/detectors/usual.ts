@@ -4,7 +4,7 @@ import { isStyleFamily, lookFitsFamily, pieceCanJoin, type StyleFamily } from ".
 import { slotOf } from "../style.ts";
 import type { Garment, Occasion, Season } from "../types.ts";
 import { jacketRequired, wearSlot } from "../stylist/jackets.ts";
-import { isLegal, passesRules } from "../stylist/legal.ts";
+import { colorClash, hardSeasonFail, isLegal, passesRules } from "../stylist/legal.ts";
 
 export type UsualResult = { looks: Garment[][]; reason: string };
 
@@ -124,6 +124,7 @@ export function usualFromCloset(
       for (const pieces of candidates) {
         if (pieces.some((g) => (usedKeys.get(repeatKey(g)) ?? 0) >= 2)) continue;
         if (!isLegal(pieces, ctx) || (familyId && !lookFitsFamily(pieces, familyId))) continue;
+        if (hardSeasonFail(pieces, ctx) || colorClash(pieces, ctx)) continue;
         if (coldTailored && !passesRules(pieces, ctx).pass) continue;
         const key = pieces.map((g) => g.id).sort().join("|");
         if (seen.has(key)) continue;

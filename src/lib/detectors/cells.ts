@@ -18,7 +18,7 @@ import { jacketRequired } from "../stylist/jackets.ts";
 import { oversizedOf } from "../stylist/oversized.ts";
 import type { Garment, Look, Occasion } from "../types.ts";
 import { todayISO, todayNY } from "../utils.ts";
-import { coldLayer, collaredShirt, nonCollaredKnit } from "../outfit-rules.ts";
+import { coldLayer, collaredShirt, knitOverShirtOk, nonCollaredKnit } from "../outfit-rules.ts";
 import { layerUp } from "./layer-pass.ts";
 import { detectorColor } from "./palette.ts";
 import { usualFromCloset } from "./usual.ts";
@@ -711,11 +711,11 @@ function dressCell(
   }
   const stored: Garment[][] = [];
   const layerTally = { layered: 0, cards: 0 };
-  /* Preppy and Tailored try a fine knit over a collared shirt whenever one is strict-legal.
+  /* Preppy and Tailored layer a fine knit over a shirt below 70F, and not in summer.
      Weekday, out, and weekend still layer only in the cold. */
   const layerOn =
-    occasion === "preppy" ||
-    occasion === "tailored" ||
+    ((occasion === "preppy" || occasion === "tailored") &&
+      knitOverShirtOk(season, finiteTemp(weatherF), finiteTemp(conditions?.highF))) ||
     ((occasion === "weekday" || occasion === "out" || occasion === "weekend") &&
       coldLayer(season, finiteTemp(conditions?.highF) ?? finiteTemp(weatherF), conditions?.highF));
   const needJacket = jacketRequired(

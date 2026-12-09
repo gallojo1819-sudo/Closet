@@ -292,6 +292,18 @@ export function passesRules(pieces: Garment[], ctx: RuleCtx): RuleVerdict {
   return { pass: failed.length === 0, failed };
 }
 
+/** Hard season and warmth rules. A soft warmth note is not one of these. */
+const HARD_SEASON = new Set(["XC-SEA-1", "WARMTH-FIT", "XC-SEA-2", "JKT-COV-2"]);
+
+export function hardSeasonFail(pieces: Garment[], ctx: RuleCtx): boolean {
+  return ruleHits(pieces, ctx).hard.some((id) => HARD_SEASON.has(id));
+}
+
+export function colorClash(pieces: Garment[], ctx: RuleCtx): boolean {
+  const hits = ruleHits(pieces, ctx);
+  return hits.hard.includes("COLOR-HARMONY") || hits.soft.includes("COLOR-HARMONY");
+}
+
 /** The ladder's tiers, each cumulative: [] (strict), the colour rules, then texture, then proportion. */
 export function relaxTiers(): readonly (readonly string[])[] {
   const out: (readonly string[])[] = [[]];
