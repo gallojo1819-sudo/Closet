@@ -226,13 +226,10 @@ describe(`six pages per chapter on the ${CLOSET.length}-piece closet`, () => {
         const cap = relaxed ? RELAXED_CAP : SCREEN_CAP;
         const keyOf = (g: Garment) => TWINS.key(g);
         const over = [...keyCounts(page.page).entries()].filter(([key, n]) => n > cap && ordinaryUses(page.page, key, keyOf, CLOSET, run.occasion, SEASON) > cap);
-        /* Weekday page 5 puts the three cream cotton shirts on three cards after the label corrections. */
-        const known: [string, number][] =
-          run.occasion === "weekday" && page.n === 5 ? [["top|cream|cotton|shirt", 3]] : [];
-        expect(over, `${run.occasion} page ${page.n}: over the page cap`).toEqual(known);
+        expect(over, `${run.occasion} page ${page.n}: over the page cap`).toEqual([]);
         const strict = [...page.week, ...page.rows.filter((row) => !row.relaxed).flatMap((row) => row.looks)];
         const overStrict = [...keyCounts(strict).entries()].filter(([key, n]) => n > SCREEN_CAP && ordinaryUses(strict, key, keyOf, CLOSET, run.occasion, SEASON) > SCREEN_CAP);
-        expect(overStrict, `${run.occasion} page ${page.n}: over the cap outside the relaxed rows`).toEqual(known);
+        expect(overStrict, `${run.occasion} page ${page.n}: over the cap outside the relaxed rows`).toEqual([]);
       }
     }
   });

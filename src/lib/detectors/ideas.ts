@@ -307,12 +307,20 @@ function shownLooks(rotation?: Rotation): Set<string> | null {
  * the first legal alternative that is not itself a shown look. The search is
  * left alone, so the rows stay the ones the cycle would have dressed.
  */
-function breakHeld(rows: Garment[][][], d: Dresser, rotation: Rotation | undefined, twins: Twins, waived?: Map<string, string[]>): void {
+function breakHeld(
+  rows: Garment[][][],
+  d: Dresser,
+  rotation: Rotation | undefined,
+  twins: Twins,
+  waived?: Map<string, string[]>,
+  /** Twin keys already on the page outside `rows` (the week row). */
+  outside?: ReadonlyMap<string, number>,
+): void {
   const blocked = new Set([...(rotation?.looks ?? []), ...(rotation?.hold ?? [])]);
   if (!blocked.size) return;
   const pools = [d.bottoms, d.tops, d.shoes, d.layers];
   const pageUses = (key: string, except: Garment): number => {
-    let n = 0;
+    let n = outside?.get(key) ?? 0;
     for (const row of rows) for (const card of row) for (const piece of card) {
       if (piece.id === except.id) continue;
       if (twins.key(piece) === key) n += 1;
@@ -1450,6 +1458,8 @@ function cellDresser(
 ): Dresser {
   const needJacket = jacketNeed(occasion, season, weatherF, conditions);
   const skipLayer = hopelessWinterOuter(season, weatherF, conditions);
+  /* A family page in warm weather uses the same jacket gate as a weekday: no outer. */
+  const warmFamily = isStyleFamily(occasion) && !needJacket;
   /* A jacket theme: only a jacket may be the layer, and no card goes without one. */
   const jacket = cellKit.jacketTheme(cell);
   const owed = cellKit.layerOwed(cell);
@@ -1458,7 +1468,7 @@ function cellDresser(
     tops: live.filter((g) => cellKit.slotRole(g, cell) === "top"),
     bottoms: live.filter((g) => slotOf(g) === "bottom" && cellKit.grade(cell, g, "bottom") !== "no"),
     shoes: live.filter((g) => slotOf(g) === "footwear" && cellKit.grade(cell, g, "shoe") !== "no"),
-    layers: live.filter((g) => cellKit.layerRole(g, cell) && (!jacket || isOuterPiece(g))),
+    layers: warmFamily ? [] : live.filter((g) => cellKit.layerRole(g, cell) && (!jacket || isOuterPiece(g))),
     coreOk: (core) => cellKit.seasonFits(core, season) && cellKit.passesCheap(cell, core, occasion, season, pool, owed, true),
     finalOk: (pieces, relax) =>
       cellKit.seasonFits(pieces, season) &&
@@ -1469,7 +1479,7 @@ function cellDresser(
       cellKit.seasonFits(pieces, season) && cellKit.passesCheap(cell, pieces, occasion, season, pool, 0, true) && colorOk(pieces)
         ? cellKit.ruleTier(pieces, occasion, season, weatherF, conditions)
         : -1,
-    bareOk: () => !needJacket && !jacket,
+    bareOk: () => warmFamily || (!needJacket && !jacket),
     theme: (g, slot) => isTheme(cell, g, slot),
     ...(skipLayer ? { skipLayer } : {}),
   };
@@ -1539,6 +1549,7 @@ function forgottenDresser(
 ): Dresser {
   const needJacket = jacketNeed(occasion, season, weatherF, conditions);
   const skipLayer = hopelessWinterOuter(season, weatherF, conditions);
+  const warmFamily = isStyleFamily(occasion) && !needJacket;
   const colorOk = (pieces: Garment[]) => !color || lookHasColor(pieces, color);
   const cheap = (pieces: Garment[]) =>
     new Set(pieces.map((g) => g.id)).size === pieces.length &&
@@ -1552,7 +1563,7 @@ function forgottenDresser(
     tops: live.filter((g) => isTopPiece(g) && inSeason(g)),
     bottoms: live.filter((g) => slotOf(g) === "bottom" && inSeason(g)),
     shoes: live.filter((g) => slotOf(g) === "footwear" && inSeason(g)),
-    layers: live.filter((g) => isOuterPiece(g) && inSeason(g)),
+    layers: warmFamily ? [] : live.filter((g) => isOuterPiece(g) && inSeason(g)),
     coreOk: cheap,
     finalOk: (pieces, relax) => cheap(pieces) && colorOk(pieces) && cellKit.legalOk(pieces, occasion, season, weatherF, relax, conditions),
     tierOf: (pieces) => (cheap(pieces) && colorOk(pieces) ? cellKit.ruleTier(pieces, occasion, season, weatherF, conditions) : -1),
@@ -1945,7 +1956,14 @@ export function rowWays(ways: Way[], garments: Garment[], ctx: IdeaContext): Way
     );
     row.splice(0, row.length, ...restored);
   }
-  breakHeld(shoeRows, shoeDresser, ctx.rotation, twins, waived);
+  const outside = new Map<string, number>();
+  for (const id of ctx.onScreen ?? []) {
+    const g = byId.get(id);
+    if (!g) continue;
+    const key = twins.key(g);
+    outside.set(key, (outside.get(key) ?? 0) + 1);
+  }
+  breakHeld(shoeRows, shoeDresser, ctx.rotation, twins, waived, outside);
   return out;
 }
 
@@ -2012,6 +2030,7 @@ function plainDresser(
 ): Dresser {
   const needJacket = jacketNeed(occasion, season, weatherF, conditions);
   const skipLayer = hopelessWinterOuter(season, weatherF, conditions);
+  const warmFamily = isStyleFamily(occasion) && !needJacket;
   const colorOk = (pieces: Garment[]) => !color || lookHasColor(pieces, color);
   const tasteOk = (pieces: Garment[]) => {
     if (!taste || !taste.vetoes.length) return true;
@@ -2029,7 +2048,7 @@ function plainDresser(
     tops: live.filter((g) => isTopPiece(g) && inSeason(g)),
     bottoms: live.filter((g) => slotOf(g) === "bottom" && inSeason(g)),
     shoes: live.filter((g) => slotOf(g) === "footwear" && inSeason(g)),
-    layers: live.filter((g) => isOuterPiece(g) && inSeason(g)),
+    layers: warmFamily ? [] : live.filter((g) => isOuterPiece(g) && inSeason(g)),
     coreOk: cheap,
     finalOk: (pieces, relax) =>
       cheap(pieces) && colorOk(pieces) && tasteOk(pieces) && cellKit.legalOk(pieces, occasion, season, weatherF, relax, conditions),

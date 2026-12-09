@@ -1,3 +1,6 @@
+import { looseColor, nameLeadColor } from "../garment-color.ts";
+import { readGarment } from "../garment-read.ts";
+import { isStyleFamily } from "../style-family.ts";
 import { slotOf } from "../style.ts";
 import type { Garment, Occasion, Season } from "../types.ts";
 import { jacketRequired, wearSlot } from "../stylist/jackets.ts";
@@ -30,6 +33,20 @@ function label(occasion: string, season: string): string {
  * every detector ban at once. A jacket is added only when the rule still requires one.
  */
 /** `salt` rotates a slot's start index; 0 leaves the order as stored. */
+/** Same fields as twinKey, so a family fallback does not put one blazer on every card. */
+function repeatKey(g: Garment): string {
+  const view = readGarment(g);
+  const words = (view.name ?? "")
+    .toLowerCase()
+    .replace(/[^a-z0-9 ]+/g, " ")
+    .split(/\s+/)
+    .filter(Boolean);
+  const noun = (words.at(-1) ?? "").replace(/(?<!s)s$/, "");
+  const color = nameLeadColor(view.name) ?? looseColor(view.colors?.[0]) ?? (view.colors?.[0] ?? "").trim().toLowerCase();
+  const material = (view.material ?? "").trim().toLowerCase() || words.at(-2) || "";
+  return `${slotOf(view)}|${color}|${material}|${noun}`;
+}
+
 function rotate<T>(list: T[], by: number): T[] {
   if (!list.length || !by) return list;
   const k = ((by % list.length) + list.length) % list.length;
@@ -78,7 +95,48 @@ export function usualFromCloset(
   const looks: Garment[][] = [];
   const seen = new Set<string>();
   let tries = 0;
-  for (const top of tops) {
+  const family = isStyleFamily(String(opts.occasion));
+  if (family) {
+    /* Change the top and the bottom before repeating a pair. A warm day does not add a jacket. */
+    const usedPairs = new Set<string>();
+    const usedKeys = new Map<string, number>();
+    const span = Math.max(tops.length, bottoms.length, 1);
+    const limit = Math.min(tryCap, span * Math.max(shoes.length, 1) * 2);
+    const consider = (top: Garment, bottom: Garment, shoe: Garment) => {
+      if (tries >= tryCap || looks.length >= max) return;
+      tries += 1;
+      if (new Set([top.id, bottom.id, shoe.id]).size < 3) return;
+      const pair = `${top.id}|${bottom.id}`;
+      if (usedPairs.has(pair)) return;
+      const core = [top, bottom, shoe];
+      if (core.some((g) => (usedKeys.get(repeatKey(g)) ?? 0) >= 2)) return;
+      const candidates: Garment[][] = need ? [] : [core];
+      if (need) {
+        for (const jacket of jackets) {
+          if (core.some((g) => g.id === jacket.id)) continue;
+          candidates.push([...core, jacket]);
+        }
+      }
+      for (const pieces of candidates) {
+        if (pieces.some((g) => (usedKeys.get(repeatKey(g)) ?? 0) >= 2)) continue;
+        if (!isLegal(pieces, ctx)) continue;
+        const key = pieces.map((g) => g.id).sort().join("|");
+        if (seen.has(key)) continue;
+        seen.add(key);
+        usedPairs.add(pair);
+        for (const piece of pieces) usedKeys.set(repeatKey(piece), (usedKeys.get(repeatKey(piece)) ?? 0) + 1);
+        looks.push(pieces);
+        return;
+      }
+    };
+    for (let k = 0; k < limit && looks.length < max; k += 1) {
+      const top = tops[k % tops.length];
+      const bottom = bottoms[Math.floor(k / tops.length) % bottoms.length];
+      const shoe = shoes[(k * 2 + 1) % shoes.length];
+      if (!top || !bottom || !shoe) continue;
+      consider(top, bottom, shoe);
+    }
+  } else for (const top of tops) {
     for (const bottom of bottoms) {
       for (const shoe of shoes) {
         if (tries >= tryCap || looks.length >= max) break;

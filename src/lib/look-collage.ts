@@ -6,6 +6,7 @@
 import { PALETTE, paletteCss } from "./color.ts";
 import { displayName } from "./piece-label.ts";
 import { hasCleanCover } from "./plate.ts";
+import { selectedOuter } from "./jacket-edit.ts";
 import { slotOf } from "./style.ts";
 import { wearSlot } from "./stylist/jackets.ts";
 import type { Garment } from "./types.ts";
@@ -417,7 +418,10 @@ function headingFromClothes(looks: readonly (readonly Garment[])[]): string {
     break;
   }
   if (!names.length) return "";
-  const line = names.slice(0, 4).join(", ");
+  /* Three names at most. A distinctive bottom added after the leads keeps its place:
+     the first lead stays, and the last two names stay with it. */
+  if (names.length > 3) names.splice(1, names.length - 3);
+  const line = names.join(", ");
   const heading = line.charAt(0).toUpperCase() + line.slice(1);
   if (!FAMILY_CHIPS.has(heading.trim().toLowerCase())) return heading;
   return `${heading} looks`;
@@ -445,5 +449,7 @@ export function shownRowTitle(title: string, looks: readonly (readonly Garment[]
 export function leadPiece(pieces: readonly Garment[]): Garment | null {
   const slots = collageSlots([...pieces]);
   const by = (slot: CollageSlot) => slots.find((p) => p.slot === slot)?.g;
-  return by("outer") ?? by("top") ?? by("top2") ?? pieces[0] ?? null;
+  /* A shirt worn as the jacket (no classified outer) leads, the same piece selectedOuter
+     already calls the jacket. The shirt under it stays on the card and does not lead. */
+  return by("outer") ?? selectedOuter(pieces).jacket ?? by("top") ?? by("top2") ?? pieces[0] ?? null;
 }

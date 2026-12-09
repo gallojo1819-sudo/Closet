@@ -5,6 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { collageSlots } from "./look-collage.ts";
 import { jacketHits, slotPieces } from "./stylist/jackets.ts";
 import { passesRules } from "./stylist/legal.ts";
 import { pickLook, slotOf } from "./style.ts";
@@ -284,5 +285,35 @@ describe("generation draws inside the family", () => {
     assert.equal(ids.includes(sneakers.id), false);
     assert.equal(ids.includes(pleated.id), false);
     assert.ok(ids.includes(field.id), ids.join(","));
+  });
+});
+
+describe("a fine knit over a collared shirt", () => {
+  it("fits preppy, modern, and tailored, and both pieces stay on the card", () => {
+    const stack = [crew, oxford, chinos, loafers];
+    assert.equal(fits("preppy", stack), true);
+    assert.equal(fits("modern", [crew, oxford, straightJeans, loafers]), true);
+    assert.equal(fits("tailored", [crew, oxford, pleated, loafers]), true);
+    assert.equal(fits("streetwear", [crew, oxford, relaxedJeans, sneakers]), false);
+    assert.equal(fits("preppy", [cable, oxford, chinos, loafers, sport]), false);
+    assert.equal(fits("tailored", [cable, oxford, pleated, loafers, sport]), false);
+    const slots = collageSlots(stack);
+    const slotOfId = (id: string) => slots.find((row) => row.g.id === id)?.slot;
+    assert.ok(slotOfId(crew.id) === "top" || slotOfId(crew.id) === "top2");
+    assert.ok(slotOfId(oxford.id) === "top" || slotOfId(oxford.id) === "top2");
+    assert.notEqual(slotOfId(crew.id), slotOfId(oxford.id));
+  });
+});
+
+describe("Joe's fall shape", () => {
+  it("fits modern, and a pleated dress trouser stays out of workwear", () => {
+    const knit = piece({ id: "g_xowln4uos3ug", name: "beige knit sweater", category: "top", subtype: "sweater", material: "knit", colors: ["beige"], warmth: 3 });
+    const trousers = piece({ id: "g_yfkavdj5irwe", name: "light grey pleated trousers", category: "bottom", subtype: "trousers", material: "woven", colors: ["light grey"] });
+    const shoe = piece({ id: "g_8nrtffa2s13s", name: "brown suede tassel loafers", category: "footwear", subtype: "loafers", material: "suede", colors: ["brown"] });
+    const jacket = piece({ id: "g_3qjmw7n4wj2a", name: "navy brown plaid jacket", category: "outerwear", subtype: "jacket", material: "wool", colors: ["navy", "brown"] });
+    assert.equal(fits("modern", [knit, trousers, shoe, jacket]), true);
+    assert.equal(fits("tailored", [knit, trousers, shoe, jacket]), false);
+    assert.equal(fits("workwear", [flannel, trousers, boots]), false);
+    assert.equal(fits("workwear", [flannel, pleated, boots]), false);
   });
 });

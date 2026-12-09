@@ -391,7 +391,7 @@ describe("tuck chip", () => {
 });
 
 describe("label wiring", () => {
-  it("Today, the look sheet, and the lookbook use the same decision and leave spreadTitle alone", () => {
+  it("Today, the look sheet, and the lookbook use the same tuck decision", () => {
     const today = readFileSync(new URL("../routes/index.tsx", import.meta.url), "utf8");
     const book = readFileSync(new URL("../routes/lookbook.tsx", import.meta.url), "utf8");
     const sheet = readFileSync(new URL("../components/closet/look-sheet.tsx", import.meta.url), "utf8");
@@ -400,7 +400,7 @@ describe("label wiring", () => {
     expect(today).not.toContain("FlatLay");
     expect(sheet).toContain("lookTuckDecision(activePieces, look.occasion, habits)");
     expect(sheet).toContain("{tuckText ? ` · ${tuckText}` : \"\"}");
-    expect(book.match(/spreadTitle\(pieces, look\.occasion/g)?.length).toBe(1);
+    expect(book.match(/spreadTitle\(pieces, look\.occasion/g)?.length ?? 0).toBe(0);
     expect(book).toContain("ideaTitle(pieces)");
     expect(book).toContain("lookTuckDecision(pieces, look.occasion, habits)");
     expect(book).toContain("<TuckNote d={tuckDecision} lead={leadTop(pieces)}");

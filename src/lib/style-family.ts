@@ -262,6 +262,18 @@ export function isCleanTrouser(g: Garment): boolean {
   return /\btrousers?\b/.test(text(g));
 }
 
+/**
+ * Pleated wool that is not a dress trouser and not linen. Modern can wear it.
+ * Workwear still refuses every pleated dress trouser, including these.
+ */
+export function isCleanPleatedWool(g: Garment): boolean {
+  if (isLinen(g) || isJeans(g) || isChinos(g) || isCords(g)) return false;
+  const blob = text(g);
+  if (!/\bpleat/.test(blob) || !/\btrousers?\b/.test(blob)) return false;
+  if (/\bdress\b/.test(blob)) return false;
+  return /\bwool\b/.test(blob) || /\bgrey\b|\bgray\b/.test(blob);
+}
+
 export function isTrackPant(g: Garment): boolean {
   return /\btrack pants?\b|\bsweatpants?\b|\bjoggers?\b/.test(text(g));
 }
@@ -354,11 +366,22 @@ function partsOf(pieces: Garment[], slotOfPiece: SlotReader): LookParts | null {
   return { tops, layers, jackets, bottoms, shoes };
 }
 
+/** A fine knit over a collared shirt. A cable or chunky knit is not this. */
+function knitOverShirt(parts: LookParts): { knit: Garment; shirt: Garment } | null {
+  if (parts.tops.length !== 2 || parts.layers.length !== 0) return null;
+  const knit = parts.tops.find((g) => isFineKnit(g));
+  const shirt = parts.tops.find((g) => isCollaredShirt(g));
+  if (!knit || !shirt || knit.id === shirt.id) return null;
+  if (isHeavySweater(knit)) return null;
+  return { knit, shirt };
+}
+
 function oneCore(parts: LookParts): boolean {
   if (parts.bottoms.length !== 1 || parts.shoes.length !== 1) return false;
   if (parts.jackets.length > 1 || parts.layers.length > 1) return false;
   const primary = parts.tops.length;
   if (primary === 1) return true;
+  if (primary === 2) return knitOverShirt(parts) !== null;
   return primary === 0 && parts.layers.length === 1;
 }
 
@@ -386,7 +409,8 @@ function streetwearLook(parts: LookParts): boolean {
 }
 
 function preppyLook(parts: LookParts): boolean {
-  const top = topOf(parts);
+  const stack = knitOverShirt(parts);
+  const top = stack?.shirt ?? topOf(parts);
   const bottom = parts.bottoms[0];
   const shoe = parts.shoes[0];
   const jacket = parts.jackets[0];
@@ -394,18 +418,22 @@ function preppyLook(parts: LookParts): boolean {
   if (isSneaker(shoe) || !isLoafer(shoe)) return false;
   if (!isChinos(bottom) && !isCords(bottom)) return false;
   if (isPleatedDressTrouser(bottom)) return false;
+  if (stack && (isHeavySweater(stack.knit) || (jacket && !isBlazer(jacket)))) return false;
   if (jacket) {
     if (!isBlazer(jacket)) return false;
-    if (isHeavySweater(top) || isHoodie(top) || isSweatshirt(top)) return false;
+    if (isHeavySweater(top) || isHoodie(top) || isSweatshirt(top) || (stack && isHeavySweater(stack.knit))) return false;
+    if (stack) return true;
     if (!isCollaredShirt(top) && !/\bpolos?\b/.test(text(top)) && !isFineKnit(top)) return false;
     return true;
   }
+  if (stack) return true;
   if (/\bcable\b/.test(text(top)) && !isBlazer(top)) return true;
   return isPreppyTop(top) && !isHeavySweater(top);
 }
 
 function modernLook(parts: LookParts): boolean {
-  const top = topOf(parts);
+  const stack = knitOverShirt(parts);
+  const top = stack?.knit ?? topOf(parts);
   const bottom = parts.bottoms[0];
   const shoe = parts.shoes[0];
   const jacket = parts.jackets[0];
@@ -413,7 +441,7 @@ function modernLook(parts: LookParts): boolean {
   const knit = isFineKnit(top) || (parts.tops.length === 0 && isZipLayer(top));
   if (!knit || isHeavySweater(top) || isHoodie(top) || isSweatshirt(top)) return false;
   const straightJean = isJeans(bottom) && !isRelaxedJeans(bottom) && !isDistressedJeans(bottom);
-  if (!straightJean && !isCleanTrouser(bottom)) return false;
+  if (!straightJean && !isCleanTrouser(bottom) && !isCleanPleatedWool(bottom)) return false;
   if (!isLoafer(shoe) && !isPlainLeatherSneaker(shoe)) return false;
   if (jacket && !isCasualJacket(jacket)) return false;
   if (jacket && isZipLayer(jacket)) return false;
@@ -435,17 +463,18 @@ function workwearLook(parts: LookParts): boolean {
 }
 
 function tailoredLook(parts: LookParts): boolean {
-  const top = topOf(parts);
+  const stack = knitOverShirt(parts);
+  const top = stack?.shirt ?? topOf(parts);
   const bottom = parts.bottoms[0];
   const shoe = parts.shoes[0];
   const jacket = parts.jackets[0];
   if (!top || !bottom || !shoe) return false;
   if (isSneaker(shoe) || !isLoafer(shoe)) return false;
-  if (isHoodie(top) || isSweatshirt(top) || isHeavySweater(top)) return false;
-  if (!isCollaredShirt(top) && !isFineKnit(top)) return false;
+  if (isHoodie(top) || isSweatshirt(top) || isHeavySweater(top) || (stack && isHeavySweater(stack.knit))) return false;
+  if (!stack && !isCollaredShirt(top) && !isFineKnit(top)) return false;
   if (!isPleatedDressTrouser(bottom) && !isPinstripeTrouser(bottom)) return false;
   if (jacket && !isBlazer(jacket)) return false;
-  if (jacket && isHeavySweater(top)) return false;
+  if (jacket && (isHeavySweater(top) || (stack && isHeavySweater(stack.knit)))) return false;
   return true;
 }
 
@@ -491,7 +520,12 @@ export function pieceCanJoin(g: Garment, family: StyleFamily, slot: string | nul
   if (worn === "bottom") {
     if (isBlackFleeceTrack(piece)) return family === "streetwear";
     if (isTrackPant(piece)) return false;
-    if (isPleatedDressTrouser(piece) || isPinstripeTrouser(piece)) return family === "tailored";
+    if (isPinstripeTrouser(piece)) return family === "tailored";
+    if (isPleatedDressTrouser(piece)) {
+      if (family === "tailored") return true;
+      if (family === "modern" && isCleanPleatedWool(piece)) return true;
+      return false;
+    }
     if (isChinos(piece)) return family === "preppy";
     if (isCords(piece)) return family === "preppy" || family === "workwear";
     if (isJeans(piece)) {

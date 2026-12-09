@@ -50,7 +50,7 @@ import { ideaTitle } from "@/lib/look-collage";
 import { lookbookCountLine, looksSavedLine, pageResolved, screenLookCount, weekShowsEmptyReason, weekShowsSkeletons } from "@/lib/lookbook-status";
 import { seasonChipRow, seasonControlLabel, seasonFromWeather } from "@/lib/season";
 import { paletteCss } from "@/lib/color";
-import { cardTag, leadTop, lookTuckDecision, spreadTitle, weekLeadPiece } from "@/lib/look";
+import { cardTag, leadTop, lookTuckDecision, weekLeadPiece } from "@/lib/look";
 import { tuckMark } from "@/lib/tuck";
 import { useTuckHabits } from "@/lib/use-tuck-habits";
 import { pieceLabel } from "@/lib/piece-label";
@@ -1077,7 +1077,7 @@ function LookbookPage() {
                       onClick={() => setOpenId(look.id)}
                     >
                       <LookKit pieces={pieces} className="pointer-events-none aspect-[4/5]" />
-                      <p className="mt-2 text-sm">{spreadTitle(pieces, look.occasion as Occasion, "all", season)}</p>
+                      <p className="mt-2 text-sm">{ideaTitle(pieces)}</p>
                       <p className="micro text-ink-soft">
                         {occasionLabel(look.occasion)}
                         {mark ? ` · ${mark}` : ""}

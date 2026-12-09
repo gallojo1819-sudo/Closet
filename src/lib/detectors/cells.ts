@@ -7,8 +7,10 @@ import { liveIdsKey } from "../daily-pick.ts";
 import { drawSeed, rngFromSalt, shuffle } from "../draw.ts";
 import { garmentMemo } from "../garment-memo.ts";
 import { comboKey, lookFitsOccasion } from "../lookbook.ts";
+import { readPool } from "../garment-read.ts";
 import { livePool } from "../rack.ts";
 import { lookFitsSeason, seasonsOf, type Season } from "../season.ts";
+import { isStyleFamily, pieceCanJoin, type StyleFamily } from "../style-family.ts";
 import { slotOf } from "../style.ts";
 import { relaxTiers, ruleHits, type RuleHits } from "../stylist/legal.ts";
 import { DELETED_SET } from "../stylist/deleted.ts";
@@ -79,6 +81,8 @@ export type Way = {
 type Built = {
   cell: Cell;
   looks: Record<Occasion, Garment[][]>;
+  /** Looks dressed for a style family. The five stored occasions stay in `looks`. */
+  familyLooks?: Partial<Record<StyleFamily, Garment[][]>>;
 };
 
 const BOOKS = new Map<string, Built[]>();
@@ -656,7 +660,7 @@ export function maxDisjoint(looks: Garment[][]): Garment[][] {
 function dressCell(
   cell: Cell,
   pool: Garment[],
-  occasion: Occasion,
+  occasion: string,
   season: Season,
   weatherF?: number,
   conditions?: { highF?: number; wet?: boolean; windy?: boolean },
@@ -828,13 +832,50 @@ function openOccasions(cell: Cell, season: string): Occasion[] {
 }
 
 /** A cell is open for a chapter when the closet dresses a look there; with no chapter, when it clears three looks somewhere. */
-function cellOpen(built: Built, season: string, color: string | null, occasion?: Occasion): boolean {
+function familyRows(built: Built, family: StyleFamily, color: string | null): Garment[][] {
+  let rows = built.familyLooks?.[family] ?? [];
+  if (color) rows = rows.filter((look) => detectorColor(look, color, built.cell.key).passed);
+  return rows;
+}
+
+/**
+ * The five stored occasions are dressed in warmCellBook. A family chip is dressed here,
+ * on the same cells, so the Lookbook gets themed rows instead of the shoe-swap fallback.
+ * The pool is the corrected, family-eligible rack. Stored clothes are not written.
+ */
+function ensureFamilyLooks(
+  book: Built[],
+  garments: Garment[],
+  family: StyleFamily,
+  season: Season,
+  weatherF?: number,
+  conditions?: { highF?: number; wet?: boolean; windy?: boolean },
+): void {
+  if (book.every((built) => built.familyLooks?.[family])) return;
+  const eligible = readPool(livePool(garments)).filter((g) => pieceCanJoin(g, family, slotOf(g)));
+  for (const built of book) {
+    if (built.familyLooks?.[family]) continue;
+    const rows = cellGateOpen(built.cell.key, family, season)
+      ? dressCell(built.cell, eligible, family, season, weatherF, conditions)
+      : [];
+    built.familyLooks = { ...built.familyLooks, [family]: rows };
+  }
+}
+
+function cellOpen(built: Built, season: string, color: string | null, occasion?: Occasion | string): boolean {
+  if (isStyleFamily(occasion)) return maxDisjoint(familyRows(built, occasion, color)).length >= 1;
   const counts = countsFor(built, color);
-  if (occasion) return (counts[occasion] ?? 0) >= 1;
+  if (occasion) return (counts[occasion as Occasion] ?? 0) >= 1;
   return openOccasions(built.cell, season).some((occ) => counts[occ] >= 3);
 }
 
-function toWay(built: Built, season: string, color: string | null, usual: boolean): Way {
+function toWay(built: Built, season: string, color: string | null, usual: boolean, family?: StyleFamily): Way {
+  if (family) {
+    const set = maxDisjoint(familyRows(built, family, color)).slice(0, usual ? 3 : 5);
+    const looks: Partial<Record<Occasion, Garment[][]>> = {};
+    if (set.length) (looks as Record<string, Garment[][]>)[family] = set;
+    return { id: built.cell.id, title: built.cell.title, pieces: set[0] ?? [], looks, counts: emptyCounts(), usual };
+  }
   const counts = countsFor(built, color);
   const looks: Partial<Record<Occasion, Garment[][]>> = {};
   for (const occasion of OCCASION_ORDER) {
@@ -1021,13 +1062,15 @@ export function rankedWays(garments: Garment[], ctx: WaysContext = {}): Way[] {
   const color = ctx.color ?? null;
   const weatherF = finiteTemp(ctx.weatherF);
   const occasion = (ctx.occasion || undefined) as Occasion | undefined;
+  const family = isStyleFamily(ctx.occasion) ? ctx.occasion : null;
   const book = warmCellBook(garments, season, weatherF, ctx.conditions);
+  if (family) ensureFamilyLooks(book, garments, family, season, weatherF, ctx.conditions);
   const open = book
-    .filter((built) => cellOpen(built, season, color, occasion))
+    .filter((built) => cellOpen(built, season, color, family ?? occasion))
     .sort((a, b) => a.cell.id.localeCompare(b.cell.id, undefined, { numeric: true }));
   const today = ctx.today ?? todayNY();
-  const seed = drawSeed(today, `lookbook:${occasion ?? "all"}:${season}:${color ?? ""}`, liveIdsKey(livePool(garments)), ctx.salt ?? 0);
-  return shuffle(open, rngFromSalt(seed)).map((built) => toWay(built, season, color, false));
+  const seed = drawSeed(today, `lookbook:${family ?? occasion ?? "all"}:${season}:${color ?? ""}`, liveIdsKey(livePool(garments)), ctx.salt ?? 0);
+  return shuffle(open, rngFromSalt(seed)).map((built) => toWay(built, season, color, false, family ?? undefined));
 }
 
 export function cellLooks(detector: string, garments: Garment[], occasion: Occasion | string, season: Season | string): Garment[][] {
