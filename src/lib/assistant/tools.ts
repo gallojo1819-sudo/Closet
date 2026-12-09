@@ -43,14 +43,16 @@ import { relevantNotes } from "../stylist-notes/rank.ts";
 import { atlasPick, type AtlasConditions } from "../jacket-weather.ts";
 import { composeAtlasLook } from "../taste.ts";
 import { todayLookPieces } from "../today-look.ts";
-import { mapOccasion, OCCASIONS, type Garment, type Look, type Occasion } from "../types.ts";
+import { isStoredOccasion, mapOccasion, STORED_OCCASIONS, type Garment, type Look, type Occasion } from "../types.ts";
 import { todayISO } from "../utils.ts";
 import { defineRegistry, type AssistantCtx, type ToolDef } from "./registry.ts";
 
 export const LIST_CAP = 10;
 export const UNMEASURED = "unmeasured";
 
-const OCCASION_IDS = OCCASIONS.map((o) => o.id) as [Occasion, ...Occasion[]];
+/* Tool enum stays the stored occasion ids. The chip row is the five families.
+   Part 2 reconciles this schema with streetwear, preppy, modern, workwear, tailored. */
+const OCCASION_IDS = STORED_OCCASIONS.map((o) => o.id) as [Occasion, ...Occasion[]];
 const SEASON_IDS = ["spring", "summer", "fall", "winter"] as const;
 
 const occasionArg = z.enum(OCCASION_IDS);
@@ -334,8 +336,8 @@ const todayLook: ToolDef<Record<string, never>> = {
   run(ctx) {
     const pieces = todayLookPieces(ctx.today, dateOf(ctx));
     const drop = ctx.today.drop && "occasion" in ctx.today.drop ? ctx.today.drop.occasion : undefined;
-    /* A family id on the drop is not an old occasion. The page chip is the ask until the tool takes a family. */
-    const occasion = occasionFor(ctx, drop && !isStyleFamily(drop) ? drop : undefined);
+    /* A family id on the drop is not a stored occasion. A stored id still is. */
+    const occasion = occasionFor(ctx, isStoredOccasion(drop) ? drop : undefined);
     return pieces.length ? reportLook(ctx, pieces, occasion, seasonFor(ctx)) : { occasion, season: seasonFor(ctx), pieces: [], legal: false, reasons: ["Nothing on Today yet."] };
   },
 };

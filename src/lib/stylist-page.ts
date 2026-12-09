@@ -4,7 +4,7 @@ import { drawOrder, drawSeed, pieceWeight, rngFromSalt, type WeightCtx } from ".
 import { displayName } from "./piece-label.ts";
 import { clashes, slotOf, todayOccasion } from "./style.ts";
 import { passesRules, type RuleCtx } from "./stylist/legal.ts";
-import { OCCASIONS, SEASONS, type DailyDrop, type Garment, type Occasion, type Season } from "./types.ts";
+import { OCCASIONS, occasionLabel, SEASONS, STORED_OCCASIONS, type DailyDrop, type Garment, type Occasion, type Season } from "./types.ts";
 import { composeAtlasLook, emptyTaste, type TasteMemory } from "./taste.ts";
 import { todayLookPieces, type TodayLookState } from "./today-look.ts";
 import { todayNY } from "./utils.ts";
@@ -292,8 +292,8 @@ export function stylistAskFields(input: {
 
 function labelOf(kind: "occasion" | "season", id?: string): string {
   if (!id) return "";
-  const rows = kind === "occasion" ? OCCASIONS : SEASONS;
-  return rows.find((row) => row.id === id)?.label ?? "";
+  if (kind === "season") return SEASONS.find((row) => row.id === id)?.label ?? "";
+  return occasionLabel(id);
 }
 
 function speakPiece(g: Garment): string {
@@ -429,7 +429,10 @@ export function stylistProse(text: string): string {
   return flat;
 }
 
-const OCCASION_ID = new RegExp(`^(?:${OCCASIONS.map((row) => row.id).join("|")})$`, "i");
+const OCCASION_ID = new RegExp(
+  `^(?:${[...OCCASIONS, ...STORED_OCCASIONS].map((row) => row.id).join("|")})$`,
+  "i",
+);
 
 /** A bare occasion id, or "<technique> — <occasion>": the first line of a raw atlas block. */
 export function isOccasionLine(line: string): boolean {

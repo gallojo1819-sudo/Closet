@@ -48,8 +48,7 @@ import {
   todayOccasion,
   type House,
 } from "./style";
-import type { StyleFamily } from "./style-family";
-import { mapOccasion, type DailyDrop, type Garment, type Look, type Occasion, type Season, type StylistMessage, type WearEntry, type WeatherSnap } from "./types";
+import { isStoredOccasion, isStyleFamily, mapOccasion, type DailyDrop, type Garment, type Look, type Occasion, type Season, type StyleFamily, type StylistMessage, type WearEntry, type WeatherSnap } from "./types";
 import { isAccountSignedIn } from "./cloud/account";
 import { forgetCoverSha } from "./cloud/blobs";
 import { noteRefPhotoEdit, noteUserEdit } from "./cloud/edit";
@@ -346,8 +345,9 @@ export const useCloset = create<ClosetState>()(
         const drop = get().drop;
         if (drop?.worn) return;
         if (!drop || drop.date !== todayNY() || liveCount(drop.garmentIds, get().garments) < 2) {
-          /* Nothing real to skip. Make today's drop; log no skip. */
-          get().rerollDrop(drop?.weather, todayOccasion(drop));
+          /* Nothing real to skip. Make today's drop; log no skip. A family chip stays the chip. */
+          const asked = drop && drop.date === todayNY() && isStyleFamily(drop.occasion) ? drop.occasion : todayOccasion(drop);
+          get().rerollDrop(drop?.weather, asked);
           noteUserEdit();
           return;
         }
@@ -361,17 +361,18 @@ export const useCloset = create<ClosetState>()(
           const skippedKeys = [
             ...new Set([...(drop.date === todayNY() ? drop.skippedKeys ?? [] : []), comboKey(skipped)]),
           ];
+          const chip = isStyleFamily(drop.occasion) ? drop.occasion : null;
           const entry: WearEntry = {
             date: todayNY(),
             garmentIds: skipped,
             verdict: "skipped",
-            occasion: todayOccasion(drop),
+            occasion: chip ?? todayOccasion(drop),
           };
           set({
             journal: [entry, ...before.journal.filter((j) => j.date !== todayNY())].slice(0, 60),
             skipCount: before.skipCount + 1,
           });
-          const wrote = get().rerollDrop(drop.weather, todayOccasion(drop), skipped, skippedKeys);
+          const wrote = get().rerollDrop(drop.weather, chip ?? todayOccasion(drop), skipped, skippedKeys);
           if (!wrote) {
             /* The look stays, and its lockNote says so. No skip was taken. */
             set(before);
@@ -414,11 +415,14 @@ export const useCloset = create<ClosetState>()(
       outfitWith: (lockedIds, occasion, house) => {
         const s = get();
         /* The asked occasion first, then each hero occasion the piece can be dressed for; null when none holds a look. */
+        const dropOccasion = s.drop?.occasion;
+        const fromDrop = isStoredOccasion(dropOccasion) ? dropOccasion : undefined;
         const dressed = dressAcrossOccasions({
           lockedIds,
           garments: s.garments,
           looks: s.looks,
-          occasion: occasion ?? s.drop?.occasion ?? "out",
+          /* A family on the drop is not an engine occasion. Part 2 dresses by family. */
+          occasion: occasion ?? fromDrop ?? "out",
           weather: s.drop?.weather,
           journal: s.journal,
           house,

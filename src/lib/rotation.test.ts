@@ -38,7 +38,7 @@ import {
 import { lookFitsSeason, pieceFitsSeason } from "./season.ts";
 import { ordinaryUses, unjustifiedJacketRepeats } from "./jacket-edit.ts";
 import { isLegal } from "./stylist/legal.ts";
-import { OCCASIONS, type Garment, type Occasion, type Season } from "./types.ts";
+import { STORED_OCCASIONS, type Garment, type Occasion, type Season } from "./types.ts";
 
 const FIXTURE = JSON.parse(
   readFileSync(new URL("./__fixtures__/engine-garments.json", import.meta.url), "utf8"),
@@ -51,7 +51,7 @@ const ALIKE = KEY;
 const NOW = new Date("2026-10-09T15:00:00.000Z");
 const TODAY = "2026-10-09";
 const SEASON: Season = "fall";
-const ALL: Occasion[] = OCCASIONS.map((o) => o.id);
+const ALL: Occasion[] = STORED_OCCASIONS.map((o) => o.id);
 const REDRESSES = 5;
 
 const ids = (look: readonly Garment[]) => look.map((g) => g.id);

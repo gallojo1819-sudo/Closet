@@ -15,8 +15,7 @@ import { seasonFromWeather, type Season } from "./season.ts";
 import { coreComboKey, defaultOccasion, momentOfDay, pickLookWith, weekUniformKeys } from "./style.ts";
 import { jacketRequired } from "./stylist/jackets.ts";
 import type { TasteMemory } from "./taste.ts";
-import { isStyleFamily, type StyleFamily } from "./style-family.ts";
-import { mapOccasion, type DailyDrop, type Garment, type Look, type Moment, type Occasion, type WearEntry, type WeatherSnap } from "./types.ts";
+import { isStyleFamily, mapOccasion, type DailyDrop, type Garment, type Look, type Moment, type Occasion, type StyleFamily, type WearEntry, type WeatherSnap } from "./types.ts";
 import { todayNY } from "./utils.ts";
 
 /** The daily pick's fixed inputs, from the Today effect: the day's frozen season bucket and conditions. */
@@ -132,6 +131,7 @@ export type PickState = {
 
 export type PickOpts = {
   weather?: WeatherSnap;
+  /** Stored occasion, or a family chip. A family id is passed into the draw. */
   occasion?: Occasion | StyleFamily;
   previousIds?: string[];
   skippedKeys?: string[];
@@ -141,6 +141,7 @@ export type PickOpts = {
 
 export type PickResult = {
   ids: string[];
+  /** Family id when the ask was a chip, otherwise the stored occasion the draw used. */
   occ: Occasion | StyleFamily;
   moment: Moment;
   lockedIds: string[];
@@ -161,6 +162,8 @@ export function pickDropIds(state: PickState, opts: PickOpts = {}): PickResult {
   const prev = state.drop;
   const sameDay = prev?.date === today;
   const rawOccasion = opts.occasion ?? (sameDay ? prev?.occasion : undefined) ?? defaultOccasion();
+  /* A family chip is the chapter the draw and the jacket gate use. mapOccasion
+     stays on stored ids and still sends client/dinner to out. */
   const occ = isStyleFamily(rawOccasion) ? rawOccasion : mapOccasion(rawOccasion);
   /* The drop shows the clock's moment; the pick itself does not read it. */
   const moment = momentOfDay();

@@ -76,7 +76,7 @@ import {
   swapSlot,
   trendDue,
 } from "@/lib/taste";
-import { OCCASIONS, type Garment, type Occasion, type StylistMessage } from "@/lib/types";
+import { isStoredOccasion, occasionLabel, type Garment, type Occasion, type StylistMessage } from "@/lib/types";
 import { cn, todayISO, todayNY } from "@/lib/utils";
 
 let trendPassStarted = false;
@@ -87,7 +87,10 @@ const SESSION_IDS = new Set<string>();
 
 
 function pageOccasion(value: string | undefined, fallback: Occasion): Occasion {
-  return OCCASIONS.some((row) => row.id === value) ? (value as Occasion) : fallback;
+  /* A family chip is not a stored occasion. Do not fold it onto weekday here.
+     The caller already holds a stored fallback. Part 2 threads the family in. */
+  if (isStoredOccasion(value)) return value;
+  return fallback;
 }
 
 /** The slot as he says it, for the line when no swap exists. */
@@ -546,7 +549,7 @@ export function StylistDock() {
       const line = briefLine(q, pieces);
       if (!line) {
         /* No full look for the brief. The piece-ask line is not the answer here. */
-        const label = OCCASIONS.find((row) => row.id === brief)?.label.toLowerCase() ?? brief;
+        const label = occasionLabel(brief).toLowerCase() || brief;
         pushMessage({
           role: "stylist",
           text: `Nothing in your closet makes a full ${label} look right now.`,

@@ -29,14 +29,14 @@ import {
 import { looksFromRows, realWeekLooks } from "./lookbook.ts";
 import { pageResolved, screenLookCount } from "./lookbook-status.ts";
 import { advanceRotation, emptyRotation, type Rotation } from "./rotation.ts";
-import { OCCASIONS, type Garment, type Look, type Occasion, type Season } from "./types.ts";
+import { STORED_OCCASIONS, type Garment, type Look, type Occasion, type Season } from "./types.ts";
 import { TEST_CLOSET_COUNT, testCloset } from "./__fixtures__/snapshot.ts";
 
 const CLOSET: Garment[] = testCloset;
 const NOW = new Date("2026-10-13T15:00:00.000Z");
 const TODAY = "2026-10-13";
 const SEASON: Season = "fall";
-const ALL: Occasion[] = OCCASIONS.map((o) => o.id);
+const ALL: Occasion[] = STORED_OCCASIONS.map((o) => o.id);
 const PAGES = 6;
 const WEEK = 8;
 
