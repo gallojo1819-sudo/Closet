@@ -19,7 +19,7 @@ import type { StylistPageContext } from "../stylist-page.ts";
 import { NOT_IN_CLOSET } from "../stylist-page.ts";
 import { emptyTaste, normalizeTaste, occasionFromPrompt, tuckHabitIds, type TasteMemory } from "../taste.ts";
 import { tuckMark } from "../tuck.ts";
-import { OCCASIONS, type Garment, type Occasion } from "../types.ts";
+import { STORED_OCCASIONS, type Garment, type Occasion } from "../types.ts";
 import { todayISO } from "../utils.ts";
 import {
   CHECK_FLAG_USD,
@@ -88,7 +88,8 @@ function tokensOf(chars: number): number {
 }
 
 function isOccasion(raw: unknown): raw is Occasion {
-  return typeof raw === "string" && OCCASIONS.some((o) => o.id === raw);
+  /* Stored ids only. A family chip is not an occasion this tool accepts yet. */
+  return typeof raw === "string" && STORED_OCCASIONS.some((o) => o.id === raw);
 }
 
 function finite(n: unknown): number | undefined {

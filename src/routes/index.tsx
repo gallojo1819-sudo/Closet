@@ -36,7 +36,7 @@ import { useCloset } from "@/lib/store";
 import { useTuckHabits } from "@/lib/use-tuck-habits";
 import { writeStylistPage } from "@/lib/stylist-page";
 import { useIsClient } from "@/lib/use-client";
-import { OCCASIONS, type Garment, type Look, type Occasion } from "@/lib/types";
+import { isStyleFamily, OCCASIONS, type Garment, type Look, type StyleFamily } from "@/lib/types";
 import { cn, formatLongDate, lastDays, todayNY, weekdayLetter } from "@/lib/utils";
 
 export const Route = createFileRoute("/")({ component: Today });
@@ -66,6 +66,7 @@ function Today() {
   const [play, setPlay] = useState(false);
   const [dressed, setDressed] = useState<Look | null>(null);
   const [landing, setLanding] = useState(false);
+  const [familyPick, setFamilyPick] = useState<StyleFamily | null>(null);
   /* The date is the reader's, so the server leaves it blank rather than guess a time zone. */
   const isClient = useIsClient();
   const dateLine = isClient ? formatLongDate() : "";
@@ -164,6 +165,11 @@ function Today() {
     [garments, shown],
   );
   const occasion = todayOccasion(drop);
+  /* The chip lights from the family stored on today's drop. A tap that the
+     draw cannot dress still lights, in component state only, so an old
+     occasion is never shown as a family. */
+  const storedFamily = drop?.date === today && isStyleFamily(drop.occasion) ? drop.occasion : null;
+  const family = storedFamily ?? familyPick;
   const jacketStamp = draftStamp({ date: today, occasion, season: todaySeason, weather });
   const jacketDraft = readJacketDraft(baseIds, jacketStamp);
   const runJacket = (action: "off" | "on" | "next") => {
@@ -236,7 +242,7 @@ function Today() {
   useEffect(() => {
     writeStylistPage({
       route: "today",
-      occasion,
+      occasion: family ?? occasion,
       ...(drop ? { season: dropSeason } : {}),
       onScreenLookIds,
       screenLooks:
@@ -246,10 +252,11 @@ function Today() {
       ...(pageWeather !== undefined ? { weatherF: pageWeather } : {}),
       ...(assistantConditions(jacketPage) ? { conditions: assistantConditions(jacketPage) } : {}),
     });
-  }, [drop, dropSeason, matched, occasion, onScreenLookIds, pageWeather, jacketPage, shown, today]);
+  }, [drop, dropSeason, matched, occasion, family, onScreenLookIds, pageWeather, jacketPage, shown, today]);
 
-  const setOccasion = (occasion: Occasion) => {
-    rerollDrop(weather, occasion, drop?.garmentIds);
+  const setFamily = (next: StyleFamily) => {
+    setFamilyPick(next);
+    rerollDrop(weather, next, drop?.garmentIds);
   };
 
   const owned = garments.filter((g) => !g.archived);
@@ -315,15 +322,16 @@ function Today() {
             : null}
       </p>
 
-      <div className="mt-6 flex flex-wrap gap-2">
+      <div className="mt-6 flex flex-wrap gap-2" data-family-row>
         {OCCASIONS.map((o) => (
           <button
             key={o.id}
             type="button"
-            onClick={() => setOccasion(o.id)}
+            aria-pressed={family === o.id}
+            onClick={() => setFamily(o.id)}
             className={cn(
               "micro border px-3 py-2",
-              occasion === o.id
+              family === o.id
                 ? "border-ink bg-ink text-paper"
                 : "border-hairline text-ink-soft",
             )}

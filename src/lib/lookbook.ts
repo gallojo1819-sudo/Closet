@@ -56,7 +56,7 @@ import { assignSlots } from "./house-profiles/evaluate.ts";
 import { isCreamCable, matchRecipe } from "./recipes.ts";
 import { pageJacketWeather } from "./jacket-weather.ts";
 import { lookFitsSeason, seasonFromWeather, weatherForSeason } from "./season.ts";
-import { mapOccasion, OCCASIONS, type Garment, type Look, type Occasion, type Season, type WeatherSnap } from "./types.ts";
+import { mapOccasion, STORED_OCCASIONS, type Garment, type Look, type Occasion, type Season, type WeatherSnap } from "./types.ts";
 import { todayISO, todayNY } from "./utils.ts";
 
 export const CHAPTER_CAP = 10;
@@ -429,7 +429,9 @@ export function buildLookbook(
   salt = 0,
 ): Look[] {
   const all: Look[] = [];
-  for (const { id } of OCCASIONS) {
+  /* Stored chapters. The chip row is OCCASIONS (the five families). Part 2
+     generates by family. This loop stays on the ids saved looks already use. */
+  for (const { id } of STORED_OCCASIONS) {
     all.push(...buildChapter(garments, id, { cap: CHAPTER_CAP, salt, today }));
   }
   return coverUnused(garments, all);
@@ -908,7 +910,8 @@ export function capChapterLooks(looks: Look[]): Look[] {
       used.add(l.id);
     }
   }
-  for (const { id: occ } of OCCASIONS) {
+  /* Same stored chapters as buildLookbook. A family id is not a bucket here. */
+  for (const { id: occ } of STORED_OCCASIONS) {
     let n = 0;
     for (const l of mapped) {
       if (used.has(l.id)) continue;

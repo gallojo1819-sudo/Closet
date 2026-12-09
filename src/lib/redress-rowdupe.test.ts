@@ -32,7 +32,7 @@ import {
 import { ordinaryUses, unjustifiedJacketRepeats } from "./jacket-edit.ts";
 import { screenLookCount } from "./lookbook-status.ts";
 import { advanceRotation, emptyRotation, type Rotation } from "./rotation.ts";
-import { OCCASIONS, type Garment, type Occasion, type Season } from "./types.ts";
+import { STORED_OCCASIONS, type Garment, type Occasion, type Season } from "./types.ts";
 import { NEXT_PLAIN_ROW, roomLeft, roomLine } from "./__fixtures__/page-room.ts";
 import { testCloset } from "./__fixtures__/snapshot.ts";
 
@@ -58,7 +58,7 @@ const ALIKE = new Map(CLOSET.map((g) => [g.id, TWINS.key(g)]));
 const NOW = new Date("2026-10-13T15:00:00.000Z");
 const TODAY = "2026-10-13";
 const SEASON: Season = "fall";
-const ALL: Occasion[] = OCCASIONS.map((o) => o.id);
+const ALL: Occasion[] = STORED_OCCASIONS.map((o) => o.id);
 const PAGES = 6;
 const WEEK = 8;
 /** Pieces (by twin key) a tap must bring that the page before did not show. */

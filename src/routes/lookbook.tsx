@@ -61,7 +61,7 @@ import { useCloset } from "@/lib/store";
 import { useIdeaRows } from "@/lib/use-idea-rows";
 import { writeStylistPage } from "@/lib/stylist-page";
 import { emptyTaste } from "@/lib/taste";
-import { OCCASIONS, SEASONS, type Garment, type Look, type Occasion, type Season } from "@/lib/types";
+import { isStyleFamily, mapOccasion, OCCASIONS, occasionLabel, SEASONS, type Garment, type Look, type Occasion, type Season, type StyleFamily } from "@/lib/types";
 import { cn, todayNY } from "@/lib/utils";
 
 const NO_WAYS: Way[] = [];
@@ -268,7 +268,10 @@ function LookbookPage() {
   const outfitWith = useCloset((s) => s.outfitWith);
   const [play, setPlay] = useState(false);
   const [weekPulse, setWeekPulse] = useState(0);
-  const [occasion, setOccasion] = useState<(typeof OCCASIONS)[number]["id"]>("weekday");
+  const [family, setFamily] = useState<StyleFamily>("streetwear");
+  /* Family rules are Part 2. mapOccasion sends a family id to weekday, so the
+     rows and the jacket gate still see a stored occasion. The chip does not. */
+  const occasion: Occasion = mapOccasion(family);
   const [seasonChip, setSeasonChip] = useState<"auto" | Season>("auto");
   const [color, setColor] = useState<string | null>(null);
   const [colorOpen, setColorOpen] = useState(false);
@@ -295,7 +298,7 @@ function LookbookPage() {
     pool.some((g) => slotOf(g) === slot || (slot === "top" && slotOf(g) === "dress")),
   );
   const gap = useMemo(() => rackLine(garments), [garments]);
-  const chapterLabel = OCCASIONS.find((o) => o.id === occasion)?.label ?? "Weekday";
+  const chapterLabel = occasionLabel(family);
   const autoSeason = seasonFromWeather(drop?.weather?.f);
   const season: Season = seasonChip === "auto" ? autoSeason : seasonChip;
   /* The Auto chip always names what Auto resolves, so a tapped season never gets a twin. */
@@ -659,7 +662,7 @@ function LookbookPage() {
   useEffect(() => {
     writeStylistPage({
       route: "lookbook",
-      occasion,
+      occasion: family,
       season,
       ...(color ? { color } : {}),
       ...(heroId ? { openGarmentId: heroId } : {}),
@@ -668,7 +671,7 @@ function LookbookPage() {
       ...(pageWeather !== undefined ? { weatherF: pageWeather } : {}),
       ...(assistantConditions(pageJacket) ? { conditions: assistantConditions(pageJacket) } : {}),
     });
-  }, [occasion, season, color, heroId, screenKey, pageWeather, pageConditions, pageJacket.measured, onScreenLookIds, screenLooks]);
+  }, [family, season, color, heroId, screenKey, pageWeather, pageConditions, pageJacket.measured, onScreenLookIds, screenLooks]);
 
   return (
     <div className="mx-auto max-w-6xl px-4 md:px-6 py-8 md:py-12 rise">
@@ -720,12 +723,13 @@ function LookbookPage() {
             <button
               key={o.id}
               type="button"
+              aria-pressed={family === o.id}
               onClick={() => {
-                startTransition(() => setOccasion(o.id));
+                startTransition(() => setFamily(o.id));
               }}
               className={cn(
                 "micro border px-3 py-2",
-                occasion === o.id
+                family === o.id
                   ? "border-ink bg-ink text-paper"
                   : "border-hairline text-ink-soft",
               )}
@@ -820,6 +824,7 @@ function LookbookPage() {
           garments={garments}
           ways={shownWays}
           occasion={occasion}
+          chapterLabel={chapterLabel}
           season={season}
           color={color}
           onOpen={openPlate}
@@ -931,13 +936,12 @@ function LookbookPage() {
                           type="button"
                           className="micro mt-4 border border-hairline px-3 py-2 text-ink"
                           onClick={() => {
-                            const nextOcc = gate.occasion as Occasion;
                             const nextSea = gate.season as Season;
-                            if (OCCASIONS.some((o) => o.id === nextOcc)) setOccasion(nextOcc);
+                            if (isStyleFamily(gate.occasion)) setFamily(gate.occasion);
                             if (SEASONS.some((s) => s.id === nextSea)) setSeasonChip(nextSea);
                           }}
                         >
-                          {`Switch to ${gate.occasion} · ${gate.season}`}
+                          {`Switch to ${occasionLabel(gate.occasion)} · ${gate.season}`}
                         </button>
                       ) : null}
                     </div>
@@ -1069,7 +1073,7 @@ function LookbookPage() {
                       <LookKit pieces={pieces} className="pointer-events-none aspect-[4/5]" />
                       <p className="mt-2 text-sm">{spreadTitle(pieces, look.occasion as Occasion, "all", season)}</p>
                       <p className="micro text-ink-soft">
-                        {look.occasion}
+                        {occasionLabel(look.occasion)}
                         {mark ? ` · ${mark}` : ""}
                       </p>
                     </button>

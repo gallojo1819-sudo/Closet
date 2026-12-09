@@ -16,7 +16,7 @@ import {
 } from "./lookbook.ts";
 import { lookFitsSeason } from "./season.ts";
 import { HOUSE_CHIPS, isUnslottedLock, leadHouse, slotOf } from "./style.ts";
-import { OCCASIONS, SEASONS, type Garment, type Look } from "./types.ts";
+import { SEASONS, STORED_OCCASIONS, type Garment, type Look } from "./types.ts";
 
 
 /** These draws assume a fall day. A December or January clock would dress the fixture as winter. */
@@ -159,7 +159,7 @@ describe("lookbook invariants", () => {
     assert.ok(FIXTURE.every((g) => g.demo !== true));
     const book = coverUnused(FIXTURE, buildLookbook(FIXTURE, "2026-09-12"));
     const houses = [...HOUSE_CHIPS.map((h) => h.id), "all"] as const;
-    for (const occ of OCCASIONS) {
+    for (const occ of STORED_OCCASIONS) {
       for (const season of SEASONS) {
         for (const house of houses) {
           const shown = chapterVisible(book, FIXTURE, occ.id, {

@@ -61,19 +61,22 @@ function Chapter({
   title,
   occasion,
   looks,
+  chapterLabel,
   project,
   onOpen,
 }: {
   title: string;
   occasion: Occasion;
   looks: Garment[][];
+  /** Chip label for this chapter. Falls back to the stored occasion name. */
+  chapterLabel?: string;
   project?: (look: Garment[]) => ProjectedLook;
   onOpen?: OpenPlate;
 }) {
   if (looks.length < 1) return null;
   return (
     <div>
-      <p className="mt-3 micro text-ink-soft">{OCCASION_LABEL[occasion]}</p>
+      <p className="mt-3 micro text-ink-soft">{chapterLabel || OCCASION_LABEL[occasion]}</p>
       <PlateRack label={`${title} outfits`} looks={looks}>
         {looks.map((look, index) => {
           const projected = project?.(look) ?? { show: look, base: look };
@@ -104,6 +107,7 @@ export function DetectorSections({
   garments,
   ways,
   occasion = "weekday",
+  chapterLabel,
   season = "fall",
   color = null,
   activeId = null,
@@ -113,6 +117,8 @@ export function DetectorSections({
   garments: Garment[];
   ways?: Way[];
   occasion?: Occasion;
+  /** Selected family chip. The rows still key off `occasion`. */
+  chapterLabel?: string;
   season?: Season;
   color?: string | null;
   activeId?: string | null;
@@ -164,6 +170,7 @@ export function DetectorSections({
           <Chapter
             title={row.title}
             occasion={occasion}
+            chapterLabel={chapterLabel}
             looks={row.looks.map((plate) => plate.look)}
             project={project}
             onOpen={onOpen}

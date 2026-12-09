@@ -15,7 +15,7 @@ import { seasonFromWeather, type Season } from "./season.ts";
 import { coreComboKey, defaultOccasion, momentOfDay, pickLookWith, weekUniformKeys } from "./style.ts";
 import { jacketRequired } from "./stylist/jackets.ts";
 import type { TasteMemory } from "./taste.ts";
-import { mapOccasion, type DailyDrop, type Garment, type Look, type Moment, type Occasion, type WearEntry, type WeatherSnap } from "./types.ts";
+import { isStyleFamily, mapOccasion, type DailyDrop, type Garment, type Look, type Moment, type Occasion, type StyleFamily, type WearEntry, type WeatherSnap } from "./types.ts";
 import { todayNY } from "./utils.ts";
 
 /** The daily pick's fixed inputs, from the Today effect: the day's frozen season bucket and conditions. */
@@ -131,7 +131,8 @@ export type PickState = {
 
 export type PickOpts = {
   weather?: WeatherSnap;
-  occasion?: Occasion;
+  /** Stored occasion, or a family chip. The draw itself uses mapOccasion. */
+  occasion?: Occasion | StyleFamily;
   previousIds?: string[];
   skippedKeys?: string[];
   daily?: DailyPick;
@@ -140,7 +141,8 @@ export type PickOpts = {
 
 export type PickResult = {
   ids: string[];
-  occ: Occasion;
+  /** Family id when the ask was a chip, otherwise the stored occasion the draw used. */
+  occ: Occasion | StyleFamily;
   moment: Moment;
   lockedIds: string[];
   sameDay: boolean;
@@ -159,7 +161,14 @@ export function pickDropIds(state: PickState, opts: PickOpts = {}): PickResult {
   const today = opts.today ?? todayNY();
   const prev = state.drop;
   const sameDay = prev?.date === today;
-  const occ = mapOccasion(opts.occasion ?? (sameDay ? prev?.occasion : undefined) ?? defaultOccasion());
+  const raw = opts.occasion ?? (sameDay ? prev?.occasion : undefined);
+  const chip = isStyleFamily(raw) ? raw : null;
+  /* A family chip is not an engine occasion. mapOccasion sends unknown values,
+     including a family id, to weekday. The draw and jacketRequired stay on
+     that stored occasion. The drop keeps the family id so the chip stays lit.
+     Part 2 replaces this fold with family rules. */
+  const engine = mapOccasion(chip ? undefined : raw);
+  const occ = chip ?? engine;
   /* The drop shows the clock's moment; the pick itself does not read it. */
   const moment = momentOfDay();
   const lockedIds = sameDay ? (prev?.lockedIds ?? []) : [];
@@ -194,7 +203,7 @@ export function pickDropIds(state: PickState, opts: PickOpts = {}): PickResult {
   const picked = pickDropWith(
     state.garments,
     daily ? dailyPickWeather(daily.season, daily.conditions ?? undefined) : rerollWeather(shownWeather, today),
-    occ,
+    engine,
     {
       salt,
       previousIds: opts.previousIds,

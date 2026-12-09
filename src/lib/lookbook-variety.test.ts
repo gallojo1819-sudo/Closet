@@ -42,7 +42,7 @@ import { isLinenCampPiece, lookFitsSeason } from "./season.ts";
 import { ordinaryUses } from "./jacket-edit.ts";
 import { slotOf } from "./style.ts";
 import { isLegal } from "./stylist/legal.ts";
-import { OCCASIONS, type Garment, type Occasion, type Season } from "./types.ts";
+import { STORED_OCCASIONS, type Garment, type Occasion, type Season } from "./types.ts";
 
 const FIXTURE = JSON.parse(
   readFileSync(new URL("./__fixtures__/engine-garments.json", import.meta.url), "utf8"),
@@ -54,7 +54,7 @@ const BY_ID = new Map(FIXTURE.map((g) => [g.id, g]));
 const NOW = Date.parse("2026-10-14T15:00:00.000Z");
 const TODAY = "2026-10-14";
 const SEASON: Season = "fall";
-const ALL: Occasion[] = OCCASIONS.map((o) => o.id);
+const ALL: Occasion[] = STORED_OCCASIONS.map((o) => o.id);
 const BANNED = /\b(Polo|Purple|RRL|ALD|Faloni|545|Sweet Stable|Italian summer|Italian winter)\b/;
 
 const key = (look: Garment[]) => look.map((g) => g.id).sort().join("|");
