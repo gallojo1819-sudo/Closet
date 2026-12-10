@@ -10,13 +10,17 @@
  */
 export const ENGINE_VERSION_FALLBACK = "2026-10-09.1";
 
-/** The deploy commit when there is one, else the fallback. Old entries then never hit after a deploy. */
+/** A content hash of the engine sources when the build has one, else the fallback. */
 export function engineVersionFrom(commit: string | undefined): string {
   const sha = commit?.trim();
   return sha ? `git-${sha}` : ENGINE_VERSION_FALLBACK;
 }
 
-/** Vercel's VERCEL_GIT_COMMIT_SHA, injected at build by vite.config.ts. Undefined under node --test. */
+/**
+ * Hash of the engine sources (engine-version.ts), injected at build by vite.config.ts.
+ * Undefined under node --test, which keeps ENGINE_VERSION_FALLBACK.
+ * A deploy that does not change those files keeps the saved rows.
+ */
 export const ENGINE_VERSION = engineVersionFrom(import.meta.env?.VITE_ENGINE_COMMIT as string | undefined);
 
 export type EngineStore = {

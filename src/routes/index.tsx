@@ -36,7 +36,7 @@ import { useCloset } from "@/lib/store";
 import { useTuckHabits } from "@/lib/use-tuck-habits";
 import { writeStylistPage } from "@/lib/stylist-page";
 import { useIsClient } from "@/lib/use-client";
-import { isStyleFamily, OCCASIONS, type Garment, type Look, type StyleFamily } from "@/lib/types";
+import { isStyleFamily, OCCASIONS, occasionLabel, type Garment, type Look, type StyleFamily } from "@/lib/types";
 import { cn, formatLongDate, lastDays, todayNY, weekdayLetter } from "@/lib/utils";
 
 export const Route = createFileRoute("/")({ component: Today });
@@ -46,7 +46,7 @@ function Today() {
   const garments = useMemo(() => livePool(garmentsAll), [garmentsAll]);
   const drop = useCloset((s) => s.drop);
   const journal = useCloset((s) => s.journal);
-  const rerollDrop = useCloset((s) => s.rerollDrop);
+  const rerollDropAsync = useCloset((s) => s.rerollDropAsync);
   const swapDropPiece = useCloset((s) => s.swapDropPiece);
   const toggleLock = useCloset((s) => s.toggleLock);
   const removeDropPiece = useCloset((s) => s.removeDropPiece);
@@ -154,12 +154,6 @@ function Today() {
     [drop, journal, thisWeek, garments, taste, todaySeason, today],
   );
   const jacketPage = useMemo(() => pageJacketWeather(weather), [weather]);
-  const lookName =
-    shown.length === 0
-      ? "Nothing on the rack"
-      : shown.length === 1
-        ? pieceLabel(shown[0]!, garments)
-        : `${pieceLabel(shown[0]!, garments)} · ${pieceLabel(shown[1]!, garments)}`;
   const resting = useMemo(
     () => unwornLine(garments, shown.map((g) => g.id)),
     [garments, shown],
@@ -169,7 +163,21 @@ function Today() {
      draw cannot dress still lights, in component state only, so an old
      occasion is never shown as a family. */
   const storedFamily = drop?.date === today && isStyleFamily(drop.occasion) ? drop.occasion : null;
-  const family = storedFamily ?? familyPick;
+  /* The tap lights at once. The stored family shows once a pick has landed and the tap state is clear. */
+  const family = familyPick ?? storedFamily;
+  const weatherEmpty =
+    family != null &&
+    drop?.date === today &&
+    drop.occasion === family &&
+    drop.lockNote === `No ${occasionLabel(family)} look for this weather today`;
+  const cardPieces = useMemo(() => (weatherEmpty ? [] : shown), [weatherEmpty, shown]);
+  const lookName = weatherEmpty
+    ? `No ${occasionLabel(family)} look for this weather today`
+    : cardPieces.length === 0
+      ? "Nothing on the rack"
+      : cardPieces.length === 1
+        ? pieceLabel(cardPieces[0]!, garments)
+        : `${pieceLabel(cardPieces[0]!, garments)} · ${pieceLabel(cardPieces[1]!, garments)}`;
   const jacketStamp = draftStamp({ date: today, occasion, season: todaySeason, weather });
   const jacketDraft = readJacketDraft(baseIds, jacketStamp);
   const runJacket = (action: "off" | "on" | "next") => {
@@ -246,17 +254,17 @@ function Today() {
       ...(drop ? { season: dropSeason } : {}),
       onScreenLookIds,
       screenLooks:
-        shown.length >= 2
-          ? [{ id: matched?.look?.id ?? `today-${today}`, garmentIds: shown.map((g) => g.id) }]
+        cardPieces.length >= 2
+          ? [{ id: matched?.look?.id ?? `today-${today}`, garmentIds: cardPieces.map((g) => g.id) }]
           : [],
       ...(pageWeather !== undefined ? { weatherF: pageWeather } : {}),
       ...(assistantConditions(jacketPage) ? { conditions: assistantConditions(jacketPage) } : {}),
     });
-  }, [drop, dropSeason, matched, occasion, family, onScreenLookIds, pageWeather, jacketPage, shown, today]);
+  }, [drop, dropSeason, matched, occasion, family, onScreenLookIds, pageWeather, jacketPage, cardPieces, today]);
 
   const setFamily = (next: StyleFamily) => {
     setFamilyPick(next);
-    rerollDrop(weather, next, drop?.garmentIds);
+    void rerollDropAsync(weather, next, drop?.garmentIds).catch(() => undefined);
   };
 
   const owned = garments.filter((g) => !g.archived);
@@ -382,7 +390,7 @@ function Today() {
 
       <div className="mt-10 grid md:grid-cols-[1fr_0.95fr] gap-10 items-start">
         <div>
-          {shown.length > 0 && (
+          {cardPieces.length > 0 && (
             <div className="mb-3 flex gap-2">
               {(
                 [
@@ -409,9 +417,9 @@ function Today() {
               ))}
             </div>
           )}
-          {view === "me" && shown.length > 0 ? (
+          {view === "me" && cardPieces.length > 0 ? (
             <OnMePanel
-              pieces={shown}
+              pieces={cardPieces}
               occasion={occasion}
               onUsePaper={() => setView("paper")}
             />
@@ -419,7 +427,7 @@ function Today() {
             <div className={cn("look-landing", landing && "is-landing")} data-today-look>
             <LookCollage
               size="today"
-              pieces={shown}
+              pieces={cardPieces}
               activeId={picked?.id ?? null}
               onPick={setPick}
               caption={
@@ -447,13 +455,18 @@ function Today() {
             <h2 className="mt-1 font-editorial text-3xl tracking-tight">{lookName}</h2>
             <TuckNote d={todayTuck} lead={leadTop(shown)} className="mt-1" />
             <p className="mt-3 text-sm text-ink-soft leading-relaxed">{note}</p>
+            {weatherEmpty ? (
+              <p className="mt-3 text-sm text-ink" data-family-weather-empty>
+                No {occasionLabel(family)} look for this weather today
+              </p>
+            ) : null}
             {jacketDraft?.warning ? (
               <p className="mt-2 text-sm text-ink" data-weather-warned>
                 {jacketDraft.warning}
               </p>
             ) : null}
             {jacketDraft?.note ? <p className="mt-1 text-sm text-ink-soft">{jacketDraft.note}</p> : null}
-            {drop?.lockNote && (
+            {drop?.lockNote && !weatherEmpty && (
               <p className="mt-2 text-sm text-ink-soft">{drop.lockNote}</p>
             )}
             {atlasLine.left && (
@@ -464,7 +477,7 @@ function Today() {
             )}
           </div>
           <ol className="space-y-3">
-            {shown.map((g) => {
+            {cardPieces.map((g) => {
               const wornAgo = lastWornDays(g);
               const locked = (drop?.lockedIds ?? []).includes(g.id);
               return (
@@ -547,10 +560,10 @@ function Today() {
           <div className="flex flex-wrap gap-3">
             <WearButton
               done={Boolean(done)}
-              disabled={shown.length < 2}
+              disabled={cardPieces.length < 2}
               onConfirming={() => setLanding(true)}
               onWear={() => {
-                const ids = shown.map((g) => g.id);
+                const ids = cardPieces.map((g) => g.id);
                 if (ids.length >= 2) wearToday(ids);
                 setLanding(false);
               }}
@@ -565,7 +578,7 @@ function Today() {
             <Button
               variant="ghost"
               onClick={() => {
-                const ids = shown.map((g) => g.id);
+                const ids = cardPieces.map((g) => g.id);
                 if (ids.length < 2) return;
                 saveLook({
                   name: lookName,

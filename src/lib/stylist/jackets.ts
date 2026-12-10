@@ -16,7 +16,7 @@ import {
   type Plate,
 } from "../house-profiles/evaluate.ts";
 import { isStyleFamily } from "../style-family.ts";
-import { WEATHER_THRESHOLDS } from "../weather.ts";
+import { WEATHER_THRESHOLDS } from "../weather-core.ts";
 import { casualCover, sportCoatPiece } from "../outfit-rules.ts";
 import { oversizedOf } from "./oversized.ts";
 import { dominant, wash } from "./rules.ts";

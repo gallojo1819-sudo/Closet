@@ -40,6 +40,11 @@ export function coverByteRev(): number {
   return blobRev;
 }
 
+/** The hash stored for this photo. Empty until that photo itself is hashed. */
+export function coverHashOf(src: string | undefined): string {
+  return blobHashes.get(src?.trim() ?? "") ?? "";
+}
+
 export function resetBlobHashes(): void {
   blobHashes.clear();
   unreadableBlobs.clear();

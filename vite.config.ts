@@ -1,5 +1,6 @@
-import { readdirSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { engineSourceClosure, hashEngineSources } from "./src/lib/engine-version.ts";
 import type { Plugin } from "vite";
 import { defineConfig } from "vite";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
@@ -142,15 +143,24 @@ function authPopupPlugin(): Plugin {
   };
 }
 
+/** Content hash of the engine sources. Deploys that leave those files alone keep the cache. */
+function engineSourceCommit(root: string): string {
+  const files = engineSourceClosure(root).map((path) => ({
+    path,
+    text: readFileSync(join(root, path), "utf8"),
+  }));
+  return hashEngineSources(files);
+}
+
 // `0.0.0.0:8080` is the live-preview contract — don't change host/port.
 // The dev server starts once `src/router.tsx` and `src/routes/` exist — see
 // AGENTS.md § "First scaffold".
 export default defineConfig(({ command, isPreview }) => ({
   envPrefix: ["VITE_", "NEXT_PUBLIC_"],
-  // Engine saved-results version (src/lib/engine-store.ts). Vercel sets the SHA during builds;
-  // empty elsewhere, so the engine uses its fixed fallback.
+  // Engine saved-results version (src/lib/engine-store.ts). A hash of the engine
+  // sources, so a deploy that does not touch them keeps the IndexedDB rows.
   define: {
-    "import.meta.env.VITE_ENGINE_COMMIT": JSON.stringify(process.env.VERCEL_GIT_COMMIT_SHA ?? ""),
+    "import.meta.env.VITE_ENGINE_COMMIT": JSON.stringify(engineSourceCommit(process.cwd())),
   },
   server: {
     host: "0.0.0.0",

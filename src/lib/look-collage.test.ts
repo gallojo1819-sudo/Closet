@@ -412,15 +412,18 @@ describe("source pins", () => {
     }
     assert.equal((book.match(/Re-dress\s*<\/button>/g) ?? []).length, 1, "one Re-dress button");
     assert.equal(/Reshuffle\s*<\/button>/.test(book), false, "the old Reshuffle button is gone");
-    assert.match(
-      book,
-      /rowWays\(found, garments, \{\s*occasion,\s*season,\s*color,\s*weatherF: pageWeather,\s*conditions: pageConditions,\s*salt: rowSalt,\s*onScreen: weekIds,\s*leadIds,\s*suggested,\s*rotation: getRotation\(\),\s*stuck: stuckFor\(\),\s*pin,\s*shoePrior: \{[\s\S]*?\},\s*\}\)/,
-    );
+    const jobs = src("../lib/engine-jobs.ts");
+    assert.match(jobs, /rowWays\(found, job\.garments,/);
+    assert.match(jobs, /onScreen: job\.row\.onScreen/);
+    assert.match(jobs, /leadIds: job\.row\.leadIds/);
+    assert.match(jobs, /rotation: job\.row\.rotation/);
+    assert.match(jobs, /shoePrior: job\.row\.shoePrior/);
+    assert.match(book, /kind: "ideaRows"/);
   });
 
   it("Today renders the collage with FlatLay's props and no new logic", () => {
     const today = src("../routes/index.tsx");
-    assert.match(today, /<LookCollage\s+size="today"\s+pieces=\{shown\}\s+activeId=\{picked\?\.id \?\? null\}\s+onPick=\{setPick\}/);
+    assert.match(today, /<LookCollage\s+size="today"\s+pieces=\{cardPieces\}\s+activeId=\{picked\?\.id \?\? null\}\s+onPick=\{setPick\}/);
     assert.equal(today.includes("FlatLay"), false);
   });
 

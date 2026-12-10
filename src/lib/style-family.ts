@@ -18,6 +18,7 @@
  * Fields the rules read, after correction: id, category, subtype, name,
  * material, fit, warmth, colors, notes. They do not read brand.
  */
+import { garmentMemo, piecesMemo } from "./garment-memo.ts";
 import { readGarment } from "./garment-read.ts";
 import type { Garment } from "./types.ts";
 
@@ -63,8 +64,13 @@ export function garmentForFamily(g: Garment): Garment {
 
 export type SlotReader = (g: Garment) => string | null;
 
-function text(g: Garment): string {
+function textOf(g: Garment): string {
   return `${g.subtype ?? ""} ${g.name ?? ""} ${g.material ?? ""} ${g.notes ?? ""} ${(g.colors ?? []).join(" ")}`.toLowerCase();
+}
+
+/* Memoised per plate: garmentMemo misses when subtype, name, material, notes or colors change. */
+function text(g: Garment): string {
+  return garmentMemo(g, "family:text", textOf);
 }
 
 function subtype(g: Garment): string {
@@ -470,7 +476,21 @@ function tailoredLook(parts: LookParts): boolean {
  * is present. A zip knit may be the layer instead of the jacket. Linen and
  * flannel never share a look. Season and weather are not decided here.
  */
+/* One id per slot reader, so a memoised verdict is never read back under a different reader. */
+const READERS = new WeakMap<SlotReader, number>();
+let readerIds = 0;
+
+/** Pure in the pieces (by content serial), the family and the reader: memoised, same answer. */
 export function lookFitsFamily(pieces: Garment[], family: StyleFamily, slotOfPiece: SlotReader = defaultFamilySlot): boolean {
+  let reader = READERS.get(slotOfPiece);
+  if (reader === undefined) {
+    reader = ++readerIds;
+    READERS.set(slotOfPiece, reader);
+  }
+  return piecesMemo(pieces, `family:${family}:${reader}`, (list) => lookFitsFamilyUncached(list, family, slotOfPiece));
+}
+
+function lookFitsFamilyUncached(pieces: Garment[], family: StyleFamily, slotOfPiece: SlotReader): boolean {
   const corrected = pieces.map(garmentForFamily);
   if (linenWithFlannel(corrected)) return false;
   const parts = partsOf(corrected, slotOfPiece);

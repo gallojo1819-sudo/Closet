@@ -18,11 +18,12 @@ import { lastDays, todayISO, todayNY } from "./utils.ts";
 import { garmentMemo, piecesMemo } from "./garment-memo.ts";
 import { isLinenCampPiece, isOvercoatPiece, lookFitsSeason, pieceFitsSeason, seasonFromWeather, seasonWarmth, type Season } from "./season.ts";
 import { cardiganPiece, nonCollaredKnit, thinSoloTop } from "./outfit-rules.ts";
-import { countsAsOuter, jacketInfo, jeansWithBlazer, slotPieces, wearSlot } from "./stylist/jackets.ts";
+import { countsAsOuter, jacketInfo, jacketRequired, jeansWithBlazer, slotPieces, wearSlot } from "./stylist/jackets.ts";
 import { JACKET_COVER_IDS, needsJacketOnly, pieceRuleFails, relaxTiers, ruleFails, type RuleCtx } from "./stylist/legal.ts";
 import { wordsCategory } from "./camera-tag.ts";
 import { readGarment, readPool } from "./garment-read.ts";
 import { livePool } from "./rack.ts";
+import { familyHasNoLegalJacket } from "./family-jacket.ts";
 import { garmentForFamily, isStyleFamily, pieceCanJoin, type StyleFamily } from "./style-family.ts";
 import { onlyTopIsUntucked } from "./tuck.ts";
 import { pieceVetoIds, type TasteMemory } from "./taste.ts";
@@ -792,6 +793,44 @@ export function isOuterCandidate(g: Garment): boolean {
   return slotOf(g) === "outerwear" && isTrueOuter(g);
 }
 
+/**
+ * The same jacket-weather check the Today pick uses, for a Lookbook chapter
+ * with nothing locked. True only when a required jacket cannot face this weather.
+ */
+export function familyLookBlocked(
+  garments: Garment[],
+  opts: {
+    occasion: string;
+    season: Season | string;
+    weatherF?: number;
+    wet?: boolean;
+    highF?: number;
+    taste?: TasteMemory;
+  },
+): boolean {
+  const family = isStyleFamily(opts.occasion) ? opts.occasion : null;
+  if (!family) return false;
+  const season = (opts.season || "fall") as Season;
+  const temp = typeof opts.highF === "number" && Number.isFinite(opts.highF) ? opts.highF : opts.weatherF;
+  if (!jacketRequired(opts.occasion, season, temp, { wet: opts.wet })) return false;
+  const pool = readPool(livePool(garments.map(garmentForFamily)));
+  const vetoed = opts.taste ? pieceVetoIds(opts.taste) : new Set<string>();
+  const inFamily = (g: Garment) => pieceCanJoin(g, family, slotOf(g));
+  const keep = (list: Garment[], required: boolean) => {
+    const raw = list.filter(inFamily);
+    const kept = raw.filter((g) => !vetoed.has(g.id));
+    return kept.length || !required ? kept : raw;
+  };
+  return familyHasNoLegalJacket({
+    family,
+    requireOuter: true,
+    outers: keep(pool.filter(isOuterCandidate), false),
+    tops: keep(pool.filter(isTopSlot), true),
+    season,
+    wet: opts.wet === true,
+  });
+}
+
 export type OuterDrawOpts = {
   /** The rule context the finished look must pass. */
   ctx: RuleCtx;
@@ -880,6 +919,11 @@ export type PickResultDetail = {
   tried: number;
   /** The hero the look was built around. */
   hero: string | null;
+  /**
+   * The family requires a jacket and none in the pool can pass this weather.
+   * The search did not run. The ids are the same empty (or locked) result it would have returned.
+   */
+  noJacket?: boolean;
 };
 
 /** Heroes a draw may try before giving up. */
@@ -1184,6 +1228,28 @@ export function pickLookWith(garments: Garment[], opts: PickOpts): PickResultDet
     }
     return null;
   };
+
+  /*
+   * A family chip whose jackets all fail this weather (warmth two steps off, a light
+   * winter shell, suede in the rain) cannot be dressed: the day requires a jacket and
+   * the same rules would fail every look. Stop before the wide search.
+   */
+  if (
+    familyHasNoLegalJacket({
+      family,
+      requireOuter: Boolean(opts.requireOuter),
+      outers,
+      tops,
+      season,
+      wet: wetDay,
+    })
+  ) {
+    const locked = [...lockedSet].filter((id) => {
+      const g = pool.find((x) => x.id === id);
+      return g !== undefined && !isUnslottedLock(g);
+    });
+    return { ids: locked, relaxed: [], tried: 0, hero: null, noJacket: true };
+  }
 
   /* A Skip's slot-change asks are tried first and given up before a hero is passed over. */
   const skipAsks = previous.length >= 3 && Boolean(opts.minSlotChange || opts.requireSilhouetteChange);
