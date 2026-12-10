@@ -8,7 +8,7 @@ import { coverBytesKnown, hasCleanCover } from "@/lib/plate";
 import { noteGarmentCoverBytes } from "@/lib/plate-pass";
 import { useCoverByteRev } from "@/lib/use-clean-cover";
 import { useImageSrc } from "@/lib/use-image";
-import { useNearViewport, useUniformPhoto } from "@/lib/use-uniform-photo";
+import { uniformPlateKey, useNearViewport, useUniformPhoto } from "@/lib/use-uniform-photo";
 import type { Category, Garment } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -96,7 +96,7 @@ export function GarmentImg({
   const direct =
     directPhoto(garment.cutoutSrc) || directPhoto(garment.imageSrc);
   const src = !show ? "" : thumb ? thumbSrc || direct : fullSrc || thumbSrc || direct;
-  const stableKey = `${garment.id}:${thumb ? thumbKey || garment.cutoutSrc || "" : fullKey || garment.cutoutSrc || ""}`;
+  const stableKey = uniformPlateKey(garment.id, derivedCategory(garment), garment.cutoutSrc || thumbKey || fullKey || "", byteRev);
   const near = useNearViewport(eager);
   const uniform = useUniformPhoto(src, derivedCategory(garment), { eager, near: near.near, cacheKey: stableKey });
   const node = useRef<HTMLElement | null>(null);

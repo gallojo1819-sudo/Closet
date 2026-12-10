@@ -65,6 +65,20 @@ export function uniformCacheKey(stable: string): string {
   return `uniform:v1:${stable}`;
 }
 
+function shortHash(text: string): string {
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i += 1) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
+  return (h >>> 0).toString(36);
+}
+
+/**
+ * Phone thumbs keep one storage key, so the render key also carries the category
+ * and a hash of the cut-out. A replaced or re-categorized photo misses the old JPEG.
+ */
+export function uniformPlateKey(id: string, category: string, cutoutSrc: string, rev = 0): string {
+  return `${id}:${category}:${rev}:${shortHash(cutoutSrc)}`;
+}
+
 let photoSeq = 0;
 
 export const PHOTO_JOB_TIMEOUT_MS = 15_000;

@@ -26,6 +26,8 @@ describe("engine source hash", () => {
       "src/lib/stylist/legal.ts",
       "src/lib/detectors/library.json",
       "src/lib/weather-core.ts",
+      "src/lib/engine.worker.ts",
+      "src/lib/engine-cache.ts",
     ]) {
       assert.ok(files.includes(path), path);
     }

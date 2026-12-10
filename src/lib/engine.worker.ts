@@ -15,7 +15,10 @@ const scope = globalThis as unknown as {
 scope.addEventListener("message", (event) => {
   const { id, job } = event.data;
   void ready
-    .then(() => runEngineJob(job))
+    .then(() => {
+      scope.postMessage({ id, started: true });
+      return runEngineJob(job);
+    })
     .then((result) => scope.postMessage({ id, ok: true, result }))
     .catch((err: unknown) => scope.postMessage({ id, ok: false, error: err instanceof Error ? err.message : "engine" }));
 });

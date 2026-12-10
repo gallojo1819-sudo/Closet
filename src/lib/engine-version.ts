@@ -68,7 +68,7 @@ export function resolveEngineSpecifier(root: string, fromFile: string, spec: str
  * Every engine file reached from `entry`, plus the JSON those files import.
  * Tests are left out. The walk is the list the build hashes.
  */
-export function engineSourceClosure(root: string, entry = "src/lib/engine-jobs.ts"): string[] {
+export function engineSourceClosure(root: string, entry = "src/lib/engine.worker.ts"): string[] {
   const seen = new Set<string>();
   const queue = [entry];
   while (queue.length) {

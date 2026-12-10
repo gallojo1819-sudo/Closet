@@ -87,7 +87,8 @@ if (!engineFile) {
 const engine = boot(engineFile);
 const reply = await new Promise((resolve, reject) => {
   const timer = setTimeout(() => reject(new Error("engine worker timed out")), 20_000);
-  engine.once("message", (data) => {
+  engine.on("message", (data) => {
+    if (data?.started) return;
     clearTimeout(timer);
     resolve(data);
   });

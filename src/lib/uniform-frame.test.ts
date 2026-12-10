@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
-import { awaitPhotoReply } from "./use-uniform-photo.ts";
+import { awaitPhotoReply, uniformPlateKey } from "./use-uniform-photo.ts";
 import { frameUniform } from "./uniform-frame.ts";
 import { renderUniform, uniformScale } from "./uniform-photo.ts";
 import type { Category } from "./types.ts";
@@ -85,6 +85,14 @@ describe("photo worker fallback", () => {
       },
     };
   }
+
+  it("a new category or a new cut-out misses the saved render", () => {
+    const base = uniformPlateKey("g_1", "top", "idb:g_1:c", 1);
+    assert.notEqual(uniformPlateKey("g_1", "outerwear", "idb:g_1:c", 1), base);
+    assert.notEqual(uniformPlateKey("g_1", "top", "idb:g_1:c-new", 1), base);
+    assert.notEqual(uniformPlateKey("g_1", "top", "idb:g_1:c", 2), base);
+    assert.equal(uniformPlateKey("g_1", "top", "idb:g_1:c", 1), base);
+  });
 
   it("settles when the worker dies, refuses, or goes quiet", async () => {
     assert.equal(await awaitPhotoReply(port("error") as never, "blob:a", "top", 50), null);
