@@ -417,6 +417,8 @@ export type IdeaContext = {
   pin?: string | null;
   /** Week-row cards already on the page, so the sneaker cap is the whole page. */
   shoePrior?: { cards: number; sneakers: number };
+  /** False draws the page without the scarce-partner hold. The default draws with it. */
+  partnerHold?: boolean;
 };
 
 /** Weather and the page's layer tally, shared by every row of one build. */
@@ -712,6 +714,8 @@ type RowOpts = {
   hold?: Map<string, Set<string>>;
   /** Owed pieces that dress alone. The row tries them before it spends their partners. */
   urgent?: Set<string>;
+  /** False skips the scarce-partner hold. The default applies it on a later page of a cycle. */
+  partnerHold?: boolean;
 };
 
 type Pairable = {
@@ -1039,11 +1043,71 @@ function unseen(r: Rotation): Rotation {
  * with the seen looks allowed: least-recently-shown pieces from the whole closet fill it to
  * `min` rather than leave it short. Without a rotation a row is what heroRow found.
  */
+function clonePass(pass: DressPass | undefined): DressPass | undefined {
+  if (!pass) return undefined;
+  return {
+    ...pass,
+    layerTally: { ...pass.layerTally },
+    ...(pass.tailorPlaced ? { tailorPlaced: { ...pass.tailorPlaced } } : {}),
+  };
+}
+
+/** One fill, on copies of the page counts, leads and tallies. Nothing is written back. */
+function drawFilled(
+  d: Dresser,
+  base: Map<string, number>,
+  opts: RowOpts,
+  min: number,
+): { looks: Garment[][]; counts: Map<string, number>; led?: Set<string>; pass?: DressPass } {
+  const counts = new Map(base);
+  const led = opts.led ? new Set(opts.led) : undefined;
+  const pass = clonePass(opts.pass);
+  const local: RowOpts = { ...opts, ...(led ? { led } : {}), ...(pass ? { pass } : {}) };
+  let looks = coverRow(d, counts, local);
+  if (looks.length < min && local.rotation?.looks.length) {
+    looks = heroRow(d, counts, {
+      ...local,
+      rotation: unseen(local.rotation),
+      seed: looks,
+      max: Math.max(min, looks.length),
+    });
+  }
+  return { looks, counts, ...(local.led ? { led: local.led } : {}), ...(local.pass ? { pass: local.pass } : {}) };
+}
+
+function commitFilled(
+  counts: Map<string, number>,
+  opts: RowOpts,
+  drawn: { counts: Map<string, number>; led?: Set<string>; pass?: DressPass },
+): void {
+  counts.clear();
+  for (const [k, v] of drawn.counts) counts.set(k, v);
+  if (opts.led && drawn.led) {
+    opts.led.clear();
+    for (const k of drawn.led) opts.led.add(k);
+  }
+  if (opts.pass && drawn.pass) {
+    Object.assign(opts.pass.layerTally, drawn.pass.layerTally);
+    if (opts.pass.tailorPlaced && drawn.pass.tailorPlaced) Object.assign(opts.pass.tailorPlaced, drawn.pass.tailorPlaced);
+  }
+}
+
 function fillRow(d: Dresser, counts: Map<string, number>, opts: RowOpts, min: number): Garment[][] {
-  const next = opts.hold || opts.urgent || !cycleOwes(opts, counts) ? opts : { ...opts, ...scarcePartners(d, counts, opts) };
-  const looks = coverRow(d, counts, next);
-  if (looks.length >= min || !next.rotation?.looks.length) return looks;
-  return heroRow(d, counts, { ...next, rotation: unseen(next.rotation), seed: looks, max: Math.max(min, looks.length) });
+  /* Outside fall an owed piece can be one the season will never show. Holding its partners
+     shortens a later page, so summer and winter draw once, with no hold. */
+  const holdSeason = !opts.pass?.season || opts.pass.season === "fall";
+  const skipHold = !holdSeason || opts.partnerHold === false || Boolean(opts.hold) || Boolean(opts.urgent) || !cycleOwes(opts, counts);
+  if (skipHold) {
+    const looks = coverRow(d, counts, opts);
+    if (looks.length >= min || !opts.rotation?.looks.length) return looks;
+    return heroRow(d, counts, { ...opts, rotation: unseen(opts.rotation), seed: looks, max: Math.max(min, looks.length) });
+  }
+  /* The hold keeps a narrow piece's partners. Keep that draw only when the row is not shorter. */
+  const held = drawFilled(d, counts, { ...opts, ...scarcePartners(d, counts, opts) }, min);
+  const open = drawFilled(d, counts, opts, min);
+  const keep = held.looks.length >= open.looks.length ? held : open;
+  commitFilled(counts, opts, keep);
+  return keep.looks;
 }
 
 /**
@@ -1144,7 +1208,10 @@ function scarcePartners(d: Dresser, counts: Map<string, number>, opts: RowOpts):
   const byId = new Map([...d.tops, ...d.bottoms, ...d.shoes, ...d.layers].map((g) => [g.id, g]));
   const shownKeys = new Set(rotation.shown.map((id) => (byId.get(id) ? keyOf(byId.get(id)!) : id)));
   const rank = rotationRank(rotation);
-  const heroes = [...d.tops, ...d.bottoms, ...d.shoes, ...d.layers].filter((g) => !shownKeys.has(keyOf(g)) && !opts.skip?.has(g.id));
+  const season = opts.pass?.season;
+  const heroes = [...d.tops, ...d.bottoms, ...d.shoes, ...d.layers].filter(
+    (g) => !shownKeys.has(keyOf(g)) && !opts.skip?.has(g.id) && (!season || pieceInSeason(g, season)),
+  );
   heroes.sort((a, b) => rank(a.id) - rank(b.id) || a.id.localeCompare(b.id));
   const seen = new Set<string>();
   let probes = 0;
@@ -2049,6 +2116,7 @@ function forgottenWay(
     /** The page's lead keys so far. Read only: the caller commits the row's leads with the row. */
     led?: ReadonlySet<string>;
     pass?: DressPass;
+    partnerHold?: boolean;
   },
 ): Way | null {
   const forgotten = forgottenIds(garments, { today: ctx.today, suggested: ctx.suggested });
@@ -2077,6 +2145,7 @@ function forgottenWay(
       led,
       waived,
       pass: ctx.pass,
+      ...(ctx.partnerHold === false ? { partnerHold: false } : {}),
     },
     ROW_MIN,
   )
@@ -2190,7 +2259,7 @@ export function rowWays(ways: Way[], garments: Garment[], ctx: IdeaContext): Way
     const d = cellDresser(cell, live, occasion, season, weatherF, color, pool, conditions);
     const local = new Map(counts);
     const ledLocal = new Set(led);
-    const looks = fillRow(d, local, { salt, stream: seedOf(way.id), fresh, rotation: ctx.rotation, skip: ctx.stuck, max: rowMax(d), twins, led: ledLocal, waived, pass }, ROW_MIN);
+    const looks = fillRow(d, local, { salt, stream: seedOf(way.id), fresh, rotation: ctx.rotation, skip: ctx.stuck, max: rowMax(d), twins, led: ledLocal, waived, pass, ...(ctx.partnerHold === false ? { partnerHold: false } : {}) }, ROW_MIN);
     if (looks.length < ROW_MIN) {
       const chapter = String(ctx.occasion || occasion);
       /* A family shows the theme with the legal cards it found, even under three. */
@@ -2276,6 +2345,7 @@ export function rowWays(ways: Way[], garments: Garment[], ctx: IdeaContext): Way
         led: ledLocal,
         waived,
         pass,
+        ...(ctx.partnerHold === false ? { partnerHold: false } : {}),
       };
       let looks = fillRow(d, counts, opts, ROW_MIN);
       const needJacket = jacketNeed(occasion, season, weatherF, conditions);
@@ -2378,6 +2448,7 @@ export function rowWays(ways: Way[], garments: Garment[], ctx: IdeaContext): Way
     twins,
     led,
     pass,
+    ...(ctx.partnerHold === false ? { partnerHold: false } : {}),
   });
   if (forgotten) noteLeads(forgotten.looks[occasion] ?? [], twins, led);
   pending = forgotten ? 1 : 0;
@@ -2994,6 +3065,7 @@ export function weekRotationRow(
        Re-dress (Oct 9 2026) closed two cards short of eight. Other weeks stop at 32000,
        so a week that cannot fill does not spend the extra budget on dead-end heroes. */
     ...(occasion === "travel" ? { tries: 64000 } : {}),
+    ...(ctx.partnerHold === false ? { partnerHold: false } : {}),
   };
   /* The family's signature fall shape is seated first when it is owed, so a later row cannot spend its pieces. */
   const seat = seatShape(dresser, counts, opts, { occasion: String(ctx.occasion || occasion), season, cap });
