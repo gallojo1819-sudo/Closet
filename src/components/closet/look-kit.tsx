@@ -87,6 +87,32 @@ function bandRole(g: Garment): BandRole | null {
   return kitBand(g);
 }
 
+/** The dressed photo over a card. Hidden until the card asks for it. */
+export function OnYouCover({
+  src,
+  leaving,
+  onHidden,
+}: {
+  src: string;
+  leaving: boolean;
+  onHidden?: () => void;
+}) {
+  return (
+    <img
+      src={src}
+      alt=""
+      className={cn(
+        "look-on-you pointer-events-none absolute inset-0 z-10 h-full w-full object-contain",
+        leaving && "is-out",
+      )}
+      onAnimationEnd={(e) => {
+        if (e.animationName !== "look-on-you-out") return;
+        onHidden?.();
+      }}
+    />
+  );
+}
+
 function CoverArt({
   garment,
   thumb,

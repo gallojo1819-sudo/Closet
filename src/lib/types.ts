@@ -109,7 +109,7 @@ export type StylistMessage = {
   garmentIds?: string[];
   /** Draft stays on the message so a reload still shows Save and Wear. */
   draftName?: string;
-  draftOccasion?: Occasion;
+  draftOccasion?: Occasion | StyleFamily;
   /** Quiet technique name under the reply. Absent when none was used. */
   technique?: string;
   createdAt: string;
@@ -139,7 +139,26 @@ export type WeatherSnap = {
   precipPct?: number;
 };
 
+/**
+ * The chip row on Lookbook, Today, and the stylist dock.
+ * No house or brand names. Season chips are separate (SEASONS).
+ */
 export const OCCASIONS = [
+  { id: "streetwear", label: "Streetwear" },
+  { id: "preppy", label: "Preppy" },
+  { id: "modern", label: "Modern" },
+  { id: "workwear", label: "Workwear" },
+  { id: "tailored", label: "Tailored" },
+] as const;
+
+export type StyleFamily = (typeof OCCASIONS)[number]["id"];
+
+/**
+ * Occasion ids already stored on looks and drops. The outfit engine still
+ * speaks these. Saved looks keep them. Do not rewrite stored looks, and do
+ * not treat one of these as a style family.
+ */
+export const STORED_OCCASIONS = [
   { id: "weekday", label: "Weekday" },
   { id: "out", label: "Out" },
   { id: "weekend", label: "Weekend" },
@@ -147,21 +166,45 @@ export const OCCASIONS = [
   { id: "travel", label: "Travel" },
 ] as const;
 
-export type Occasion = (typeof OCCASIONS)[number]["id"];
+export type Occasion = (typeof STORED_OCCASIONS)[number]["id"];
 
-/** Old closet.v6 client/dinner become Out. */
+export function isStyleFamily(raw?: string | null): raw is StyleFamily {
+  return raw === "streetwear" || raw === "preppy" || raw === "modern" || raw === "workwear" || raw === "tailored";
+}
+
+export function isStoredOccasion(raw?: string | null): raw is Occasion {
+  return raw === "weekday" || raw === "out" || raw === "weekend" || raw === "comfy" || raw === "travel";
+}
+
+/**
+ * Old closet.v6 client/dinner become Out. A stored id passes through.
+ * Anything else, including a style-family chip, becomes weekday.
+ * This does not write stored looks. Family rules are not this function:
+ * a family id is unknown here, so it follows the unknown → weekday path.
+ */
 export function mapOccasion(raw?: string | null): Occasion {
   if (raw === "client" || raw === "dinner") return "out";
-  if (
-    raw === "weekday" ||
-    raw === "out" ||
-    raw === "weekend" ||
-    raw === "comfy" ||
-    raw === "travel"
-  ) {
-    return raw;
-  }
+  if (isStoredOccasion(raw)) return raw;
   return "weekday";
+}
+
+const LEGACY_OCCASION_LABEL: Record<string, string> = {
+  client: "Client",
+  dinner: "Dinner",
+};
+
+/**
+ * Label for a chip or a saved occasion. A family stays its own name.
+ * An old occasion stays its old name, so a saved look stays readable
+ * and is not shown as a family. Does not write.
+ */
+export function occasionLabel(raw?: string | null): string {
+  if (!raw) return "";
+  const family = OCCASIONS.find((row) => row.id === raw);
+  if (family) return family.label;
+  const stored = STORED_OCCASIONS.find((row) => row.id === raw);
+  if (stored) return stored.label;
+  return LEGACY_OCCASION_LABEL[raw] ?? raw;
 }
 
 export const SEASONS = [
@@ -181,7 +224,12 @@ export type DailyDrop = {
   worn: boolean;
   verdict?: "pending" | "worn" | "skipped";
   weather?: WeatherSnap;
-  occasion?: Occasion;
+  /**
+   * A stored occasion, or a style-family chip the user tapped on Today.
+   * Old drops keep weekday, out, weekend, comfy, travel. Tapping a chip stores
+   * the family id. Nothing here rewrites a saved look.
+   */
+  occasion?: Occasion | StyleFamily;
   moment?: Moment;
   /** Piece ids pinned on Today. Survive skip / occasion / reroll. */
   lockedIds?: string[];
@@ -197,7 +245,8 @@ export type WearEntry = {
   date: string;
   garmentIds: string[];
   verdict: "worn" | "skipped";
-  occasion?: Occasion;
+  /** Stored occasion, or the family chip that was on when the day was logged. Not rewritten. */
+  occasion?: Occasion | StyleFamily;
 };
 
 

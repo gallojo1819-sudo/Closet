@@ -6,6 +6,7 @@ import type { TasteMemory } from "./taste.ts";
 import { livePool } from "./rack.ts";
 import { houseLegalCombo, type House } from "./houses.ts";
 import { anchorLookOk, isUnslottedLock, pairKey, pickLookWith, slotOf, weekUniformKeys } from "./style.ts";
+import { isStyleFamily, type StyleFamily } from "./style-family.ts";
 import {
   mapOccasion,
   type Garment,
@@ -106,14 +107,15 @@ export function resolvePiecesFromText(text: string, garments: Garment[]): Garmen
 
 export function occasionFromDressPrompt(
   prompt: string,
-  fallback?: Occasion | null,
-): Occasion {
+  fallback?: Occasion | StyleFamily | null,
+): Occasion | StyleFamily {
   const p = prompt.toLowerCase();
   if (/client|dinner|\bout\b/.test(p)) return "out";
   if (/comfy|couch|at home|off duty/.test(p)) return "comfy";
   if (/saturday|weekend/.test(p)) return "weekend";
   if (/travel/.test(p)) return "travel";
   if (/weekday|work|office/.test(p)) return "weekday";
+  if (isStyleFamily(fallback)) return fallback;
   if (fallback) return mapOccasion(fallback);
   return "out";
 }
@@ -130,7 +132,7 @@ export function looksLikePieceAsk(prompt: string): boolean {
 
 export type DressResult = {
   garmentIds: string[];
-  occasion: Occasion;
+  occasion: Occasion | StyleFamily;
   pieces: Garment[];
   lockedIds: string[];
   /** Rule ids the draw had to waive (the relax ladder) to dress the piece; empty when the look passes every rule. */
@@ -149,7 +151,7 @@ export function dressThisPiece(opts: {
   lockedIds: string[];
   garments: Garment[];
   looks?: Look[];
-  occasion?: Occasion | null;
+  occasion?: Occasion | StyleFamily | null;
   weather?: WeatherSnap;
   journal?: WearEntry[];
   previousIds?: string[];
@@ -179,7 +181,8 @@ export function dressThisPiece(opts: {
   }
   const house = opts.house && opts.house !== "all" ? opts.house : undefined;
   if (!lockedIds.length && !house) return null;
-  const occasion = mapOccasion(opts.occasion ?? "out");
+  const rawOccasion = opts.occasion ?? "out";
+  const occasion = isStyleFamily(rawOccasion) ? rawOccasion : mapOccasion(rawOccasion);
   const usedCount = lookCountMap(opts.looks ?? []);
   const repeats =
     opts.repeatPairs ?? weekUniformKeys(opts.journal ?? [], pool);
@@ -200,9 +203,10 @@ export function dressThisPiece(opts: {
     salt: drawSeed(today, `dress:${occasion}:${[...lockedIds].sort().join(",")}`, liveIdsKey(pool), opts.turn ?? 0),
     today,
     journal: opts.journal,
-    legalCombo: house
-      ? (p) => houseLegalCombo(p, house, occasion, undefined, pool)
-      : undefined,
+    legalCombo:
+      house && !isStyleFamily(occasion)
+        ? (p) => houseLegalCombo(p, house, occasion, undefined, pool)
+        : undefined,
   });
   const ids = picked.ids;
   /* The draw checked the whole look: a locked piece it could not seat is not added back unchecked; there is no look. */
@@ -218,7 +222,7 @@ export function dressThisPiece(opts: {
   })) {
     return null;
   }
-  if (house && !houseLegalCombo(pieces, house, occasion)) return null;
+  if (house && !isStyleFamily(occasion) && !houseLegalCombo(pieces, house, occasion)) return null;
   return { garmentIds: pieces.map((g) => g.id), occasion, pieces, lockedIds, relaxed: picked.relaxed };
 }
 
@@ -243,7 +247,8 @@ export function dressAcrossOccasions(opts: Parameters<typeof dressThisPiece>[0])
   const pool = livePool(opts.garments);
   const hero = pool.find((g) => g.id === opts.lockedIds[0]);
   if (!hero) return null;
-  const asked = mapOccasion(opts.occasion ?? "out");
+  const rawAsked = opts.occasion ?? "out";
+  const asked = isStyleFamily(rawAsked) ? rawAsked : mapOccasion(rawAsked);
   for (const occasion of heroOccasionsFor(hero, pool)) {
     if (occasion === asked) continue;
     const next = dressThisPiece({ ...opts, occasion });

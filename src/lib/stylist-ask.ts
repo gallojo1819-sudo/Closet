@@ -14,7 +14,7 @@ import { acceptStylistReply, answerAsked, pageNotes, type StylistPageContext } f
 import type { StylistNote } from "./stylist-notes/notes.ts";
 import { notesBlock, relevantNotes } from "./stylist-notes/rank.ts";
 import { buildStylistSystem, composeAtlasLook, normalizeTaste, occasionFromPrompt, type TasteMemory } from "./taste.ts";
-import type { Garment, Occasion } from "./types.ts";
+import type { Garment, Occasion, StyleFamily } from "./types.ts";
 
 export const CHAT_MODELS = ["grok-4.5", "grok-4.3", "grok-4"] as const;
 
@@ -48,7 +48,7 @@ export type StylistAskDeps = {
 };
 
 export type StylistAskResult =
-  | { ok: true; text: string; garmentIds: string[]; occasion: Occasion; source: "live" | "closet"; phases: AskPhase[] }
+  | { ok: true; text: string; garmentIds: string[]; occasion: Occasion | StyleFamily; source: "live" | "closet"; phases: AskPhase[] }
   | { ok: false; error: string; phases: AskPhase[] };
 
 function finiteTemp(n: unknown): number | undefined {
@@ -62,7 +62,7 @@ function resolveStylistLook(
   grokText?: string,
   taste?: TasteMemory,
   lockedIds?: string[],
-): { text: string; garmentIds: string[]; occasion: Occasion } {
+): { text: string; garmentIds: string[]; occasion: Occasion | StyleFamily } {
   return composeAtlasLook({
     garments,
     prompt,

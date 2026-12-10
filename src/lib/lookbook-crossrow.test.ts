@@ -38,7 +38,7 @@ import { lookFitsOccasion } from "./lookbook.ts";
 import { jacketChoices, lastResortNote, ordinaryUses, selectedOuter, strictFirstReplacement } from "./jacket-edit.ts";
 import { passesRules } from "./stylist/legal.ts";
 import { advanceRotation, emptyRotation, type Rotation } from "./rotation.ts";
-import { OCCASIONS, type Garment, type Occasion, type Season } from "./types.ts";
+import { STORED_OCCASIONS, type Garment, type Occasion, type Season } from "./types.ts";
 import { NEXT_PLAIN_ROW, roomLeft, roomLine } from "./__fixtures__/page-room.ts";
 import { testCloset } from "./__fixtures__/snapshot.ts";
 
@@ -49,7 +49,7 @@ const KEY = new Map(CLOSET.map((g) => [g.id, TWINS.key(g)]));
 const NOW = new Date("2026-10-14T15:00:00.000Z");
 const TODAY = "2026-10-14";
 const SEASON: Season = "fall";
-const ALL: Occasion[] = OCCASIONS.map((o) => o.id);
+const ALL: Occasion[] = STORED_OCCASIONS.map((o) => o.id);
 const PAGES = 6;
 const WEEK = 8;
 /** The week row's exact size per chapter on this closet: the scarcest core slot's pairable groups, eight at most. */

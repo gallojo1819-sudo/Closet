@@ -14,7 +14,8 @@ import type { Garment, Occasion } from "./types.ts";
 
 const PIN = "2026-11-05";
 /* R11: a knit lead is out, a shirt under a knit is in, and the new gates change the looks. */
-const PARITY_HASH = "d5ad83ebd1a1e10e2d8f15ebbd66fec2b9721c91088c64b29628de6e2141b9c3";
+/* Re-pinned Dec 9 2026: read-side label corrections change which shirt-led looks are legal. */
+const PARITY_HASH = "43b8c0a417d8283130ee22ca491624bbbcc4b31bc1745fd22844ec9a14f55de2";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -274,13 +275,13 @@ describe("plate and label", () => {
     const markup = renderToStaticMarkup(
       <HeroLookCard pieces={pieces} name="Weekday knit" occasion="weekday" />,
     );
-    expect(captionOf(markup)).toBe("weekday · untucked");
+    expect(captionOf(markup)).toBe("Weekday · untucked");
     expect(markup).toMatch(/\buntucked\b/);
     expect(markup).not.toMatch(/\btucked\b/);
     const out = renderToStaticMarkup(
       <HeroLookCard pieces={pieces} name="Weekend knit" occasion="weekend" />,
     );
-    expect(captionOf(out)).toBe("weekend · untucked");
+    expect(captionOf(out)).toBe("Weekend · untucked");
   });
 });
 
@@ -390,7 +391,7 @@ describe("tuck chip", () => {
 });
 
 describe("label wiring", () => {
-  it("Today, the look sheet, and the lookbook use the same decision and leave spreadTitle alone", () => {
+  it("Today, the look sheet, and the lookbook use the same tuck decision", () => {
     const today = readFileSync(new URL("../routes/index.tsx", import.meta.url), "utf8");
     const book = readFileSync(new URL("../routes/lookbook.tsx", import.meta.url), "utf8");
     const sheet = readFileSync(new URL("../components/closet/look-sheet.tsx", import.meta.url), "utf8");
@@ -399,10 +400,11 @@ describe("label wiring", () => {
     expect(today).not.toContain("FlatLay");
     expect(sheet).toContain("lookTuckDecision(activePieces, look.occasion, habits)");
     expect(sheet).toContain("{tuckText ? ` · ${tuckText}` : \"\"}");
-    expect(book.match(/spreadTitle\(pieces, look\.occasion/g)?.length).toBe(2);
+    expect(book.match(/spreadTitle\(pieces, look\.occasion/g)?.length ?? 0).toBe(0);
+    expect(book).toContain("ideaTitle(pieces)");
     expect(book).toContain("lookTuckDecision(pieces, look.occasion, habits)");
     expect(book).toContain("<TuckNote d={tuckDecision} lead={leadTop(pieces)}");
-    const titleAt = book.indexOf("spreadTitle(pieces, look.occasion");
+    const titleAt = book.indexOf("{ideaTitle(pieces)}");
     const lineAt = book.indexOf("{cardTag(wayTitle, occasionLabel, seasonLabel)}");
     expect(book.slice(titleAt, lineAt)).toContain("<TuckNote");
   });

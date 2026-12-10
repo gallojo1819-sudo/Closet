@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Camera, Images, Link2, Loader2 } from "lucide-react";
 import { HangtagSource } from "@/components/add/hangtag-source";
+import { UniformPhoto } from "@/components/closet/gimg";
 import { Button } from "@/components/ui/button";
 import {
   admitScanFile,
@@ -1499,10 +1500,12 @@ export function Studio() {
                       <p className="micro mt-1 text-ink-soft">{REPRINT_CAPTION}</p>
                     </div>
                   ) : (
-                    <img
+                    <UniformPhoto
                       src={g.cutout}
+                      category={g.category}
                       alt={g.name}
-                      className="h-full w-full object-contain p-[8%]"
+                      eager
+                      className="h-full w-full"
                     />
                   )}
                 </div>

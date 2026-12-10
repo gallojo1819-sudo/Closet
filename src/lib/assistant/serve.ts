@@ -18,7 +18,7 @@ import { NOT_IN_CLOSET } from "../stylist-page.ts";
 import { memoryNotes, type StylistNote } from "../stylist-notes/notes.ts";
 import { emptyTaste, normalizeTaste, occasionFromPrompt, type TasteMemory } from "../taste.ts";
 import type { TodayLookState } from "../today-look.ts";
-import { OCCASIONS, type Garment, type Look, type Occasion } from "../types.ts";
+import { STORED_OCCASIONS, type Garment, type Look, type Occasion } from "../types.ts";
 import { todayISO } from "../utils.ts";
 import { runAssistant, type ModelMessage, type StopReason } from "./loop.ts";
 import type { AssistantCtx } from "./registry.ts";
@@ -74,7 +74,8 @@ function finite(n: unknown): number | undefined {
 }
 
 function isOccasion(raw: unknown): raw is Occasion {
-  return typeof raw === "string" && OCCASIONS.some((o) => o.id === raw);
+  /* Stored ids only. A family chip on the page is not an occasion for this ask yet. */
+  return typeof raw === "string" && STORED_OCCASIONS.some((o) => o.id === raw);
 }
 
 /** The page's occasion when it is one of the five, else the one the prompt implies. */

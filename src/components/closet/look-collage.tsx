@@ -1,5 +1,5 @@
 import { GarmentImg } from "@/components/closet/gimg";
-import { collageLayout, tileTint } from "@/lib/look-collage";
+import { collageLayout, missingPlateName, tileTint } from "@/lib/look-collage";
 import type { Garment } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -76,7 +76,15 @@ export function LookCollage({
         if (!p.drawn) return null;
         const picked = picking && activeId === p.g.id;
         const hover = HOVER[p.slot] ?? HOVER.extra!;
-        const img = (
+        const plateName = missingPlateName(p.g);
+        const img = plateName ? (
+          <p
+            data-plate-name={p.g.id}
+            className="absolute inset-0 flex items-center justify-center px-[8%] text-center text-[11px] leading-snug text-ink"
+          >
+            {plateName}
+          </p>
+        ) : (
           <GarmentImg
             garment={p.g}
             thumb={!sharp}

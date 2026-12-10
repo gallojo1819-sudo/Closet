@@ -15,7 +15,7 @@ import { memoryNotes } from "../stylist-notes/notes.ts";
 import type { StylistPageContext } from "../stylist-page.ts";
 import { NOT_IN_CLOSET } from "../stylist-page.ts";
 import { emptyTaste, normalizeTaste, occasionFromPrompt, type TasteMemory } from "../taste.ts";
-import { OCCASIONS, type Garment, type Occasion } from "../types.ts";
+import { STORED_OCCASIONS, type Garment, type Occasion } from "../types.ts";
 import { todayISO } from "../utils.ts";
 import { finalTextLines, runAssistant, type Model } from "./loop.ts";
 import { toModelTools, type AssistantCtx } from "./registry.ts";
@@ -309,7 +309,8 @@ export function outfitPromptSizes(pool: readonly Garment[], page?: StylistPageCo
 }
 
 function isOccasion(raw: unknown): raw is Occasion {
-  return typeof raw === "string" && OCCASIONS.some((o) => o.id === raw);
+  /* Stored ids only. A family chip is not an occasion for this check yet. */
+  return typeof raw === "string" && STORED_OCCASIONS.some((o) => o.id === raw);
 }
 
 function askOccasion(page: StylistPageContext | undefined): Occasion {

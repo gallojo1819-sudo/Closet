@@ -10,7 +10,7 @@ import { slotOf, todayOccasion } from "@/lib/style";
 import { useCloset } from "@/lib/store";
 import { emptyTaste } from "@/lib/taste";
 import { useTuckHabits } from "@/lib/use-tuck-habits";
-import type { Garment, Occasion, Season } from "@/lib/types";
+import type { Garment, Occasion, Season, StyleFamily } from "@/lib/types";
 import type { House } from "@/lib/houses";
 import { cn, todayISO } from "@/lib/utils";
 
@@ -38,7 +38,7 @@ export function LookBuilder({
 }: {
   onClose?: () => void;
   heading?: string;
-  occasion?: Occasion;
+  occasion?: Occasion | StyleFamily;
   season?: Season;
   house?: House | null;
 }) {

@@ -1,6 +1,7 @@
 import { describe, it, mock } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { hasReadCorrection } from "./garment-read.ts";
 import type { Garment } from "./types.ts";
 
 const { runEngine, SNAPSHOT_URL, ENGINE_NOW, engineGarments } = await import("./__fixtures__/engine-run.ts");
@@ -44,7 +45,7 @@ function spyStore(answer?: (key: string) => unknown) {
 }
 
 describe("engine speed: same outputs", () => {
-  it("A) matrix, reshuffle rows, week, drop and ways match the recorded snapshot (re-recorded for the probability round, Oct 15 2026, and on Oct 21 2026 when a plain tee or henley under a structured sport coat became a JKT-LAY-2 fail again)", (t) => {
+  it("A) matrix, reshuffle rows, week, drop and ways match the recorded snapshot (re-recorded for the probability round, Oct 15 2026, on Oct 21 2026 when a plain tee or henley under a structured sport coat became a JKT-LAY-2 fail again, and on Dec 9 2026 when photo-checked id corrections changed the type generation reads)", (t) => {
     setEngineStore(null);
     clearMatrixCache();
     sameAsSnapshot(t, runEngine(), "fresh");
@@ -150,9 +151,13 @@ describe("engine speed: saved-results keys", () => {
       ["archived", (g) => (g.archived = !g.archived)],
       ["wornOn", (g) => (g.wornOn = [...g.wornOn, "2026-10-08"])],
     ];
+    // Id corrections rewrite name, category, subtype, colours and material on read.
+    // Edit a piece that has no correction, or those fields would be put back and the key would not move.
+    const editable = pool.findIndex((g) => !hasReadCorrection(g.id));
+    assert.ok(editable >= 0);
     for (const [field, edit] of edits) {
       const next = structuredClone(pool);
-      edit(next[7]!);
+      edit(next[editable]!);
       assert.notEqual(matrixKey(next), base, `${field} change must miss`);
     }
     assert.notEqual(matrixKey(pool.slice(1)), base, "one piece fewer misses");

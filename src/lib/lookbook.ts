@@ -1,4 +1,5 @@
 import { canonicalize } from "./color.ts";
+import { readPool } from "./garment-read.ts";
 import { liveIdsKey } from "./daily-pick.ts";
 import { drawOrder, drawSeed, pieceWeight, rngFromSalt, type Rng, type WeightCtx } from "./draw.ts";
 import { garmentMemo } from "./garment-memo.ts";
@@ -47,6 +48,7 @@ import {
 import { buildHouseMatrix, type MatrixLook } from "./stylist/matrix.ts";
 import { engineKey, engineStore } from "./engine-store.ts";
 import { lookFitsOccasion } from "./occasion-gate.ts";
+import { familyOfSavedLook, isStyleFamily, type StyleFamily } from "./style-family.ts";
 import { isLegal, passesRules, pieceRuleFails } from "./stylist/legal.ts";
 import { fwEligibleJackets, houseCode, jacketHits, jacketRequired, slotPieces, wearSlot as jacketWearSlot } from "./stylist/jackets.ts";
 import { rep3Fails, repCaps, recipeOuterIssue } from "./stylist/row.ts";
@@ -56,7 +58,7 @@ import { assignSlots } from "./house-profiles/evaluate.ts";
 import { isCreamCable, matchRecipe } from "./recipes.ts";
 import { pageJacketWeather } from "./jacket-weather.ts";
 import { lookFitsSeason, seasonFromWeather, weatherForSeason } from "./season.ts";
-import { mapOccasion, OCCASIONS, type Garment, type Look, type Occasion, type Season, type WeatherSnap } from "./types.ts";
+import { mapOccasion, STORED_OCCASIONS, type Garment, type Look, type Occasion, type Season, type WeatherSnap } from "./types.ts";
 import { todayISO, todayNY } from "./utils.ts";
 
 export const CHAPTER_CAP = 10;
@@ -69,8 +71,9 @@ export function lookbookIsFrozen(
   return ai >= 7;
 }
 
+/** Live pieces, with photo-checked label corrections applied. Nothing is written. */
 export function lookbookPool(garments: Garment[]): Garment[] {
-  return livePool(garments);
+  return readPool(livePool(garments));
 }
 
 /** Houses with at least three legal looks for this chapter and season. A gate is not three looks. */
@@ -429,7 +432,9 @@ export function buildLookbook(
   salt = 0,
 ): Look[] {
   const all: Look[] = [];
-  for (const { id } of OCCASIONS) {
+  /* Stored chapters. The chip row is OCCASIONS (the five families). Part 2
+     generates by family. This loop stays on the ids saved looks already use. */
+  for (const { id } of STORED_OCCASIONS) {
     all.push(...buildChapter(garments, id, { cap: CHAPTER_CAP, salt, today }));
   }
   return coverUnused(garments, all);
@@ -908,7 +913,8 @@ export function capChapterLooks(looks: Look[]): Look[] {
       used.add(l.id);
     }
   }
-  for (const { id: occ } of OCCASIONS) {
+  /* Same stored chapters as buildLookbook. A family id is not a bucket here. */
+  for (const { id: occ } of STORED_OCCASIONS) {
     let n = 0;
     for (const l of mapped) {
       if (used.has(l.id)) continue;
@@ -1209,7 +1215,7 @@ export function visibleHero(
   g: Garment,
   looks: Look[],
   garments: Garment[],
-  opts?: { occasion?: Occasion; season?: Season; house?: House | "all"; color?: string | null; min?: number },
+  opts?: { occasion?: Occasion | StyleFamily; season?: Season; house?: House | "all"; color?: string | null; min?: number },
 ): Look[] {
   const pool = lookbookPool(garments);
   const byId = new Map(pool.map((x) => [x.id, x]));
@@ -1228,13 +1234,19 @@ export function visibleHero(
     return true;
   });
   if (opts?.occasion) {
-    const occRows = rows.filter((l) => mapOccasion(l.occasion) === opts.occasion);
+    const family = isStyleFamily(opts.occasion) ? opts.occasion : null;
+    const occRows = rows.filter((l) =>
+      family
+        ? l.occasion === family || familyOfSavedLook(l, pool, slotOf) === family
+        : mapOccasion(l.occasion) === opts.occasion,
+    );
     if (occRows.length >= min) rows = occRows;
   }
+  const houseOccasion = opts?.occasion && !isStyleFamily(opts.occasion) ? opts.occasion : "weekday";
   rows = [...rows].sort((a, b) => {
     if (!house) return 0;
-    const ha = lookFitsHouse(resolve(a), house, opts?.occasion ?? "weekday", pool) ? 1 : 0;
-    const hb = lookFitsHouse(resolve(b), house, opts?.occasion ?? "weekday", pool) ? 1 : 0;
+    const ha = lookFitsHouse(resolve(a), house, houseOccasion, pool) ? 1 : 0;
+    const hb = lookFitsHouse(resolve(b), house, houseOccasion, pool) ? 1 : 0;
     return hb - ha;
   });
   if (rows.length < min) {
@@ -1384,7 +1396,7 @@ export function emptyFilterCopy(
 export function chapterVisible(
   looks: Look[],
   garments: Garment[],
-  occasion: Occasion,
+  occasion: Occasion | StyleFamily,
   opts?: {
     season?: Season;
     house?: House | "all";
@@ -1402,10 +1414,17 @@ export function chapterVisible(
   const resolve = (l: Look) =>
     l.garmentIds.map((id) => byId.get(id)).filter((g): g is Garment => Boolean(g));
 
+  const family = isStyleFamily(occasion) ? occasion : null;
   const rows = looks.filter((look) => {
     const pieces = resolve(look);
     if (pieces.length < 3) return false;
-    if (mapOccasion(look.occasion) !== occasion) return false;
+    /*
+     * An old saved occasion is not a family chip. The clothes pick the family,
+     * and the stored occasion string is left alone.
+     */
+    if (family) {
+      if (familyOfSavedLook(look, pool, slotOf) !== family) return false;
+    } else if (mapOccasion(look.occasion) !== occasion) return false;
     if (lookClashes(pieces)) return false;
     if (season && !lookFitsSeason(pieces, season)) return false;
     return true;
@@ -1413,7 +1432,7 @@ export function chapterVisible(
 
   const fit = new Map<string, number>();
   const hard = new Map<string, number>();
-  if (house) {
+  if (house && !isStyleFamily(occasion)) {
     for (const look of rows) {
       const pieces = resolve(look);
       fit.set(look.id, lookFitsHouse(pieces, house, occasion, pool) ? 1 : 0);
@@ -1441,7 +1460,7 @@ export function chapterVisible(
       return 0;
     });
   const shown = (byHouse: boolean) => enforcePieceCap(stripRepeatBlazers(order(byHouse), garments), garments);
-  if (!house) return shown(false);
+  if (isStyleFamily(occasion) || !house) return shown(false);
 
   /* House ranks. The untapped chapter is the floor; a note only when the rack itself is short. */
   let out = shown(true);
@@ -1661,7 +1680,8 @@ function piecesOfLook(look: MatrixLook, byId: Map<string, Garment>): Garment[] {
     .filter((g): g is Garment => Boolean(g));
 }
 
-function stampRecipe(pieces: Garment[], occasion: Occasion, house?: House): string | undefined {
+function stampRecipe(pieces: Garment[], occasion: Occasion | StyleFamily, house?: House): string | undefined {
+  if (isStyleFamily(occasion)) return undefined;
   const id = matchRecipe(pieces, occasion, house);
   if (!id) return undefined;
   const outer = pieces.find((g) => slotOf(g) === "outerwear");
@@ -1672,7 +1692,7 @@ function stampRecipe(pieces: Garment[], occasion: Occasion, house?: House): stri
 
 function lookFromPieces(
   pieces: Garment[],
-  occasion: Occasion,
+  occasion: Occasion | StyleFamily,
   index: number,
   house?: House,
   extra?: Partial<Look>,
@@ -1999,7 +2019,7 @@ function leadsWithColor(pieces: Garment[], color: string): boolean {
  */
 export function firstWeekLooks(
   garments: Garment[],
-  occasion: Occasion,
+  occasion: Occasion | StyleFamily,
   opts?: {
     season?: Season;
     color?: string | null;
@@ -2085,7 +2105,7 @@ export function firstWeekLooks(
  * the same ids, names and recipe stamps the engine's row gets. `demoted` marks the cards that
  * go without the jacket the day asks for.
  */
-export function looksFromRows(rows: Garment[][], occasion: Occasion, demoted: readonly number[] = []): Look[] {
+export function looksFromRows(rows: Garment[][], occasion: Occasion | StyleFamily, demoted: readonly number[] = []): Look[] {
   const bare = new Set(demoted);
   return rows.map((pieces, index) =>
     lookFromPieces(pieces, occasion, index, undefined, bare.has(index) ? { demoted: "JKT-COV-1" } : undefined),

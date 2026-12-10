@@ -264,7 +264,7 @@ describe("detectors", () => {
       activeId: "13",
     });
     assert.match(short, /graphic tee 0/);
-    assert.match(short, /Only 1 in your closet\./);
+    assert.match(short, /Only 1 look here\./);
     assert.equal(short.includes("Not enough"), false);
     assert.equal(short.includes("Weekend"), false);
     assert.equal(short.includes("None"), false);
@@ -416,12 +416,13 @@ describe("detectors", () => {
       );
       assert.equal(card.includes("<ul"), false);
     }
-    // The idea title names what differs: the top, the bottom's cloth, the shoe. Never "X and Y".
-    assert.match(html, /<p class="mt-3 font-editorial[^"]*">Navy oxford, navy chinos, navy loafer<\/p>/);
+    // The title is the garment names of the pieces in the look.
+    assert.match(html, /<p class="mt-3 font-editorial[^"]*">Navy oxford 1, Tan chinos 1, Brown loafers 1<\/p>/);
+    assert.match(html, /<p class="mt-3 font-editorial[^"]*">Navy oxford 2, Tan chinos 2, Brown loafers 2<\/p>/);
     // The short note closes the row and the last card first; it is never inside a card.
     assert.match(
       html,
-      /<\/button><\/div><\/div><p data-way-short="true" class="[^"]*">Only 2 in your closet\.<\/p><\/div><\/section>/,
+      /<\/button><\/div><\/div><p data-way-short="true" class="[^"]*">Only 2 looks here\.<\/p><\/div><\/section>/,
     );
     assert.equal(html.split("data-way-short").length - 1, 1);
     const source = readFileSync(
@@ -487,7 +488,7 @@ describe("detectors", () => {
     assert.deepEqual(imports, [
       'import { LookCollage } from "@/components/closet/look-collage";',
       'import { sectionRows, visibleDetectors, type Way } from "@/lib/detectors";',
-      'import { ideaTitle, pieceLine } from "@/lib/look-collage";',
+      'import { ideaTitle, looksHereLine, pieceLine, shownRowTitle } from "@/lib/look-collage";',
       'import type { Garment, Occasion, Season } from "@/lib/types";',
       'import { PlateRack } from "@/components/closet/plate-rack";',
     ]);
@@ -556,7 +557,8 @@ describe("detectors", () => {
       "utf8",
     );
     const book = readFileSync(new URL("../routes/lookbook.tsx", import.meta.url), "utf8");
-    assert.match(sections, /<h2[^>]*>\{row\.title\}<\/h2>/);
+    assert.match(sections, /shownRowTitle\(row\.title, looks\)/);
+    assert.match(sections, /<h2[^>]*>\{heading\}<\/h2>/);
     assert.equal(BANNED.test(sections), false);
     // Joe removed the Houses and ways chip rows; the app is for everyone.
     assert.equal(book.includes("data-house-row"), false);

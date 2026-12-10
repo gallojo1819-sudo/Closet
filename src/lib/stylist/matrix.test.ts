@@ -77,7 +77,14 @@ const OFF = new Set([
  * 72 passing cores over three shoes, but the matrix's cross-house repeat caps (REP-1) leave it
  * two open shoes once the other summer houses are placed, and a cell never repeats a shoe.
  */
-const THIN = new Set(["ald|weekend|summer", "purple|weekend|summer", "rrl|weekend|summer", "italianSummer|weekend|summer"]);
+const THIN = new Set([
+  "ald|weekend|summer",
+  "purple|weekend|summer",
+  "rrl|weekend|summer",
+  "italianSummer|weekend|summer",
+  /* The lavender henley is off 545's palette (545-B5), so the summer weekend cell cannot fill three. */
+  "fiveFourFive|weekend|summer",
+]);
 
 function core(look: { top: string; bottom: string; shoe: string }) {
   return `${look.top}|${look.bottom}|${look.shoe}`;

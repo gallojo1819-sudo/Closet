@@ -5,6 +5,8 @@
  */
 import { PALETTE, paletteCss } from "./color.ts";
 import { displayName } from "./piece-label.ts";
+import { hasCleanCover } from "./plate.ts";
+import { selectedOuter } from "./jacket-edit.ts";
 import { slotOf } from "./style.ts";
 import { wearSlot } from "./stylist/jackets.ts";
 import type { Garment } from "./types.ts";
@@ -89,23 +91,69 @@ export function collageSlots(pieces: Garment[]): CollagePiece[] {
   return pieces.map((g, i) => ({ g, slot: assign[i]!, z: COLLAGE_Z[assign[i]!] }));
 }
 
+/** Tile height as a percent of the collage, whose box is 1 / 1.28 and whose tile is 4 / 5. */
+const TILE_HEIGHT = 1.25 / 1.28;
+
+/**
+ * A knit over a collared shirt (K4 stays; the look is not banned). The two tops sit side by
+ * side so each one is on the card, and the jacket stays the largest piece.
+ */
+const LAYERED_GEOMETRY = {
+  outer: { left: 0, top: 0, w: 46 },
+  top: { left: 42, top: 0, w: 30 },
+  topBare: { left: 0, top: 0, w: 48 },
+  top2: { left: 68, top: 4, w: 30 },
+  top2Bare: { left: 46, top: 2, w: 48 },
+} as const;
+
+function frameScale(
+  laid: readonly { left: number; top: number; w: number; drawn: boolean }[],
+): number {
+  let right = 0;
+  let bottom = 0;
+  for (const p of laid) {
+    if (!p.drawn) continue;
+    right = Math.max(right, p.left + p.w);
+    bottom = Math.max(bottom, p.top + p.w * TILE_HEIGHT);
+  }
+  const sx = right > 100 ? 100 / right : 1;
+  const sy = bottom > 100 ? 100 / bottom : 1;
+  return Math.min(sx, sy, 1);
+}
+
 /**
  * Where a piece is drawn. With no outer, the top moves into the outer's geometry (the big
  * upper-left piece). A dress takes the top slot made taller. At most one "extra" is drawn,
  * small at the lower right; more than one are only listed in the caption.
+ * A second top is placed beside the first so a layered knit and shirt both stay in frame.
  */
 export function collageLayout(
   pieces: Garment[],
 ): (CollagePiece & { left: number; top: number; w: number; tall: boolean; drawn: boolean })[] {
   const slots = collageSlots(pieces);
   const hasOuter = slots.some((p) => p.slot === "outer");
+  const hasTop2 = slots.some((p) => p.slot === "top2");
   const extras = slots.filter((p) => p.slot === "extra").length;
-  return slots.map((p) => {
-    const dress = p.slot === "top" && isDressPiece(p.g);
-    const key = p.slot === "top" && !hasOuter ? "outer" : dress ? "tall" : p.slot;
-    const geo = COLLAGE_GEOMETRY[key];
+  const laid = slots.map((p) => {
+    const dress = p.slot === "top" && isDressPiece(p.g) && !hasTop2;
+    let geo = COLLAGE_GEOMETRY[p.slot === "top" && !hasOuter ? "outer" : dress ? "tall" : p.slot];
+    if (hasTop2) {
+      if (p.slot === "outer") geo = LAYERED_GEOMETRY.outer;
+      else if (p.slot === "top") geo = hasOuter ? LAYERED_GEOMETRY.top : LAYERED_GEOMETRY.topBare;
+      else if (p.slot === "top2") geo = hasOuter ? LAYERED_GEOMETRY.top2 : LAYERED_GEOMETRY.top2Bare;
+    }
     return { ...p, ...geo, tall: dress, drawn: p.slot !== "extra" || extras === 1 };
   });
+  const scale = frameScale(laid);
+  if (scale === 1) return laid;
+  return laid.map((p) => ({ ...p, left: p.left * scale, top: p.top * scale, w: p.w * scale }));
+}
+
+/** Every drawn tile sits inside the collage box. */
+export function layoutInFrame(pieces: Garment[]): boolean {
+  return collageLayout(pieces)
+    .filter((p) => p.drawn)
+    .every((p) => p.left >= -0.01 && p.top >= -0.01 && p.left + p.w <= 100.01 && p.top + p.w * TILE_HEIGHT <= 100.01);
 }
 
 const TINT_BASE = "#f4efe6";
@@ -223,72 +271,6 @@ const OUTER_KINDS: Kind[] = [
   [/jacket/, "jacket"],
 ];
 
-const TOP_KINDS: Kind[] = [
-  [/oxford|button-down|button down|\bocbd\b/, "oxford"],
-  [/henley/, "henley"],
-  [/rugby/, "rugby"],
-  [/knit polo|merino polo|polo.*knit|knit.*polo/, "knit polo"],
-  [/\bpolos?\b/, "polo"],
-  [/turtleneck|roll neck|mock neck/, "turtleneck"],
-  [/half-zip|half zip/, "half-zip"],
-  [/quarter-zip|quarter zip/, "quarter-zip"],
-  [/hoodie/, "hoodie"],
-  [/sweatshirt|crewneck sweat/, "sweatshirt"],
-  [/cardigan/, "cardigan"],
-  [/flannel/, "flannel"],
-  [/chambray/, "chambray"],
-  [/\bcamp\b/, "camp collar"],
-  [/linen/, "linen shirt"],
-  [/denim/, "denim shirt"],
-  [/\btee\b|t-shirt|t shirt/, "tee"],
-  [/cable/, "cable knit"],
-  [/sweater|knit|jumper|crew/, "knit"],
-  [/dress shirt/, "dress shirt"],
-  [/shirt|button-up/, "shirt"],
-  [/dress/, "dress"],
-  [/\bvest\b|gilet/, "vest"],
-  [/fleece/, "fleece"],
-  [/pullover/, "pullover"],
-  [/overshirt/, "overshirt"],
-  [/field/, "field"],
-  [/jacket/, "jacket"],
-];
-
-/** Bottoms read by cloth: the colour goes in front except on denim. */
-const BOTTOM_KINDS: Kind[] = [
-  [/\bjeans?\b|denim|selvedge/, "denim"],
-  [/\bcords?\b|corduroy/, "cords"],
-  [/chino/, "chinos"],
-  [/flannel/, "flannels"],
-  [/gurkha/, "gurkhas"],
-  [/pleat/, "pleats"],
-  [/linen/, "linen"],
-  [/track/, "track pants"],
-  [/short/, "shorts"],
-  [/jogger|sweatpant/, "sweats"],
-  [/wool/, "wool trousers"],
-  [/trouser/, "trousers"],
-  [/pant/, "pants"],
-];
-
-const SHOE_KINDS: Kind[] = [
-  [/sneaker|trainer/, "sneaker"],
-  [/tassel/, "tassel loafer"],
-  [/penny/, "penny loafer"],
-  [/loafer/, "loafer"],
-  [/chelsea/, "chelsea"],
-  [/chukka/, "chukka"],
-  [/\bboots?\b|roper/, "boot"],
-  [/derby/, "derby"],
-  [/brogue/, "brogue"],
-  [/mule/, "mule"],
-  [/moc|driver/, "moc"],
-  [/sandal|slide/, "sandal"],
-  [/oxford/, "oxford shoe"],
-];
-
-const DENIM_TONES = /white|black|ecru|cream|grey|gray/;
-
 function kindText(g: Garment): string {
   return `${g.subtype} ${g.name} ${g.material}`.toLowerCase();
 }
@@ -319,33 +301,142 @@ export function outerLabel(g: Garment): string {
   return toned(g, kindOf(g, OUTER_KINDS, "jacket"), true);
 }
 
+/** The garment's own name, with a stored brand cut out. Colour and pattern words stay. */
+function titleName(g: Garment): string {
+  let name = displayName(g).replace(/\s+/g, " ").trim();
+  const brand = (g.brand ?? "").trim();
+  if (brand) name = name.split(new RegExp(brand.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "ig")).join(" ");
+  return name.replace(/\s+/g, " ").trim();
+}
+
 /**
- * The idea card's title names what makes the look different from the one beside it:
- * "Olive field, denim, white sneaker". The jacket (the top when there is none) with its
- * colour, the bottom by cloth, the shoe with its colour. Never "X and Y jacket", never a brand.
- * A card with a jacket always starts with it (outerLabel).
+ * The card title is the garment names of the pieces in the look, in collage order.
+ * Nothing is invented from material or from a piece that is not in the look: a wool
+ * plaid jacket stays "navy brown plaid jacket", not "navy wool jacket".
  */
 export function ideaTitle(pieces: Garment[]): string {
-  const slots = collageSlots(pieces);
-  const by = (slot: CollageSlot) => slots.find((p) => p.slot === slot)?.g;
-  const outer = by("outer");
-  const top = by("top") ?? by("top2");
-  const bottom = by("bottom");
-  const shoes = by("shoes");
-  const parts: string[] = [];
-  if (outer) parts.push(outerLabel(outer));
-  else if (top) parts.push(toned(top, kindOf(top, TOP_KINDS, "top")));
-  if (bottom) {
-    const kind = kindOf(bottom, BOTTOM_KINDS, "trousers");
-    const colour = tone(bottom);
-    parts.push(kind === "denim" && !DENIM_TONES.test(colour) ? "denim" : toned(bottom, kind));
-  }
-  if (shoes) parts.push(toned(shoes, kindOf(shoes, SHOE_KINDS, "shoe"), true));
-  if (!parts.length) {
+  const order: CollageSlot[] = ["outer", "top", "top2", "bottom", "shoes", "extra"];
+  const names = collageSlots(pieces)
+    .filter((p) => p.slot !== "extra")
+    .slice()
+    .sort((a, b) => order.indexOf(a.slot) - order.indexOf(b.slot))
+    .map((p) => titleName(p.g))
+    .filter(Boolean);
+  if (!names.length) {
     const first = pieces[0];
-    return first ? capFirst(plainName(first).toLowerCase() || first.name.toLowerCase()) : "";
+    const fallback = first ? titleName(first) : "";
+    return fallback ? capFirst(fallback) : "";
   }
-  return capFirst(parts.join(", "));
+  const line = names.join(", ");
+  return line.charAt(0).toUpperCase() + line.slice(1);
+}
+
+/**
+ * The name to paint when a plate has no image. Null when the piece has a clean cover.
+ * A missing photo is named, never replaced with an invented picture.
+ */
+export function missingPlateName(g: Garment): string | null {
+  if (hasCleanCover(g)) return null;
+  return displayName(g).trim() || "Piece";
+}
+
+/** A short row's note. It counts looks on this row, not pieces in the closet. */
+export function looksHereLine(count: number): string {
+  return count === 1 ? "Only 1 look here." : `Only ${count} looks here.`;
+}
+
+const STRUCTURAL_ROW =
+  /^(your usual|more from your closet|next in the rotation|another turn|one more turn|forgotten pieces)$/i;
+
+/** Words that are not clothes. A title made only of these is not a claim about the row. */
+const TITLE_STOP = new Set([
+  "and",
+  "with",
+  "the",
+  "your",
+  "from",
+  "for",
+  "over",
+  "into",
+  "plus",
+  "clean",
+  "city",
+  "soft",
+  "dark",
+  "light",
+  "tone",
+  "against",
+  "plain",
+  "boxy",
+  "worn",
+  "paris",
+  "casual",
+  "glossy",
+  "outdoor",
+  "retro",
+  "one",
+]);
+
+/**
+ * Part 1 renames the occasion chips to these five words. A row heading built from clothes
+ * must not reuse them; the integrator keeps this guard when those chips land.
+ */
+const FAMILY_CHIPS = new Set(["streetwear", "preppy", "modern", "workwear", "tailored"]);
+
+function rowTitleMatchesClothes(title: string, looks: readonly (readonly Garment[])[]): boolean {
+  const words = title
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((w) => w.length > 3 && !TITLE_STOP.has(w));
+  if (!words.length) return true;
+  const blob = looks
+    .flat()
+    .map((g) => `${g.name} ${g.subtype ?? ""} ${displayName(g)}`.toLowerCase())
+    .join(" ");
+  return words.some((w) => blob.includes(w));
+}
+
+function headingFromClothes(looks: readonly (readonly Garment[])[]): string {
+  const names: string[] = [];
+  const push = (name: string) => {
+    const clean = name.replace(/\s+/g, " ").trim();
+    if (!clean || names.some((n) => n.toLowerCase() === clean.toLowerCase())) return;
+    names.push(clean);
+  };
+  for (const look of looks) {
+    const lead = leadPiece(look);
+    if (lead) push(titleName(lead));
+    if (names.length >= 3) break;
+  }
+  for (const look of looks) {
+    const bottom = collageSlots([...look]).find((p) => p.slot === "bottom")?.g;
+    if (!bottom) continue;
+    const name = titleName(bottom);
+    if (!/patchwork|distress|fray/.test(name.toLowerCase())) continue;
+    if (names.join(" ").toLowerCase().includes("patchwork") && /patchwork/i.test(name)) continue;
+    push(name);
+    break;
+  }
+  if (!names.length) return "";
+  /* Three names at most. A distinctive bottom added after the leads keeps its place:
+     the first lead stays, and the last two names stay with it. */
+  if (names.length > 3) names.splice(1, names.length - 3);
+  const line = names.join(", ");
+  const heading = line.charAt(0).toUpperCase() + line.slice(1);
+  if (!FAMILY_CHIPS.has(heading.trim().toLowerCase())) return heading;
+  return `${heading} looks`;
+}
+
+/**
+ * The row heading shown on the Lookbook. The stored title stays when it names clothes that
+ * are actually in the row. A title that does not ("Clean city sportswear" over a chore jacket
+ * and patchwork jeans) is replaced with the garment names. Which looks were generated is untouched.
+ */
+export function shownRowTitle(title: string, looks: readonly (readonly Garment[])[]): string {
+  const stored = title.trim();
+  if (!stored || STRUCTURAL_ROW.test(stored)) return stored;
+  if (rowTitleMatchesClothes(stored, looks)) return stored;
+  return headingFromClothes(looks) || stored;
 }
 
 /**
@@ -358,5 +449,7 @@ export function ideaTitle(pieces: Garment[]): string {
 export function leadPiece(pieces: readonly Garment[]): Garment | null {
   const slots = collageSlots([...pieces]);
   const by = (slot: CollageSlot) => slots.find((p) => p.slot === slot)?.g;
-  return by("outer") ?? by("top") ?? by("top2") ?? pieces[0] ?? null;
+  /* A shirt worn as the jacket (no classified outer) leads, the same piece selectedOuter
+     already calls the jacket. The shirt under it stays on the card and does not lead. */
+  return by("outer") ?? selectedOuter(pieces).jacket ?? by("top") ?? by("top2") ?? pieces[0] ?? null;
 }

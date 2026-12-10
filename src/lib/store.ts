@@ -48,7 +48,7 @@ import {
   todayOccasion,
   type House,
 } from "./style";
-import { mapOccasion, type DailyDrop, type Garment, type Look, type Occasion, type Season, type StylistMessage, type WearEntry, type WeatherSnap } from "./types";
+import { isStoredOccasion, isStyleFamily, mapOccasion, type DailyDrop, type Garment, type Look, type Occasion, type Season, type StyleFamily, type StylistMessage, type WearEntry, type WeatherSnap } from "./types";
 import { isAccountSignedIn } from "./cloud/account";
 import { forgetCoverSha } from "./cloud/blobs";
 import { noteRefPhotoEdit, noteUserEdit } from "./cloud/edit";
@@ -93,7 +93,7 @@ type ClosetState = {
   /** True when a new look was written. Never writes an empty drop. skippedKeys: today's skipped combos, carried onto the new drop. */
   rerollDrop: (
     weather?: WeatherSnap,
-    occasion?: Occasion,
+    occasion?: Occasion | StyleFamily,
     previousIds?: string[],
     skippedKeys?: string[],
     daily?: DailyPick,
@@ -114,7 +114,7 @@ type ClosetState = {
   resetChapter: (occasion: Occasion, season?: Season, house?: House) => void;
   markSeen: (occasion: Occasion, keys: string[], house?: House) => void;
   keepLook: (id: string, patch?: { garmentIds?: string[]; name?: string }) => void;
-  outfitWith: (lockedIds: string[], occasion?: Occasion, house?: House) => Look | null;
+  outfitWith: (lockedIds: string[], occasion?: Occasion | StyleFamily, house?: House) => Look | null;
   thisWeek: Look[];
   skipCount: number;
   reshuffleCount: number;
@@ -345,8 +345,9 @@ export const useCloset = create<ClosetState>()(
         const drop = get().drop;
         if (drop?.worn) return;
         if (!drop || drop.date !== todayNY() || liveCount(drop.garmentIds, get().garments) < 2) {
-          /* Nothing real to skip. Make today's drop; log no skip. */
-          get().rerollDrop(drop?.weather, todayOccasion(drop));
+          /* Nothing real to skip. Make today's drop; log no skip. A family chip stays the chip. */
+          const asked = drop && drop.date === todayNY() && isStyleFamily(drop.occasion) ? drop.occasion : todayOccasion(drop);
+          get().rerollDrop(drop?.weather, asked);
           noteUserEdit();
           return;
         }
@@ -360,17 +361,18 @@ export const useCloset = create<ClosetState>()(
           const skippedKeys = [
             ...new Set([...(drop.date === todayNY() ? drop.skippedKeys ?? [] : []), comboKey(skipped)]),
           ];
+          const chip = isStyleFamily(drop.occasion) ? drop.occasion : null;
           const entry: WearEntry = {
             date: todayNY(),
             garmentIds: skipped,
             verdict: "skipped",
-            occasion: todayOccasion(drop),
+            occasion: chip ?? todayOccasion(drop),
           };
           set({
             journal: [entry, ...before.journal.filter((j) => j.date !== todayNY())].slice(0, 60),
             skipCount: before.skipCount + 1,
           });
-          const wrote = get().rerollDrop(drop.weather, todayOccasion(drop), skipped, skippedKeys);
+          const wrote = get().rerollDrop(drop.weather, chip ?? todayOccasion(drop), skipped, skippedKeys);
           if (!wrote) {
             /* The look stays, and its lockNote says so. No skip was taken. */
             set(before);
@@ -389,7 +391,7 @@ export const useCloset = create<ClosetState>()(
       },
       saveLook: (look) => {
         const id = uid("l");
-        const occasion = mapOccasion(look.occasion);
+        const occasion = isStyleFamily(look.occasion) ? look.occasion : mapOccasion(look.occasion);
         const saved = {
           ...look,
           id,
@@ -413,11 +415,13 @@ export const useCloset = create<ClosetState>()(
       outfitWith: (lockedIds, occasion, house) => {
         const s = get();
         /* The asked occasion first, then each hero occasion the piece can be dressed for; null when none holds a look. */
+        const dropOccasion = s.drop?.occasion;
+        const fromDrop = isStyleFamily(dropOccasion) || isStoredOccasion(dropOccasion) ? dropOccasion : undefined;
         const dressed = dressAcrossOccasions({
           lockedIds,
           garments: s.garments,
           looks: s.looks,
-          occasion: occasion ?? s.drop?.occasion ?? "out",
+          occasion: occasion ?? fromDrop ?? "out",
           weather: s.drop?.weather,
           journal: s.journal,
           house,
@@ -446,7 +450,7 @@ export const useCloset = create<ClosetState>()(
                   ...l,
                   source: "manual" as const,
                   lookbook: true,
-                  occasion: mapOccasion(l.occasion),
+                  occasion: isStyleFamily(l.occasion) ? l.occasion : mapOccasion(l.occasion),
                   ...(patch?.garmentIds ? { garmentIds: patch.garmentIds } : {}),
                   ...(patch?.name ? { name: patch.name } : {}),
                 }

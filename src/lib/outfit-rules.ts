@@ -1,8 +1,12 @@
 /**
  * Attribute checks for the Lookbook outfit rules. A piece qualifies by its
- * name, subtype, material, colour and warmth. No stored id is read here.
+ * name, subtype, material, colour and warmth. When the piece has an id, the
+ * photo-checked read correction is what those words are (garment-read.ts).
  */
+import { readGarment } from "./garment-read.ts";
+
 type Cloth = {
+  id?: string;
   name?: string;
   subtype?: string;
   material?: string;
@@ -13,7 +17,8 @@ type Cloth = {
 };
 
 function blob(g: Cloth): string {
-  return `${g.subtype ?? ""} ${g.name ?? ""} ${g.material ?? ""} ${g.notes ?? ""}`.toLowerCase();
+  const view = g.id ? readGarment({ ...g, id: g.id }) : g;
+  return `${view.subtype ?? ""} ${view.name ?? ""} ${view.material ?? ""} ${view.notes ?? ""}`.toLowerCase();
 }
 
 export function sportCoatPiece(g: Cloth): boolean {
@@ -124,6 +129,17 @@ export function coldLayer(season: string | undefined, weatherF?: number, highF?:
   const high = measuredHigh(weatherF, highF);
   if (typeof high === "number") return high < 50;
   return season === "winter";
+}
+
+/**
+ * A fine knit over a collared shirt. Summer leaves the shirt alone, and so does a day at or
+ * above 70F. A fall day at 58F still layers.
+ */
+export function knitOverShirtOk(season: string | undefined, weatherF?: number, highF?: number): boolean {
+  if (season === "summer") return false;
+  const high = measuredHigh(weatherF, highF);
+  if (typeof high === "number" && high >= 70) return false;
+  return true;
 }
 
 /** Boot and sneaker weights: high at or under 45°F, or a wet day. */

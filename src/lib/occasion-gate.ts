@@ -5,6 +5,7 @@
  * 2026): no occasion bans loafers from that look family. Pure: relative imports only.
  */
 import { garmentMemo } from "./garment-memo.ts";
+import { readGarment } from "./garment-read.ts";
 import { shoeFamily, type House } from "./houses.ts";
 import {
   clashes,
@@ -19,6 +20,7 @@ import {
   slotOf,
 } from "./style.ts";
 import { frayedBottom, knitLoungeBottom } from "./stylist/jackets.ts";
+import { isStyleFamily, lookFitsFamily } from "./style-family.ts";
 import { mapOccasion, type Garment } from "./types.ts";
 
 /** The piece's searchable text, built once per garment (garmentMemo tracks the fields read here). */
@@ -27,7 +29,8 @@ function pieceBlob(g: Garment): string {
 }
 
 function buildPieceBlob(g: Garment): string {
-  return `${g.subtype} ${g.name} ${g.notes ?? ""}`.toLowerCase();
+  const view = readGarment(g);
+  return `${view.subtype} ${view.name} ${view.notes ?? ""}`.toLowerCase();
 }
 
 function lookBlob(pieces: Garment[]): string {
@@ -123,6 +126,8 @@ export function lookFitsOccasion(
   gate?: OccasionGateOptions,
 ): boolean {
   if (occ === "all") return true;
+  /* A family chip is not an old occasion. mapOccasion would turn it into weekday. */
+  if (isStyleFamily(occ)) return lookFitsFamily(pieces, occ, slotOf);
   if (clashes(pieces)) return false;
   const o = mapOccasion(occ);
   const blob = lookBlob(pieces);

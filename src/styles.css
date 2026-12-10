@@ -625,6 +625,19 @@
 .plate-rack-arrow.is-next {
   right: 4px;
 }
+/* Desktop: the arrows sit in the margin beside the rail, off the cards. A left arrow at the
+   card's edge covers the shoe tile. */
+@media (min-width: 640px) {
+  .plate-rack-stage {
+    margin-inline: 48px;
+  }
+  .plate-rack-arrow.is-prev {
+    left: -48px;
+  }
+  .plate-rack-arrow.is-next {
+    right: -48px;
+  }
+}
 .plate-rack-arrow:hover:not(:disabled) {
   transform: scale(1.08);
 }

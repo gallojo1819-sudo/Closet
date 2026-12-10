@@ -1,6 +1,6 @@
 import { LookCollage } from "@/components/closet/look-collage";
 import { sectionRows, visibleDetectors, type Way } from "@/lib/detectors";
-import { ideaTitle, pieceLine } from "@/lib/look-collage";
+import { ideaTitle, looksHereLine, pieceLine, shownRowTitle } from "@/lib/look-collage";
 import type { Garment, Occasion, Season } from "@/lib/types";
 import { PlateRack } from "@/components/closet/plate-rack";
 
@@ -19,7 +19,15 @@ const NOTE = "Not enough of your pieces for this here yet.";
  * top) inside the card's single button, then CD's caption under it: a serif title and the
  * one-line piece list. The card surface (CD .card) is .plate-rack-card in styles.css.
  */
-type OpenPlate = (pieces: Garment[], occasion: Occasion, el: HTMLElement) => void;
+type ChapterId = Occasion | string;
+
+type OpenPlate = (pieces: Garment[], occasion: ChapterId, el: HTMLElement) => void;
+
+function chapterName(occasion: ChapterId, chapterLabel?: string): string {
+  if (chapterLabel) return chapterLabel;
+  if (occasion in OCCASION_LABEL) return OCCASION_LABEL[occasion as Occasion];
+  return occasion;
+}
 
 export type ProjectedLook = { show: Garment[]; base: Garment[]; warning?: string | null };
 
@@ -33,7 +41,7 @@ function PlateCard({
   look: Garment[];
   base: Garment[];
   warning?: string | null;
-  occasion: Occasion;
+  occasion: ChapterId;
   onOpen?: OpenPlate;
 }) {
   return (
@@ -61,19 +69,22 @@ function Chapter({
   title,
   occasion,
   looks,
+  chapterLabel,
   project,
   onOpen,
 }: {
   title: string;
-  occasion: Occasion;
+  occasion: ChapterId;
   looks: Garment[][];
+  /** Chip label for this chapter. Falls back to the stored occasion name. */
+  chapterLabel?: string;
   project?: (look: Garment[]) => ProjectedLook;
   onOpen?: OpenPlate;
 }) {
   if (looks.length < 1) return null;
   return (
     <div>
-      <p className="mt-3 micro text-ink-soft">{OCCASION_LABEL[occasion]}</p>
+      <p className="mt-3 micro text-ink-soft">{chapterName(occasion, chapterLabel)}</p>
       <PlateRack label={`${title} outfits`} looks={looks}>
         {looks.map((look, index) => {
           const projected = project?.(look) ?? { show: look, base: look };
@@ -90,7 +101,7 @@ function Chapter({
         })}
       </PlateRack>
       {looks.length < 3 ? (
-        <p data-way-short className="mt-3 text-sm text-ink-soft">{`Only ${looks.length} in your closet.`}</p>
+        <p data-way-short className="mt-3 text-sm text-ink-soft">{looksHereLine(looks.length)}</p>
       ) : null}
     </div>
   );
@@ -104,6 +115,7 @@ export function DetectorSections({
   garments,
   ways,
   occasion = "weekday",
+  chapterLabel,
   season = "fall",
   color = null,
   activeId = null,
@@ -112,7 +124,9 @@ export function DetectorSections({
 }: {
   garments: Garment[];
   ways?: Way[];
-  occasion?: Occasion;
+  occasion?: ChapterId;
+  /** Selected family chip. The rows key off `occasion`, which is that family. */
+  chapterLabel?: string;
   season?: Season;
   color?: string | null;
   activeId?: string | null;
@@ -158,18 +172,23 @@ export function DetectorSections({
   }
   return (
     <div data-detectors className="mt-8 space-y-6">
-      {rows.map((row) => (
-        <section key={row.id}>
-          <h2 className="font-editorial text-2xl tracking-tight">{row.title}</h2>
-          <Chapter
-            title={row.title}
-            occasion={occasion}
-            looks={row.looks.map((plate) => plate.look)}
-            project={project}
-            onOpen={onOpen}
-          />
-        </section>
-      ))}
+      {rows.map((row) => {
+        const looks = row.looks.map((plate) => plate.look);
+        const heading = shownRowTitle(row.title, looks);
+        return (
+          <section key={row.id}>
+            <h2 className="font-editorial text-2xl tracking-tight">{heading}</h2>
+            <Chapter
+              title={heading}
+              occasion={occasion}
+              chapterLabel={chapterLabel}
+              looks={looks}
+              project={project}
+              onOpen={onOpen}
+            />
+          </section>
+        );
+      })}
     </div>
   );
 }

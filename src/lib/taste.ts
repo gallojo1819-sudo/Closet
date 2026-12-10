@@ -4,7 +4,7 @@ import { resolvePiecesFromText } from "./dress.ts";
 import { isFakeName, livePool } from "./rack.ts";
 import { clashes, defaultOccasion, isHoodiePiece, isTrueOuter, pickLook, slotOf } from "./style.ts";
 import { atlasPick, type AtlasConditions } from "./jacket-weather.ts";
-import type { Garment, Occasion, Season } from "./types.ts";
+import type { Garment, Occasion, Season, StyleFamily } from "./types.ts";
 import { todayNY } from "./utils.ts";
 
 /**
@@ -653,7 +653,7 @@ function missingType(garments: Garment[]): string | null {
 
 export function atlasText(opts: {
   pieces: Garment[];
-  occasion: Occasion;
+  occasion: Occasion | StyleFamily;
   missing: string | null;
 }): string {
   const ordered = orderPieces(opts.pieces);
@@ -666,10 +666,10 @@ export function atlasText(opts: {
 export type AtlasLook = {
   text: string;
   garmentIds: string[];
-  occasion: Occasion;
+  occasion: Occasion | StyleFamily;
 };
 
-function finishLook(pieces: Garment[], occasion: Occasion, garments: Garment[]): AtlasLook {
+function finishLook(pieces: Garment[], occasion: Occasion | StyleFamily, garments: Garment[]): AtlasLook {
   const ordered = orderPieces(pieces);
   return {
     text: atlasText({ pieces: ordered, occasion, missing: missingType(garments) }),
@@ -691,7 +691,7 @@ export function composeAtlasLook(opts: {
   modelText?: string;
   lockedIds?: string[];
   previousIds?: string[];
-  occasion?: Occasion;
+  occasion?: Occasion | StyleFamily;
   /**
    * Pieces to leave out of the draw: an exclusion set, not a weight. A record's keys are the
    * ids (the assistant's retry hands one); the numbers mean nothing. A locked piece stays.
@@ -816,7 +816,7 @@ export function swapDraft(opts: {
   slot: "top" | "bottom" | "footwear" | "outerwear";
   garments: Garment[];
   taste: TasteMemory;
-  occasion: Occasion;
+  occasion: Occasion | StyleFamily;
   weatherF?: number;
 }): AtlasLook | null {
   const pieces = piecesFromIds(opts.garments, opts.ids);

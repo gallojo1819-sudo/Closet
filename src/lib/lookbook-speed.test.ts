@@ -1,6 +1,8 @@
 /**
  * R10 Lookbook speed. The golden must match the 2026-11-14 page on weekend,
- * weekday and out. The bench case is off unless CLOSET_BENCH=1, so CI time
+ * weekday and out. Re-recorded Dec 9 2026 when photo-checked id corrections
+ * changed which pieces dress (garment-read.ts); the clock and the fixture are
+ * the same. The bench case is off unless CLOSET_BENCH=1, so CI time
  * stays put; VERIFY runs it with BASE_MS from the base rowWays sum.
  */
 import { spawnSync } from "node:child_process";

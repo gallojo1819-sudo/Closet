@@ -14,7 +14,8 @@ import { WearButton } from "@/components/closet/wear-button";
 import { dataUrlToBlob, getImage, lookOnMeKey } from "@/lib/images";
 import { openRefPhotoDialog } from "@/components/shell/top-bar";
 import { colorLine } from "@/lib/color";
-import { cutoutsForOnYou, leadTop, lookTuckDecision, nameLook, spreadTitle } from "@/lib/look";
+import { ideaTitle } from "@/lib/look-collage";
+import { cutoutsForOnYou, leadTop, lookTuckDecision, nameLook } from "@/lib/look";
 import { tuckMark } from "@/lib/tuck";
 import { useTuckHabits } from "@/lib/use-tuck-habits";
 import { pieceLabel } from "@/lib/piece-label";
@@ -27,10 +28,10 @@ import { countsAsOuter } from "@/lib/stylist/jackets";
 import { moreOutfitsForLook } from "@/lib/dress";
 import type { House } from "@/lib/houses";
 import { comboKey } from "@/lib/lookbook";
-import { mapOccasion } from "@/lib/types";
+import { mapOccasion, occasionLabel } from "@/lib/types";
 import { slotOf } from "@/lib/style";
 import { useCloset } from "@/lib/store";
-import type { Garment, Look, Occasion } from "@/lib/types";
+import type { Garment, Look } from "@/lib/types";
 import { useImageSrc } from "@/lib/use-image";
 import { cn } from "@/lib/utils";
 
@@ -391,12 +392,12 @@ export function LookSheet({
         </div>
         <div className="p-4 flex flex-col gap-4">
           <div>
-            <p>{look.name.includes(" · ") ? look.name : spreadTitle(activePieces, look.occasion as Occasion)}</p>
+            <p>{look.name.includes(" · ") ? look.name : ideaTitle(activePieces)}</p>
             <p className="micro text-ink-soft">
               {activePieces
                 .filter((g) => !look.name.toLowerCase().includes(g.name.toLowerCase()))
                 .map((g) => pieceLabel(g, closet))
-                .join(" · ") || colorLine(activePieces).replace(/\.$/, "") || look.occasion}
+                .join(" · ") || colorLine(activePieces).replace(/\.$/, "") || occasionLabel(look.occasion)}
               {tuckText ? ` · ${tuckText}` : ""}
             </p>
           </div>

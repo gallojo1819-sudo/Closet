@@ -76,7 +76,7 @@ import {
   swapSlot,
   trendDue,
 } from "@/lib/taste";
-import { OCCASIONS, type Garment, type Occasion, type StylistMessage } from "@/lib/types";
+import { isStoredOccasion, isStyleFamily, occasionLabel, type Garment, type Occasion, type StyleFamily, type StylistMessage } from "@/lib/types";
 import { cn, todayISO, todayNY } from "@/lib/utils";
 
 let trendPassStarted = false;
@@ -86,8 +86,10 @@ let trendPassStarted = false;
 const SESSION_IDS = new Set<string>();
 
 
-function pageOccasion(value: string | undefined, fallback: Occasion): Occasion {
-  return OCCASIONS.some((row) => row.id === value) ? (value as Occasion) : fallback;
+function pageOccasion(value: string | undefined, fallback: Occasion | StyleFamily): Occasion | StyleFamily {
+  /* A family chip is the chapter. mapOccasion would turn it into weekday. */
+  if (isStyleFamily(value) || isStoredOccasion(value)) return value;
+  return fallback;
 }
 
 /** The slot as he says it, for the line when no swap exists. */
@@ -421,7 +423,7 @@ export function StylistDock() {
       return;
     }
     /* The starter chips' other two asks answer from the closet: another draw for today, and the piece idle longest, dressed. */
-    const pushLocal = (reply: { text: string; garmentIds: string[]; occasion: Occasion } | null, none: string) => {
+    const pushLocal = (reply: { text: string; garmentIds: string[]; occasion: Occasion | StyleFamily } | null, none: string) => {
       if (!reply) {
         pushMessage({ role: "stylist", text: none });
         return;
@@ -546,7 +548,7 @@ export function StylistDock() {
       const line = briefLine(q, pieces);
       if (!line) {
         /* No full look for the brief. The piece-ask line is not the answer here. */
-        const label = OCCASIONS.find((row) => row.id === brief)?.label.toLowerCase() ?? brief;
+        const label = occasionLabel(brief).toLowerCase() || brief;
         pushMessage({
           role: "stylist",
           text: `Nothing in your closet makes a full ${label} look right now.`,

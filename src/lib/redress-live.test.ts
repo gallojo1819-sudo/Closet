@@ -34,7 +34,7 @@ import { lookFitsSeason } from "./season.ts";
 import { ordinaryUses, unjustifiedJacketRepeats } from "./jacket-edit.ts";
 import { isBrownSuedeOuter } from "./style.ts";
 import { isLegal } from "./stylist/legal.ts";
-import { OCCASIONS, type Garment, type Occasion, type Season } from "./types.ts";
+import { STORED_OCCASIONS, type Garment, type Occasion, type Season } from "./types.ts";
 import { NEXT_PLAIN_ROW, roomLeft, roomLine } from "./__fixtures__/page-room.ts";
 import { LIVE_SNAPSHOT_COUNT, liveSnapshot } from "./__fixtures__/snapshot.ts";
 
@@ -47,7 +47,7 @@ const ALIKE = KEY;
 const NOW = new Date("2026-10-09T15:00:00.000Z");
 const TODAY = "2026-10-09";
 const SEASON: Season = "fall";
-const ALL: Occasion[] = OCCASIONS.map((o) => o.id);
+const ALL: Occasion[] = STORED_OCCASIONS.map((o) => o.id);
 const TAPS = 6;
 const WEEK = 8;
 /** Pieces (ids) a tap must bring that the tap before it did not show. */

@@ -60,6 +60,7 @@ export const RULE_SENTENCES: Record<string, string> = {
   DELETED: "That piece has left the closet.",
   CLASH: "These don't sit well together.",
   "OCC-GATE": "Not a look for this occasion.",
+  FAMILY: "Not a look in this family.",
   "OCC-OUT-GYM": "A gym shoe on a night out.",
   "OCC-OUT-HOODIE": "A hoodie on a night out.",
   "OCC-OUT-CAMP-UNTUCKED": "An untucked camp shirt on a cool night out.",

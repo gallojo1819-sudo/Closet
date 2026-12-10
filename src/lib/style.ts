@@ -21,7 +21,9 @@ import { cardiganPiece, nonCollaredKnit, thinSoloTop } from "./outfit-rules.ts";
 import { countsAsOuter, jacketInfo, jeansWithBlazer, slotPieces, wearSlot } from "./stylist/jackets.ts";
 import { JACKET_COVER_IDS, needsJacketOnly, pieceRuleFails, relaxTiers, ruleFails, type RuleCtx } from "./stylist/legal.ts";
 import { wordsCategory } from "./camera-tag.ts";
+import { readGarment, readPool } from "./garment-read.ts";
 import { livePool } from "./rack.ts";
+import { garmentForFamily, isStyleFamily, pieceCanJoin, type StyleFamily } from "./style-family.ts";
 import { onlyTopIsUntucked } from "./tuck.ts";
 import { pieceVetoIds, type TasteMemory } from "./taste.ts";
 import {
@@ -81,7 +83,8 @@ function blobOf(g: Garment): string {
 }
 
 function buildBlob(g: Garment): string {
-  return `${g.subtype} ${g.name} ${g.notes ?? ""}`.toLowerCase();
+  const view = readGarment(g);
+  return `${view.subtype} ${view.name} ${view.notes ?? ""}`.toLowerCase();
 }
 
 /* The classifiers below read only fields garmentMemo checks, so each runs once per garment object. */
@@ -538,7 +541,9 @@ type Slot = (typeof KNOWN_SLOTS)[number];
 /**
  * Wear slot for pickLook. Name/subtype win when they name a garment
  * (a loafer tagged "bottom" is still footwear). True unknowns stay out
- * so they are never parked on the legs.
+ * so they are never parked on the legs. `readGarment` runs first, inside
+ * `slotTest`, so an id correction wins over a stored name: the brown jeans
+ * filed as "Cream knit" are a bottom.
  */
 const JACKET_WORD = /\b(jackets?|blazers?|coats?|bombers?|chore|field|trucker|trench)\b/;
 
@@ -646,12 +651,13 @@ export function anchorLookOk(anchor: Garment, pieces: readonly Garment[]): boole
 }
 
 function slotTest(g: Garment): Slot | null {
-  const worn = wearSlot(g);
+  const piece = readGarment(g);
+  const worn = wearSlot(piece);
   if (worn === "outer") return "outerwear";
   if (worn === "mid" || worn === "top") return "top";
   if (worn === "bottom") return "bottom";
   if (worn === "shoe") return "footwear";
-  const blob = `${g.subtype} ${g.name} ${g.notes ?? ""}`.toLowerCase();
+  const blob = `${piece.subtype} ${piece.name} ${piece.notes ?? ""}`.toLowerCase();
   const footwear = /\b(shoes?|loafers?|mules?|sneakers?|boots?|booties)\b/.test(blob);
   const bottom = /\b(pants?|chinos?|jeans?|trousers?|shorts?)\b/.test(blob);
   const hoodieTop = /\b(hoodies?|sweatshirts?)\b/.test(blob);
@@ -680,9 +686,9 @@ function slotTest(g: Garment): Slot | null {
   if (jacketWord) return "outerwear";
   if (top) return "top";
   if (outer) return "outerwear";
-  if (g.category === "other") return null;
-  if ((KNOWN_SLOTS as readonly string[]).includes(g.category)) {
-    return g.category as Slot;
+  if (piece.category === "other") return null;
+  if ((KNOWN_SLOTS as readonly string[]).includes(piece.category)) {
+    return piece.category as Slot;
   }
   return null;
 }
@@ -824,7 +830,13 @@ export function pickTrueOuter(outers: Garment[], core: Garment[], opts: OuterDra
 
 export type PickOpts = {
   weather?: WeatherSnap;
-  occasion: Occasion;
+  /**
+   * The chapter. A StyleFamily id generates that family. Weekday, out, weekend,
+   * comfy and travel stay the old chapters.
+   */
+  occasion: Occasion | StyleFamily;
+  /** Set when the chip is a family and `occasion` is still an old id. The family wins. */
+  family?: StyleFamily;
   /** The season bucket; from the weather (or the calendar) when absent. */
   season?: Season;
   /** Last drop's ids: a Skip changes at least minSlotChange slots from them when it can. */
@@ -929,7 +941,10 @@ function coldWetJacket(g: Garment): boolean {
  * per-piece rule (a hoodie on a weekday) is passed over at once. Empty ids mean nothing legal.
  */
 export function pickLookWith(garments: Garment[], opts: PickOpts): PickResultDetail {
-  const pool = livePool(garments);
+  const family = opts.family ?? (isStyleFamily(opts.occasion) ? opts.occasion : null);
+  /* Corrected types for the draw only. The caller's garments are not written. */
+  const source = family ? garments.map(garmentForFamily) : garments;
+  const pool = readPool(livePool(source));
   const rng = rngFromSalt(opts.salt ?? 1);
   const lockedSet = new Set(opts.lockedIds ?? []);
   for (const id of lockedSet) {
@@ -965,7 +980,7 @@ export function pickLookWith(garments: Garment[], opts: PickOpts): PickResultDet
   const season = opts.season ?? seasonFromWeather(opts.weather?.f);
   const house = opts.house && opts.house !== "all" ? opts.house : undefined;
   const baseCtx: RuleCtx = {
-    occasion: opts.occasion,
+    occasion: family ?? opts.occasion,
     season,
     house: house ?? null,
     ...(measuredF !== undefined ? { weatherF: measuredF } : {}),
@@ -982,8 +997,9 @@ export function pickLookWith(garments: Garment[], opts: PickOpts): PickResultDet
   };
   const excluded = new Set(opts.excludeIds ?? []);
   const dressable = excluded.size ? pool.filter((g) => !excluded.has(g.id) || lockedSet.has(g.id)) : pool;
+  const inFamily = (g: Garment) => !family || lockedSet.has(g.id) || pieceCanJoin(g, family, slotOf(g));
   const by = (test: (g: Garment) => boolean, required = true) => {
-    const raw = dressable.filter(test);
+    const raw = dressable.filter((g) => test(g) && inFamily(g));
     const kept = raw.filter((g) => !vetoed.has(g.id) || lockedSet.has(g.id));
     return kept.length || !required ? kept : raw;
   };
@@ -1032,7 +1048,8 @@ export function pickLookWith(garments: Garment[], opts: PickOpts): PickResultDet
     if (strict && previous.length >= 3) {
       const ids = core.map((g) => g.id);
       if (opts.minSlotChange && slotsChanged(previous, ids, pool) < opts.minSlotChange) return false;
-      if (opts.requireSilhouetteChange && silhouetteKey(ids, pool, opts.occasion) === silhouetteKey(previous, pool, opts.occasion)) {
+      const silhouetteOccasion = isStyleFamily(opts.occasion) ? undefined : opts.occasion;
+      if (opts.requireSilhouetteChange && silhouetteKey(ids, pool, silhouetteOccasion) === silhouetteKey(previous, pool, silhouetteOccasion)) {
         return false;
       }
     }

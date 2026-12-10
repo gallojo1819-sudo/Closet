@@ -13,7 +13,7 @@ import { passesRules, type RuleCtx } from "./stylist/legal.ts";
 import { isKnitTop, isShirtLike, shirtLockedOut } from "./tuck.ts";
 import { ruleSentence } from "./stylist/rule-copy.ts";
 import { pairingBlocked, pieceVetoIds, type TasteMemory } from "./taste.ts";
-import type { Garment, Occasion, Season } from "./types.ts";
+import type { Garment, Occasion, Season, StyleFamily } from "./types.ts";
 import type { House } from "./houses.ts";
 import { todayNY } from "./utils.ts";
 
@@ -126,7 +126,7 @@ export function lookOpinion(
   pieces: Garment[],
   pool: Garment[],
   opts?: {
-    occasion?: Occasion;
+    occasion?: Occasion | StyleFamily;
     season?: Season;
     house?: House | null;
     taste?: TasteMemory;
