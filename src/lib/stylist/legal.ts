@@ -54,6 +54,11 @@ export type RuleCtx = LegalCtx & {
   lockedIds?: Iterable<string>;
   /** Rule ids waived by the relax ladder. */
   relax?: Iterable<string>;
+  /**
+   * Book supply only. The family check may use a plain tee or a clean trouser.
+   * Absent, the family rules stay strict.
+   */
+  widen?: boolean;
 };
 
 export type RuleVerdict = { pass: boolean; failed: string[] };
@@ -254,7 +259,7 @@ export function ruleHits(pieces: Garment[], ctx: RuleCtx): RuleHits {
    * still run below either way.
    */
   if (family) {
-    if (!lookFitsFamily(view, family, slotOf, jacketTemp(ctx))) pushHard("FAMILY");
+    if (!lookFitsFamily(view, family, slotOf, jacketTemp(ctx), ctx.widen ? { widen: true } : undefined)) pushHard("FAMILY");
   } else if (!lookFitsOccasion(view, occasion, ctx.pool, ctx.house ?? undefined, { wideWeekdayTops: true })) {
     pushHard("OCC-GATE");
   }

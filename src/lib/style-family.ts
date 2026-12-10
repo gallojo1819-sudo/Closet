@@ -206,6 +206,20 @@ export function isGraphicTop(g: Garment): boolean {
   return /\bgraphic\b|\blogo\b|\bflag\b/.test(blob);
 }
 
+/**
+ * A collarless tee or henley. A graphic, a hoodie, and a sweatshirt stay out.
+ * The book may use one as a Modern or Workwear top. Today and the engine page do not.
+ */
+export function isPlainTee(g: Garment): boolean {
+  if (isGraphicTop(g) || isHoodie(g) || isSweatshirt(g)) return false;
+  return /\bt-?shirts?\b|\btees?\b|\bhenleys?\b/.test(text(g));
+}
+
+/** Book supply only. Absent, the family rules stay as written. */
+export type FamilyFitOptions = {
+  widen?: boolean;
+};
+
 export function isStreetwearTop(g: Garment): boolean {
   if (isHoodie(g) || isSweatshirt(g)) return true;
   if (isGraphicTop(g)) return true;
@@ -446,7 +460,7 @@ function heavyKnitLayer(parts: LookParts): boolean {
   return parts.layers.some((g) => isHeavySweater(g));
 }
 
-function preppyLook(parts: LookParts, cold: boolean): boolean {
+function preppyLook(parts: LookParts, cold: boolean, widen: boolean): boolean {
   const stack = knitOverShirt(parts);
   const top = stack?.shirt ?? topOf(parts);
   const bottom = parts.bottoms[0];
@@ -454,7 +468,7 @@ function preppyLook(parts: LookParts, cold: boolean): boolean {
   const jacket = parts.jackets[0];
   if (!top || !bottom || !shoe) return false;
   if (isSneaker(shoe) || !isLoafer(shoe)) return false;
-  if (!isChinos(bottom) && !isCords(bottom)) return false;
+  if (!isChinos(bottom) && !isCords(bottom) && !(widen && isCleanTrouser(bottom))) return false;
   if (isPleatedDressTrouser(bottom)) return false;
   if (jacket && dressOuter(jacket, cold) && heavyKnitLayer(parts)) return false;
   if (stack && (isHeavySweater(stack.knit) || (jacket && !dressOuter(jacket, cold)))) return false;
@@ -470,14 +484,14 @@ function preppyLook(parts: LookParts, cold: boolean): boolean {
   return isPreppyTop(top) && !isHeavySweater(top);
 }
 
-function modernLook(parts: LookParts): boolean {
+function modernLook(parts: LookParts, widen: boolean): boolean {
   const stack = knitOverShirt(parts);
   const top = stack?.knit ?? topOf(parts);
   const bottom = parts.bottoms[0];
   const shoe = parts.shoes[0];
   const jacket = parts.jackets[0];
   if (!top || !bottom || !shoe) return false;
-  const knit = isFineKnit(top) || (parts.tops.length === 0 && isZipLayer(top));
+  const knit = isFineKnit(top) || (parts.tops.length === 0 && isZipLayer(top)) || (widen && !stack && isPlainTee(top));
   if (!knit || isHeavySweater(top) || isHoodie(top) || isSweatshirt(top)) return false;
   const straightJean = isJeans(bottom) && !isRelaxedJeans(bottom) && !isDistressedJeans(bottom);
   if (!straightJean && !isCleanTrouser(bottom) && !isCleanPleatedWool(bottom)) return false;
@@ -487,13 +501,13 @@ function modernLook(parts: LookParts): boolean {
   return true;
 }
 
-function workwearLook(parts: LookParts): boolean {
+function workwearLook(parts: LookParts, widen: boolean): boolean {
   const top = topOf(parts);
   const bottom = parts.bottoms[0];
   const shoe = parts.shoes[0];
   const jacket = parts.jackets[0];
   if (!top || !bottom || !shoe) return false;
-  if (!isWorkwearTop(top)) return false;
+  if (!isWorkwearTop(top) && !(widen && isPlainTee(top))) return false;
   if (isSneaker(shoe) || isLoafer(shoe) || !isBrownLeatherBoot(shoe)) return false;
   if (isPleatedDressTrouser(bottom)) return false;
   if (!isJeans(bottom) && !isCords(bottom)) return false;
@@ -535,32 +549,44 @@ export function lookFitsFamily(
   family: StyleFamily,
   slotOfPiece: SlotReader = defaultFamilySlot,
   weatherF?: number,
+  options?: FamilyFitOptions,
 ): boolean {
   let reader = READERS.get(slotOfPiece);
   if (reader === undefined) {
     reader = ++readerIds;
     READERS.set(slotOfPiece, reader);
   }
-  /* A cold reading is a different verdict from a warm one. No reading stays the blazer rule. */
+  /* A cold reading is a different verdict from a warm one. No reading stays the blazer rule.
+     Widening is a separate verdict, and only when the caller asks for it. */
   const gate = coldDressOuterWeather(weatherF) ? "cold" : "base";
-  return piecesMemo(pieces, `family:${family}:${reader}:${gate}`, (list) => lookFitsFamilyUncached(list, family, slotOfPiece, weatherF));
+  const wide = options?.widen ? ":wide" : "";
+  return piecesMemo(pieces, `family:${family}:${reader}:${gate}${wide}`, (list) =>
+    lookFitsFamilyUncached(list, family, slotOfPiece, weatherF, options),
+  );
 }
 
-function lookFitsFamilyUncached(pieces: Garment[], family: StyleFamily, slotOfPiece: SlotReader, weatherF?: number): boolean {
+function lookFitsFamilyUncached(
+  pieces: Garment[],
+  family: StyleFamily,
+  slotOfPiece: SlotReader,
+  weatherF?: number,
+  options?: FamilyFitOptions,
+): boolean {
   const corrected = pieces.map(garmentForFamily);
   if (linenWithFlannel(corrected)) return false;
   const parts = partsOf(corrected, slotOfPiece);
   if (!parts || !oneCore(parts)) return false;
   const cold = coldDressOuterWeather(weatherF);
+  const widen = options?.widen === true;
   switch (family) {
     case "streetwear":
       return streetwearLook(parts);
     case "preppy":
-      return preppyLook(parts, cold);
+      return preppyLook(parts, cold, widen);
     case "modern":
-      return modernLook(parts);
+      return modernLook(parts, widen);
     case "workwear":
-      return workwearLook(parts);
+      return workwearLook(parts, widen);
     case "tailored":
       return tailoredLook(parts, cold);
     default: {
@@ -571,8 +597,15 @@ function lookFitsFamilyUncached(pieces: Garment[], family: StyleFamily, slotOfPi
 }
 
 /** A piece the draw may use while building this family. A locked piece is the caller's exception. */
-export function pieceCanJoin(g: Garment, family: StyleFamily, slot: string | null, weatherF?: number): boolean {
+export function pieceCanJoin(
+  g: Garment,
+  family: StyleFamily,
+  slot: string | null,
+  weatherF?: number,
+  options?: FamilyFitOptions,
+): boolean {
   const piece = garmentForFamily(g);
+  const widen = options?.widen === true;
   const worn = slot ?? defaultFamilySlot(piece);
   if (worn === "accessory" || worn === null) return false;
   if (worn === "footwear") {
@@ -598,7 +631,7 @@ export function pieceCanJoin(g: Garment, family: StyleFamily, slot: string | nul
       if (family === "streetwear") return isRelaxedJeans(piece) || isDistressedJeans(piece);
       return family === "workwear";
     }
-    if (isCleanTrouser(piece)) return family === "modern";
+    if (isCleanTrouser(piece)) return family === "modern" || (widen && family === "preppy");
     return false;
   }
   if (isOvershirt(piece)) return family === "streetwear" || family === "modern";
@@ -618,6 +651,7 @@ export function pieceCanJoin(g: Garment, family: StyleFamily, slot: string | nul
   }
   if (isStreetwearTop(piece)) return family === "streetwear";
   if (isWorkwearTop(piece)) return family === "workwear";
+  if (widen && isPlainTee(piece)) return family === "modern" || family === "workwear";
   if (isCollaredShirt(piece) || /\bpolos?\b|\bgingham\b|\bcamp\b/.test(text(piece))) {
     return family === "preppy" || family === "tailored";
   }

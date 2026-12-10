@@ -6,8 +6,10 @@
 import { rowWays, visibleDetectors, warmCellBook, weekRotationRow, type Way } from "./detectors.ts";
 import { pickDropIds, type PickOpts, type PickResult, type PickState } from "./drop-pick.ts";
 import { buildReshuffleRow, buildWeek } from "./lookbook.ts";
+import { bookSupply } from "./lookbook-supply.ts";
 import type { Rotation } from "./rotation.ts";
 import { familyLookBlocked } from "./style.ts";
+import { isStyleFamily } from "./style-family.ts";
 import type { TasteMemory } from "./taste.ts";
 import type { Garment, Look, Occasion, Season, WeatherSnap } from "./types.ts";
 import type { House } from "./houses.ts";
@@ -24,7 +26,7 @@ export type WeekJobResult = {
   waived: string[][];
 };
 
-export type IdeaRowsResult = { ways: Way[]; shown: Way[] };
+export type IdeaRowsResult = { ways: Way[]; shown: Way[]; book?: string[][] };
 
 type CountPairs = [string, number][];
 
@@ -71,6 +73,11 @@ export type EngineJob =
         stuck?: string[];
         pin: string | null;
         shoePrior: { cards: number; sneakers: number };
+        /** Week-card ids, in order. The book seeds from these, then the idea rows. */
+        seed?: string[][];
+        taste?: TasteMemory;
+        /** True when weatherF is a measured reading or a frozen high, not a season bucket. */
+        measured?: boolean;
       };
     }
   | { kind: "warmCellBook"; garments: Garment[]; season: Season; weatherF?: number; conditions?: Conditions }
@@ -109,6 +116,43 @@ function blockedWeek(garments: Garment[], occasion: string, season: Season | str
     highF: conditions?.highF,
     taste,
   });
+}
+
+function ideaLooks(shown: readonly Way[], occasion: string): Garment[][] {
+  return shown.flatMap((way) => {
+    const lists = (way.looks as Partial<Record<string, Garment[][] | undefined>>)[occasion];
+    return lists ?? [];
+  });
+}
+
+/**
+ * The family's book, computed here so the worker and the inline fallback share it.
+ * Undefined when the chapter is not a style family.
+ */
+function familyBook(garments: Garment[], row: Extract<EngineJob, { kind: "ideaRows" }>["row"], shown: readonly Way[]): string[][] | undefined {
+  const occasion = String(row.occasion);
+  if (!isStyleFamily(occasion)) return undefined;
+  const byId = new Map(garments.map((g) => [g.id, g]));
+  const seeded = (row.seed ?? [])
+    .map((ids) => ids.map((id) => byId.get(id)).filter((g): g is Garment => Boolean(g)))
+    .filter((look) => look.length >= 3);
+  const high = row.conditions?.highF;
+  const weather: WeatherSnap = {
+    f: typeof row.weatherF === "number" ? row.weatherF : typeof high === "number" ? high : 68,
+    label: "Lookbook",
+    code: 0,
+    ...(row.measured || typeof high === "number" ? { measured: true as const } : {}),
+    ...(typeof high === "number" ? { highF: high } : {}),
+    ...(typeof row.conditions?.wet === "boolean" ? { wet: row.conditions.wet } : {}),
+    ...(typeof row.conditions?.windy === "boolean" ? { windy: row.conditions.windy } : {}),
+  };
+  const supplied = bookSupply(garments, occasion, weather, {
+    season: (row.season || "fall") as Season,
+    taste: row.taste,
+    seed: [...seeded, ...ideaLooks(shown, occasion)],
+    widen: true,
+  });
+  return supplied.looks.map((look) => look.map((g) => g.id));
 }
 
 /** The empty "Your usual" row a blocked winter family already returns. */
@@ -157,7 +201,8 @@ export function runEngineJob(job: EngineJob): PickResult | WeekJobResult | IdeaR
     case "ideaRows": {
       if (blockedWeek(job.garments, job.row.occasion, job.row.season, job.row.weatherF, job.row.conditions)) {
         const way = emptyUsual(String(job.row.occasion), String(job.row.season));
-        return { ways: [way], shown: [way] };
+        const book = familyBook(job.garments, job.row, [way]);
+        return book !== undefined ? { ways: [way], shown: [way], book } : { ways: [way], shown: [way] };
       }
       const found = visibleDetectors(job.garments, job.detect);
       const shown = rowWays(found, job.garments, {
@@ -175,7 +220,8 @@ export function runEngineJob(job: EngineJob): PickResult | WeekJobResult | IdeaR
         pin: job.row.pin,
         shoePrior: job.row.shoePrior,
       });
-      return { ways: found, shown };
+      const book = familyBook(job.garments, job.row, shown);
+      return book !== undefined ? { ways: found, shown, book } : { ways: found, shown };
     }
     case "warmCellBook":
       warmCellBook(job.garments, job.season, job.weatherF, job.conditions);

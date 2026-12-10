@@ -25,6 +25,7 @@ import { readGarment, readPool } from "./garment-read.ts";
 import { livePool } from "./rack.ts";
 import { familyHasNoLegalJacket } from "./family-jacket.ts";
 import { dressOuterTempF, garmentForFamily, isStyleFamily, pieceCanJoin, type StyleFamily } from "./style-family.ts";
+import { WEATHER_THRESHOLDS } from "./weather-core.ts";
 import { onlyTopIsUntucked } from "./tuck.ts";
 import { pieceVetoIds, type TasteMemory } from "./taste.ts";
 import {
@@ -462,6 +463,16 @@ export function occasionFails(pieces: Garment[], occasion: Occasion, f?: number)
  * only top below 55°F while the closet owns a knit. The old per-piece "warmth 2 in winter"
  * nudge is not a rule: the jacket rules (XC-SEA-2, JKT-COV-2) judge the upper body's warmth.
  */
+
+/**
+ * A winter day whose high is at or above the jacket gate's mild line. The outer layer
+ * then uses the fall warmth target, the same step jacketSeason already gives the jacket gate.
+ * Today's reroll drops the frozen high, so the measured reading stands in for it.
+ */
+export function mildWinter(season: Season | string, highF?: number): boolean {
+  return season === "winter" && typeof highF === "number" && Number.isFinite(highF) && highF >= WEATHER_THRESHOLDS.MILD_WINTER_F;
+}
+
 export function seasonFails(
   pieces: Garment[],
   season: Season,
@@ -482,7 +493,9 @@ export function seasonFails(
   }
   const slots = slotPieces(pieces);
   const outermost = (slots.outer ?? slots.mid ?? slots.top) as Garment | undefined;
-  if (outermost && Math.abs(outermost.warmth - target) >= 2) push("WARMTH-FIT");
+  const warmthReading = typeof highF === "number" && Number.isFinite(highF) ? highF : f;
+  const outerTarget = mildWinter(season, warmthReading) ? seasonWarmth("fall") : target;
+  if (outermost && Math.abs(outermost.warmth - outerTarget) >= 2) push("WARMTH-FIT");
   if (pieces.length >= 2 && !lookFitsSeason(pieces, season)) push("SEA-FIT");
   const measured = typeof highF === "number" ? highF : typeof f === "number" ? f : undefined;
   const coldTop = (measured !== undefined && measured < 50) || (measured === undefined && season === "winter");
@@ -826,7 +839,7 @@ export function familyLookBlocked(
     requireOuter: true,
     outers: keep(pool.filter(isOuterCandidate), false),
     tops: keep(pool.filter(isTopSlot), true),
-    season,
+    season: mildWinter(season, temp) ? "fall" : season,
     wet: opts.wet === true,
   });
 }
@@ -905,6 +918,11 @@ export type PickOpts = {
   requireOuter?: boolean;
   /** Rule checks the whole draw may spend before giving up (the hero-looks surface caps its search); unbounded by default, so the daily pick is exhaustive. */
   maxTries?: number;
+  /**
+   * Book supply only. Threaded into the family check for this draw.
+   * Today and the engine page leave it unset.
+   */
+  widen?: boolean;
   /** The rotation weights' inputs; today defaults to the clock's day. */
   today?: string;
   journal?: WeightCtx["journal"];
@@ -1032,6 +1050,7 @@ export function pickLookWith(garments: Garment[], opts: PickOpts): PickResultDet
     pool,
     taste,
     lockedIds: lockedSet,
+    ...(opts.widen ? { widen: true as const } : {}),
   };
   const weight = (g: Garment) => {
     if (lockedSet.has(g.id)) return 1;
@@ -1042,7 +1061,8 @@ export function pickLookWith(garments: Garment[], opts: PickOpts): PickResultDet
   const excluded = new Set(opts.excludeIds ?? []);
   const dressable = excluded.size ? pool.filter((g) => !excluded.has(g.id) || lockedSet.has(g.id)) : pool;
   const outerF = dressOuterTempF(opts.weather);
-  const inFamily = (g: Garment) => !family || lockedSet.has(g.id) || pieceCanJoin(g, family, slotOf(g), outerF);
+  const familyFit = opts.widen ? { widen: true as const } : undefined;
+  const inFamily = (g: Garment) => !family || lockedSet.has(g.id) || pieceCanJoin(g, family, slotOf(g), outerF, familyFit);
   const by = (test: (g: Garment) => boolean, required = true) => {
     const raw = dressable.filter((g) => test(g) && inFamily(g));
     const kept = raw.filter((g) => !vetoed.has(g.id) || lockedSet.has(g.id));
@@ -1241,7 +1261,7 @@ export function pickLookWith(garments: Garment[], opts: PickOpts): PickResultDet
       requireOuter: Boolean(opts.requireOuter),
       outers,
       tops,
-      season,
+      season: mildWinter(season, highF ?? measuredF) ? "fall" : season,
       wet: wetDay,
     })
   ) {

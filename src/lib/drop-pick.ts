@@ -37,6 +37,12 @@ export type PickDropExtra = {
   taste?: TasteMemory;
   /** The daily pick: the day's frozen bucket, so the clock is not an input. */
   season?: Season;
+  /** Pieces left out of this draw. A locked piece stays. */
+  excludeIds?: string[];
+  /** Book supply only. Today and the engine page leave it unset. */
+  widen?: boolean;
+  /** Rule-check budget for this one draw. */
+  maxTries?: number;
   /** The rotation weights' inputs. */
   today?: string;
   journal?: readonly Pick<WearEntry, "date" | "garmentIds" | "verdict">[];
@@ -96,6 +102,9 @@ export function pickDropWith(
     repeatPairs: extra.repeatPairs,
     salt: extra.salt ?? 1,
     excludeKeys: extra.excludeKeys,
+    excludeIds: extra.excludeIds,
+    ...(extra.widen ? { widen: true as const } : {}),
+    ...(extra.maxTries !== undefined ? { maxTries: extra.maxTries } : {}),
     minSlotChange: extra.skip ? 2 : 0,
     requireSilhouetteChange: Boolean(extra.skip),
     taste: extra.taste,
