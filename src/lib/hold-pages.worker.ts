@@ -1,6 +1,7 @@
 /**
  * One lookbook session in its own process, so the pairability cache starts empty.
- * The hold-pages test spawns this twice per chapter and compares the pages.
+ * The hold-pages test spawns this for the default draw: no partner-hold flag.
+ * A row is the week row, when it has cards, plus every idea row that has cards.
  */
 import { rotationEligible, rowWays, twinGroups, visibleDetectors, weekRotationRow } from "./detectors.ts";
 import { advanceRotation, emptyRotation, type Rotation } from "./rotation.ts";
@@ -13,7 +14,6 @@ const TODAY = "2026-10-14";
 const PAGES = 6;
 const occasion = process.argv[2] as Occasion;
 const season = process.argv[3] as Season;
-const partnerHold = process.argv[4] !== "off";
 
 const closet = CLOSET.map((g) => g.id);
 const eligible = rotationEligible(CLOSET, season).map((g) => g.id);
@@ -22,7 +22,7 @@ let stuck = new Set<string>();
 const cards: number[] = [];
 const rows: number[] = [];
 for (let n = 1; n <= PAGES; n += 1) {
-  const week = weekRotationRow(CLOSET, { occasion, season, rotation, cap: 8, today: TODAY, stuck, partnerHold });
+  const week = weekRotationRow(CLOSET, { occasion, season, rotation, cap: 8, today: TODAY, stuck });
   stuck = new Set(week.unpairable.map((g) => g.id));
   rotation = advanceRotation(rotation, {
     page: week.looks.map((look) => look.map((g) => g.id)),
@@ -40,13 +40,13 @@ for (let n = 1; n <= PAGES; n += 1) {
     today: TODAY,
     rotation,
     stuck,
-    partnerHold,
   });
-  const idea = ways.flatMap((way) => way.looks[occasion] ?? []);
-  cards.push(week.looks.length + idea.length);
-  rows.push(ways.length);
+  const idea = ways.filter((way) => (way.looks[occasion] ?? []).length > 0);
+  const ideaCards = idea.reduce((sum, way) => sum + (way.looks[occasion] ?? []).length, 0);
+  cards.push(week.looks.length + ideaCards);
+  rows.push((week.looks.length > 0 ? 1 : 0) + idea.length);
   rotation = advanceRotation(rotation, {
-    page: idea.map((look) => look.map((g) => g.id)),
+    page: idea.flatMap((way) => (way.looks[occasion] ?? []).map((look) => look.map((g) => g.id))),
     closet,
     eligible,
     stuck,
