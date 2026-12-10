@@ -12,26 +12,26 @@ export function useIdeaRows<W, S>(opts: {
   ready: boolean;
   inputs: readonly unknown[];
   deps: readonly unknown[];
-  build: () => { ways: W; shown: S } | Promise<{ ways: W; shown: S }>;
-}): { ways: W | null; shown: S | null; ready: boolean } {
+  build: () => { ways: W; shown: S; book?: string[][] } | Promise<{ ways: W; shown: S; book?: string[][] }>;
+}): { ways: W | null; shown: S | null; book: string[][] | null; ready: boolean } {
   const { ready, inputs, deps, build } = opts;
-  const [held, setHeld] = useState<{ inputs: readonly unknown[]; ways: W; shown: S } | null>(null);
+  const [held, setHeld] = useState<{ inputs: readonly unknown[]; ways: W; shown: S; book: string[][] | null } | null>(null);
 
   useEffect(() => {
     if (!ready) return;
     const snapshot = inputs;
     let cancelled = false;
-    const apply = (built: { ways: W; shown: S }) => {
-      if (!cancelled) setHeld({ inputs: snapshot, ways: built.ways, shown: built.shown });
+    const apply = (built: { ways: W; shown: S; book?: string[][] }) => {
+      if (!cancelled) setHeld({ inputs: snapshot, ways: built.ways, shown: built.shown, book: built.book ?? null });
     };
     const run = () => {
       if (cancelled) return;
       const built = build();
       if (built && typeof (built as Promise<unknown>).then === "function") {
-        void (built as Promise<{ ways: W; shown: S }>).then(apply).catch(() => undefined);
+        void (built as Promise<{ ways: W; shown: S; book?: string[][] }>).then(apply).catch(() => undefined);
         return;
       }
-      apply(built as { ways: W; shown: S });
+      apply(built as { ways: W; shown: S; book?: string[][] });
     };
     /* The worker is off the main thread, so the build posts at once. */
     run();
@@ -44,5 +44,5 @@ export function useIdeaRows<W, S>(opts: {
 
   const matched = Boolean(held && held.inputs.every((value, i) => Object.is(value, inputs[i])));
   const live = ready && matched && held ? held : null;
-  return { ways: live ? live.ways : null, shown: live ? live.shown : null, ready: Boolean(live) };
+  return { ways: live ? live.ways : null, shown: live ? live.shown : null, book: live ? live.book : null, ready: Boolean(live) };
 }
