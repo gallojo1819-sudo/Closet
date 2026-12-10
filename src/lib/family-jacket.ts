@@ -4,9 +4,10 @@
  * a new rule: WARMTH-FIT, JKT-COV-2 and JKT-WET-1 already fail those looks,
  * and none of those fails is waived.
  *
- * The outers are the ones the family already accepts. At 50F and under that
- * list includes a field, suede, or Harrington jacket for Preppy and Tailored
- * (style-family.ts). A light shell or a wet suede still fails here.
+ * The outers are the ones the family already accepts. Under the mild-winter
+ * line (55F) that list includes a field, suede, or Harrington jacket for
+ * Preppy and Tailored (style-family.ts). A light shell or a wet suede still
+ * fails here.
  */
 import { seasonWarmth, type Season } from "./season.ts";
 import { countsAsOuter, jacketInfo } from "./stylist/jackets.ts";

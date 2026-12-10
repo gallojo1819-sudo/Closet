@@ -21,6 +21,7 @@
 import { garmentMemo, piecesMemo } from "./garment-memo.ts";
 import { readGarment } from "./garment-read.ts";
 import type { Garment } from "./types.ts";
+import { WEATHER_THRESHOLDS } from "./weather-core.ts";
 
 export const STYLE_FAMILIES = ["streetwear", "preppy", "modern", "workwear", "tailored"] as const;
 
@@ -135,14 +136,28 @@ export function isBlazer(g: Garment): boolean {
 }
 
 /**
- * At this temperature and under, Preppy and Tailored may wear a field jacket,
- * a suede jacket, or a Harrington as the outer, alongside the blazers.
+ * Preppy and Tailored may wear a field jacket, a suede jacket, or a Harrington
+ * when the dress-outer temperature is strictly under this line. It is the
+ * engine's winter line (MILD_WINTER_F). 55F and warmer stays on blazers.
  * Owner ruling, 2026-12-10.
  */
-export const COLD_DRESS_OUTER_F = 50;
+export const COLD_DRESS_OUTER_F = WEATHER_THRESHOLDS.MILD_WINTER_F;
 
 export function coldDressOuterWeather(weatherF: number | undefined): boolean {
-  return typeof weatherF === "number" && Number.isFinite(weatherF) && weatherF <= COLD_DRESS_OUTER_F;
+  return typeof weatherF === "number" && Number.isFinite(weatherF) && weatherF < COLD_DRESS_OUTER_F;
+}
+
+/**
+ * The one temperature the cold-dress gate reads. A frozen daily high wins.
+ * Otherwise the measured reading. A bucket degree is not a reading.
+ */
+export function dressOuterTempF(
+  weather?: { highF?: number; f?: number; measured?: boolean } | null,
+): number | undefined {
+  const high = weather?.highF;
+  if (typeof high === "number" && Number.isFinite(high)) return high;
+  if (weather?.measured === true && typeof weather.f === "number" && Number.isFinite(weather.f)) return weather.f;
+  return undefined;
 }
 
 /**
@@ -506,9 +521,9 @@ function tailoredLook(parts: LookParts, cold: boolean): boolean {
 /**
  * The look is one top, one bottom, and one shoe, plus a jacket only when one
  * is present. A zip knit may be the layer instead of the jacket. Linen and
- * flannel never share a look. At 50F and under, Preppy and Tailored may wear
- * a field, suede, or Harrington jacket. Other season and weather rules are
- * not decided here.
+ * flannel never share a look. Under the mild-winter line (55F), Preppy and
+ * Tailored may wear a field, suede, or Harrington jacket. Other season and
+ * weather rules are not decided here.
  */
 /* One id per slot reader, so a memoised verdict is never read back under a different reader. */
 const READERS = new WeakMap<SlotReader, number>();

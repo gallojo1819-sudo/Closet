@@ -11,6 +11,7 @@ import { jacketHits, slotPieces } from "./stylist/jackets.ts";
 import { passesRules } from "./stylist/legal.ts";
 import { pickLook, slotOf } from "./style.ts";
 import {
+  dressOuterTempF,
   familyOfSavedLook,
   garmentForFamily,
   isStyleFamily,
@@ -340,7 +341,7 @@ describe("Joe's fall shape", () => {
   });
 });
 
-describe("cold dress jackets at 50F and under", () => {
+describe("cold dress jackets under 55F", () => {
   const field = piece({
     id: "g_field",
     name: "olive field jacket",
@@ -384,16 +385,21 @@ describe("cold dress jackets at 50F and under", () => {
 
   it("a cold Preppy or Tailored look may wear a field, suede, or Harrington jacket", () => {
     for (const jacket of [field, suede, harrington]) {
-      assert.equal(at("preppy", [oxford, chinos, loafers, jacket], 44), true, jacket.name);
-      assert.equal(at("preppy", [oxford, chinos, loafers, jacket], 50), true, jacket.name);
-      assert.equal(at("tailored", [oxford, pleated, loafers, jacket], 44), true, jacket.name);
-      assert.equal(at("preppy", [oxford, chinos, loafers, jacket], 51), false, jacket.name);
+      for (const f of [44, 50, 51, 52, 54]) {
+        assert.equal(at("preppy", [oxford, chinos, loafers, jacket], f), true, `${jacket.name} ${f}`);
+        assert.equal(at("tailored", [oxford, pleated, loafers, jacket], f), true, `${jacket.name} ${f}`);
+      }
+      assert.equal(at("preppy", [oxford, chinos, loafers, jacket], 55), false, jacket.name);
+      assert.equal(at("tailored", [oxford, pleated, loafers, jacket], 55), false, jacket.name);
       assert.equal(at("tailored", [oxford, pleated, loafers, jacket], 58), false, jacket.name);
       assert.equal(fits("preppy", [oxford, chinos, loafers, jacket]), false, jacket.name);
     }
     assert.equal(at("preppy", [crew, chinos, loafers, field], 44), true);
     assert.equal(at("preppy", [oxford, chinos, loafers, chore], 44), false);
     assert.equal(at("tailored", [oxford, pleated, loafers, chore], 44), false);
+    assert.equal(dressOuterTempF({ highF: 55, f: 51, measured: true }), 55);
+    assert.equal(dressOuterTempF({ f: 52, measured: true }), 52);
+    assert.equal(dressOuterTempF({ f: 44, measured: false }), undefined);
   });
 
   it("the four kept rules still block", () => {

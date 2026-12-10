@@ -116,7 +116,7 @@ export function isLongSleeveTop(g: Garment): boolean {
 export type OccasionGateOptions = {
   /** Weekday admits any long-sleeve top (isLongSleeveTop), not only oxfords, polos and knits. The rotation rows and Today use this; the engine's stored rows do not. */
   wideWeekdayTops?: boolean;
-  /** Passed into the family rule. At 50F and under, Preppy and Tailored may wear a field, suede, or Harrington jacket. */
+  /** Passed into the family rule. Under 55F, Preppy and Tailored may wear a field, suede, or Harrington jacket. */
   weatherF?: number;
 };
 

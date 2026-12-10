@@ -1,10 +1,10 @@
 /**
  * A family with no jacket this weather returns the same empty ids the full
- * search returned, without spending the wide pass. At 50F and under, Preppy
- * and Tailored may wear a field, suede, or Harrington jacket, so a cold
- * reading lands a look. With none of those jackets left, the bail-out still
- * returns empty. Families that have a jacket keep the ids the search found
- * on c64e9f96 above 50F.
+ * search returned, without spending the wide pass. Under 55F, Preppy and
+ * Tailored may wear a field, suede, or Harrington jacket, so a cold reading
+ * lands a look. 55F does not. With none of those jackets left, the bail-out
+ * still returns empty. Families that have a jacket keep the ids the search
+ * found on c64e9f96 at 58F and 65F.
  */
 import { register } from "node:module";
 import assert from "node:assert/strict";
@@ -13,6 +13,7 @@ import { mock, describe, it } from "node:test";
 import { pickDropIds } from "./drop-pick.ts";
 import { livePool } from "./rack.ts";
 import { isColdDressJacket } from "./style-family.ts";
+import { seasonFromWeather } from "./season.ts";
 import { ruleHits } from "./stylist/legal.ts";
 import { emptyTaste } from "./taste.ts";
 import type { Garment, StyleFamily } from "./types.ts";
@@ -38,14 +39,30 @@ describe("family weather bail", () => {
   it("preppy and tailored at a cold reading land a field, suede, or Harrington jacket", () => {
     const byId = new Map(garments.map((g) => [g.id, g]));
     for (const family of ["preppy", "tailored"] as const) {
-      for (const f of [30, 44.4]) {
+      for (const f of [30, 44.4, 51, 52, 54]) {
         const row = pick(family, f);
         const pieces = row.ids.map((id) => byId.get(id)).filter((g): g is Garment => Boolean(g));
         const names = pieces.map((g) => g.name).join(" · ");
         assert.ok(row.ids.length >= 4, `${family} ${f} ${names}`);
         assert.equal(row.noJacket, false, `${family} ${f}`);
         assert.ok(pieces.some(isColdDressJacket), `${family} ${f} ${names}`);
-        assert.deepEqual(ruleHits(pieces, { occasion: family, season: "winter", weatherF: f }).hard, [], `${family} ${f} ${names}`);
+        assert.deepEqual(
+          ruleHits(pieces, { occasion: family, season: seasonFromWeather(f), weatherF: f }).hard,
+          [],
+          `${family} ${f} ${names}`,
+        );
+      }
+    }
+  });
+
+  it("55F does not admit a cold dress jacket", () => {
+    const byId = new Map(garments.map((g) => [g.id, g]));
+    for (const family of ["preppy", "tailored"] as const) {
+      const row = pick(family, 55);
+      const pieces = row.ids.map((id) => byId.get(id)).filter((g): g is Garment => Boolean(g));
+      assert.equal(pieces.some(isColdDressJacket), false, `${family} ${pieces.map((g) => g.name).join(" · ")}`);
+      if (pieces.length) {
+        assert.deepEqual(ruleHits(pieces, { occasion: family, season: seasonFromWeather(55), weatherF: 55 }).hard, []);
       }
     }
   });
