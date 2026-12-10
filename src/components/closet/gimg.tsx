@@ -96,8 +96,9 @@ export function GarmentImg({
   const direct =
     directPhoto(garment.cutoutSrc) || directPhoto(garment.imageSrc);
   const src = !show ? "" : thumb ? thumbSrc || direct : fullSrc || thumbSrc || direct;
+  const stableKey = `${garment.id}:${thumb ? thumbKey || garment.cutoutSrc || "" : fullKey || garment.cutoutSrc || ""}`;
   const near = useNearViewport(eager);
-  const uniform = useUniformPhoto(src, derivedCategory(garment), { eager, near: near.near });
+  const uniform = useUniformPhoto(src, derivedCategory(garment), { eager, near: near.near, cacheKey: stableKey });
   const node = useRef<HTMLElement | null>(null);
   const phoneOnly = isIdbKey(garment.cutoutSrc) || isIdbKey(garment.imageSrc);
   const showChip =

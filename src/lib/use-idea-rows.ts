@@ -28,7 +28,7 @@ export function useIdeaRows<W, S>(opts: {
       if (cancelled) return;
       const built = build();
       if (built && typeof (built as Promise<unknown>).then === "function") {
-        void (built as Promise<{ ways: W; shown: S }>).then(apply);
+        void (built as Promise<{ ways: W; shown: S }>).then(apply).catch(() => undefined);
         return;
       }
       apply(built as { ways: W; shown: S });

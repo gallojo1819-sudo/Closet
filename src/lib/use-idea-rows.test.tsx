@@ -91,4 +91,33 @@ describe("idea rows once per open", () => {
     console.log("once-per-open", JSON.stringify({ mounted, ranked, equalArrays, occasion, redress }));
     root.unmount();
   });
+
+  it("a failing build does not reject the page", async () => {
+    const errors: unknown[] = [];
+    const onError = (err: unknown) => {
+      errors.push(err);
+    };
+    process.on("unhandledRejection", onError);
+    const host = hostElement();
+    const root = createRoot(host as unknown as Element);
+    function Failing() {
+      const rows = useIdeaRows({
+        ready: true,
+        inputs: ["closet"],
+        deps: [0],
+        build: () => Promise.reject(new Error("worker down")),
+      });
+      return createElement("p", null, rows.ready ? "ready" : "pending");
+    }
+    await act(async () => {
+      root.render(createElement(Failing));
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(host.textContent).toBe("pending");
+    expect(errors).toEqual([]);
+    process.off("unhandledRejection", onError);
+    root.unmount();
+  });
 });

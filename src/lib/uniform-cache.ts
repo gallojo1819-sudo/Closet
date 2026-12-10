@@ -16,9 +16,13 @@ function open(): Promise<IDBDatabase | null> {
   if (opening) return opening;
   if (typeof indexedDB === "undefined") return (opening = Promise.resolve(null));
   opening = new Promise((resolve) => {
-    const req = indexedDB.open(DB_NAME, 1);
+    const req = indexedDB.open(DB_NAME, 2);
     req.onupgradeneeded = () => {
-      if (!req.result.objectStoreNames.contains(STORE)) req.result.createObjectStore(STORE, { keyPath: "key" });
+      const db = req.result;
+      const store = db.objectStoreNames.contains(STORE)
+        ? req.transaction!.objectStore(STORE)
+        : db.createObjectStore(STORE, { keyPath: "key" });
+      if (!store.indexNames.contains("at")) store.createIndex("at", "at");
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => resolve(null);
@@ -46,10 +50,14 @@ export async function writeUniform(key: string, blob: Blob): Promise<void> {
     const tx = db.transaction(STORE, "readwrite");
     const store = tx.objectStore(STORE);
     store.put({ key, at: Date.now(), blob } satisfies Row);
-    const all = store.getAll();
-    all.onsuccess = () => {
-      const rows = ((all.result as Row[]) ?? []).slice().sort((a, b) => b.at - a.at);
-      for (const row of rows.slice(KEEP)) store.delete(row.key);
+    const keys = store.index("at").getAllKeys();
+    keys.onsuccess = () => {
+      const ordered = (keys.result as IDBValidKey[]) ?? [];
+      const extra = ordered.length - KEEP;
+      for (let i = 0; i < extra; i += 1) {
+        const old = ordered[i];
+        if (old !== undefined) store.delete(old);
+      }
     };
     tx.oncomplete = () => resolve();
     tx.onerror = () => resolve();

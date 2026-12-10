@@ -3,6 +3,7 @@
  * search returned, without spending the wide pass. Families that have a
  * jacket keep the ids the search found on c64e9f96.
  */
+import { register } from "node:module";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { mock, describe, it } from "node:test";
@@ -10,6 +11,8 @@ import { pickDropIds } from "./drop-pick.ts";
 import { livePool } from "./rack.ts";
 import { emptyTaste } from "./taste.ts";
 import type { Garment, StyleFamily } from "./types.ts";
+
+register(new URL("../../scripts/ts-ext.mjs", import.meta.url), { parentURL: import.meta.url });
 
 const NOW = Date.parse("2026-11-14T20:00:00.000Z");
 mock.timers.enable({ apis: ["Date"], now: NOW });
@@ -47,5 +50,40 @@ describe("family weather bail", () => {
     assert.equal(pick("preppy", 58).noJacket, false);
     assert.deepEqual(pick("tailored", 65).ids, ["g_7z48xpoqh5tx", "g_lad85rg9nxs3", "g_8nrtffa2s13s", "g_juk45cokjxxy"]);
     assert.equal(pick("tailored", 65).noJacket, false);
+  });
+
+  it("an empty family reroll keeps the real weather on the drop", async () => {
+    const { useCloset } = await import("./store.ts");
+    const { todayNY } = await import("./utils.ts");
+    const weather = { f: 44.4, label: "Cool", code: 1, measured: true as const, highF: 44.4 };
+    const ids = ["g_dsqnx6ckt81v", "g_zw51yaqdsx0q", "g_fzekzikyrf50"];
+    useCloset.setState({
+      garments,
+      journal: [],
+      looks: [],
+      thisWeek: [],
+      hydrated: true,
+      drop: {
+        date: todayNY(),
+        garmentIds: ids,
+        worn: false,
+        verdict: "pending",
+        occasion: "streetwear",
+        weather,
+      },
+    });
+    const wrote = useCloset.getState().rerollDrop(weather, "preppy");
+    assert.equal(wrote, false);
+    const drop = useCloset.getState().drop;
+    assert.deepEqual(drop?.weather, weather);
+    assert.equal(drop?.lockNote, "No Preppy look for this weather today");
+    assert.deepEqual(drop?.garmentIds, ids);
+  });
+
+  it("rerollDropAsync resolves when the pick throws", async () => {
+    const { useCloset } = await import("./store.ts");
+    useCloset.setState({ garments: undefined as never, drop: null, journal: [], looks: [], thisWeek: [] });
+    const wrote = await useCloset.getState().rerollDropAsync({ f: 44, label: "Cool", code: 1 }, "preppy");
+    assert.equal(wrote, false);
   });
 });

@@ -1,25 +1,12 @@
 /**
- * Saved engine rows are keyed by this hash of the engine sources, not by the
- * deploy commit. A deploy that does not touch these files keeps the cache.
- * Any change to one of them misses.
- *
- * The list is the engine the Lookbook and Today chips run: the pick, the
- * rotation, the family rules, and the detectors. Routes, components and tests
- * are not part of it.
+ * Saved engine rows are keyed by a hash of every file the engine worker
+ * actually imports, including rule JSON. A deploy that does not touch those
+ * files keeps the cache. Routes, components and tests are not part of it.
  */
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join, normalize } from "node:path";
 
-export const ENGINE_SOURCE_PATHS = [
-  "src/lib/rotation.ts",
-  "src/lib/style.ts",
-  "src/lib/style-family.ts",
-  "src/lib/detectors/behavior.ts",
-  "src/lib/detectors/cells.ts",
-  "src/lib/detectors/detect.ts",
-  "src/lib/detectors/ideas.ts",
-  "src/lib/detectors/layer-pass.ts",
-  "src/lib/detectors/palette.ts",
-  "src/lib/detectors/usual.ts",
-] as const;
+const FROM_RE = /(?:from|import)\s*(?:\(\s*)?["']([^"']+)["']/g;
 
 /** 53-bit string hash (cyrb53), the same mix engine-store uses for row keys. */
 function hash53(s: string, seed: number): string {
@@ -43,4 +30,60 @@ export function hashEngineSources(files: readonly { path: string; text: string }
   const sorted = [...files].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   const body = sorted.map((file) => `${file.path}\n${file.text}`).join("\n\0\n");
   return `${hash53(body, 1)}${hash53(body, 2)}`;
+}
+
+/** Import specifiers in a source file, including JSON. */
+export function importSpecifiers(text: string): string[] {
+  const out: string[] = [];
+  for (const match of text.matchAll(FROM_RE)) {
+    const spec = match[1];
+    if (spec) out.push(spec);
+  }
+  return out;
+}
+
+function asPosix(path: string): string {
+  return path.split("\\").join("/");
+}
+
+/** Resolve a relative or `@/` specifier to a repo path, or null for a package. */
+export function resolveEngineSpecifier(root: string, fromFile: string, spec: string): string | null {
+  if (!spec.startsWith(".") && !spec.startsWith("@/")) return null;
+  const base = spec.startsWith("@/")
+    ? join(root, "src", spec.slice(2))
+    : join(root, dirname(fromFile), spec);
+  const candidates = spec.match(/\.(ts|tsx|json|mjs|js)$/)
+    ? [base]
+    : [`${base}.ts`, `${base}.tsx`, `${base}.json`, join(base, "index.ts"), join(base, "index.tsx")];
+  for (const candidate of candidates) {
+    if (!existsSync(candidate)) continue;
+    const rel = asPosix(normalize(candidate.slice(root.length)).replace(/^\//, ""));
+    if (rel.endsWith(".test.ts") || rel.endsWith(".test.tsx")) return null;
+    return rel;
+  }
+  return null;
+}
+
+/**
+ * Every engine file reached from `entry`, plus the JSON those files import.
+ * Tests are left out. The walk is the list the build hashes.
+ */
+export function engineSourceClosure(root: string, entry = "src/lib/engine-jobs.ts"): string[] {
+  const seen = new Set<string>();
+  const queue = [entry];
+  while (queue.length) {
+    const rel = queue.pop();
+    if (!rel || seen.has(rel)) continue;
+    if (rel.endsWith(".test.ts") || rel.endsWith(".test.tsx")) continue;
+    const abs = join(root, rel);
+    if (!existsSync(abs)) continue;
+    seen.add(rel);
+    if (!rel.endsWith(".ts") && !rel.endsWith(".tsx")) continue;
+    const text = readFileSync(abs, "utf8");
+    for (const spec of importSpecifiers(text)) {
+      const next = resolveEngineSpecifier(root, rel, spec);
+      if (next && !seen.has(next)) queue.push(next);
+    }
+  }
+  return [...seen].sort();
 }

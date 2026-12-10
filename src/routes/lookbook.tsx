@@ -311,9 +311,11 @@ function LookbookPage() {
   const [rowSalt, setRowSalt] = useState(0);
   useEffect(() => {
     let cancel = false;
-    void runInEngine({ kind: "warmCellBook", garments, season, weatherF: pageWeather, conditions: pageConditions }).then(() => {
-      if (cancel) return;
-    });
+    void runInEngine({ kind: "warmCellBook", garments, season, weatherF: pageWeather, conditions: pageConditions })
+      .then(() => {
+        if (cancel) return;
+      })
+      .catch(() => undefined);
     return () => {
       cancel = true;
     };
@@ -552,14 +554,35 @@ function LookbookPage() {
         if (stamp !== rowEpoch.current || engineStamp !== engineEpoch.current || weekDone.current !== engineStamp) {
           return heldRows.current;
         }
+        const rebound = result.shown.map((way) => ({
+          ...way,
+          pieces: way.pieces.map((g) => byId.get(g.id)).filter((g): g is Garment => Boolean(g)),
+          looks: Object.fromEntries(
+            Object.entries(way.looks).map(([key, lists]) => [
+              key,
+              (lists ?? []).map((look) => look.map((g) => byId.get(g.id)).filter((g): g is Garment => Boolean(g))),
+            ]),
+          ) as Way["looks"],
+        }));
+        const ways = result.ways.map((way) => ({
+          ...way,
+          pieces: way.pieces.map((g) => byId.get(g.id)).filter((g): g is Garment => Boolean(g)),
+          looks: Object.fromEntries(
+            Object.entries(way.looks).map(([key, lists]) => [
+              key,
+              (lists ?? []).map((look) => look.map((g) => byId.get(g.id)).filter((g): g is Garment => Boolean(g))),
+            ]),
+          ) as Way["looks"],
+        }));
         recordPage(
-          result.shown.flatMap((way) => {
+          rebound.flatMap((way) => {
             const cards = (way.looks as Partial<Record<string, Garment[][]>>)[occasion] ?? [];
             return cards.map((look) => look.map((g) => g.id));
           }),
         );
-        heldRows.current = result;
-        return result;
+        const next = { ways, shown: rebound };
+        heldRows.current = next;
+        return next;
       });
     },
   });

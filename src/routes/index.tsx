@@ -25,7 +25,7 @@ import { assistantConditions, pageJacketWeather } from "@/lib/jacket-weather";
 import { todaySeasonBucket } from "@/lib/today-season";
 import { rackCanDress, weekStripDays } from "@/lib/lookbook";
 import { engineCacheReady } from "@/lib/engine-cache";
-import { seasonChipRow, seasonControlLabel, seasonFromWeather, weatherForSeason } from "@/lib/season";
+import { seasonFromWeather } from "@/lib/season";
 import { useAccount } from "@/lib/cloud/account";
 import { EMPTY_DEVICE_COPY } from "@/lib/cloud/copy";
 import { livePool } from "@/lib/rack";
@@ -36,7 +36,7 @@ import { useCloset } from "@/lib/store";
 import { useTuckHabits } from "@/lib/use-tuck-habits";
 import { writeStylistPage } from "@/lib/stylist-page";
 import { useIsClient } from "@/lib/use-client";
-import { isStyleFamily, OCCASIONS, type Garment, type Look, type Season, type StyleFamily } from "@/lib/types";
+import { isStyleFamily, OCCASIONS, occasionLabel, type Garment, type Look, type StyleFamily } from "@/lib/types";
 import { cn, formatLongDate, lastDays, todayNY, weekdayLetter } from "@/lib/utils";
 
 export const Route = createFileRoute("/")({ component: Today });
@@ -67,7 +67,6 @@ function Today() {
   const [dressed, setDressed] = useState<Look | null>(null);
   const [landing, setLanding] = useState(false);
   const [familyPick, setFamilyPick] = useState<StyleFamily | null>(null);
-  const [seasonChip, setSeasonChip] = useState<"auto" | Season>("auto");
   /* The date is the reader's, so the server leaves it blank rather than guess a time zone. */
   const isClient = useIsClient();
   const dateLine = isClient ? formatLongDate() : "";
@@ -170,10 +169,11 @@ function Today() {
     family != null &&
     drop?.date === today &&
     drop.occasion === family &&
-    drop.lockNote === `No ${family} look for this weather today`;
+    drop.lockNote === `No ${occasionLabel(family)} look for this weather today`;
   const cardPieces = useMemo(() => (weatherEmpty ? [] : shown), [weatherEmpty, shown]);
-  const lookName =
-    cardPieces.length === 0
+  const lookName = weatherEmpty
+    ? `No ${occasionLabel(family)} look for this weather today`
+    : cardPieces.length === 0
       ? "Nothing on the rack"
       : cardPieces.length === 1
         ? pieceLabel(cardPieces[0]!, garments)
@@ -264,25 +264,7 @@ function Today() {
 
   const setFamily = (next: StyleFamily) => {
     setFamilyPick(next);
-    setSeasonChip("auto");
-    void rerollDropAsync(weather, next, drop?.garmentIds);
-  };
-  const askSeason = (next: "auto" | Season) => {
-    if (!family) return;
-    setSeasonChip(next);
-    if (next === "auto") {
-      void rerollDropAsync(weather, family, drop?.garmentIds);
-      return;
-    }
-    const bucket = weatherForSeason(next);
-    void rerollDropAsync(
-      { f: bucket.f, label: bucket.label, code: bucket.code, measured: true, highF: bucket.f },
-      family,
-      drop?.garmentIds,
-      undefined,
-      undefined,
-      next,
-    );
+    void rerollDropAsync(weather, next, drop?.garmentIds).catch(() => undefined);
   };
 
   const owned = garments.filter((g) => !g.archived);
@@ -474,36 +456,9 @@ function Today() {
             <TuckNote d={todayTuck} lead={leadTop(shown)} className="mt-1" />
             <p className="mt-3 text-sm text-ink-soft leading-relaxed">{note}</p>
             {weatherEmpty ? (
-              <div data-family-weather-empty className="mt-4 space-y-3">
-                <p className="text-sm text-ink">No {family} look for this weather today</p>
-                <div className="flex flex-wrap items-center gap-2" data-season-control>
-                  <button
-                    type="button"
-                    aria-pressed={seasonChip === "auto"}
-                    onClick={() => askSeason("auto")}
-                    className={cn(
-                      "micro whitespace-nowrap border px-3 py-2",
-                      seasonChip === "auto" ? "border-ink bg-ink text-paper" : "border-hairline text-ink-soft",
-                    )}
-                  >
-                    {seasonControlLabel("auto", new Date(), weather?.f)}
-                  </button>
-                  {seasonChipRow(seasonChip, seasonFromWeather(weather?.f)).map((s) => (
-                    <button
-                      key={s.id}
-                      type="button"
-                      aria-pressed={seasonChip === s.id}
-                      onClick={() => askSeason(s.id)}
-                      className={cn(
-                        "micro border px-3 py-2",
-                        seasonChip === s.id ? "border-ink bg-ink text-paper" : "border-hairline text-ink-soft",
-                      )}
-                    >
-                      {s.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
+              <p className="mt-3 text-sm text-ink" data-family-weather-empty>
+                No {occasionLabel(family)} look for this weather today
+              </p>
             ) : null}
             {jacketDraft?.warning ? (
               <p className="mt-2 text-sm text-ink" data-weather-warned>

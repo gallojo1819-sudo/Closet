@@ -1,6 +1,6 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { ENGINE_SOURCE_PATHS, hashEngineSources } from "./src/lib/engine-version.ts";
+import { engineSourceClosure, hashEngineSources } from "./src/lib/engine-version.ts";
 import type { Plugin } from "vite";
 import { defineConfig } from "vite";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
@@ -145,7 +145,7 @@ function authPopupPlugin(): Plugin {
 
 /** Content hash of the engine sources. Deploys that leave those files alone keep the cache. */
 function engineSourceCommit(root: string): string {
-  const files = ENGINE_SOURCE_PATHS.map((path) => ({
+  const files = engineSourceClosure(root).map((path) => ({
     path,
     text: readFileSync(join(root, path), "utf8"),
   }));

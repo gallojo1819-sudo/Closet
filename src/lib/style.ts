@@ -18,7 +18,7 @@ import { lastDays, todayISO, todayNY } from "./utils.ts";
 import { garmentMemo, piecesMemo } from "./garment-memo.ts";
 import { isLinenCampPiece, isOvercoatPiece, lookFitsSeason, pieceFitsSeason, seasonFromWeather, seasonWarmth, type Season } from "./season.ts";
 import { cardiganPiece, nonCollaredKnit, thinSoloTop } from "./outfit-rules.ts";
-import { countsAsOuter, jacketInfo, jeansWithBlazer, slotPieces, wearSlot } from "./stylist/jackets.ts";
+import { countsAsOuter, jacketInfo, jacketRequired, jeansWithBlazer, slotPieces, wearSlot } from "./stylist/jackets.ts";
 import { JACKET_COVER_IDS, needsJacketOnly, pieceRuleFails, relaxTiers, ruleFails, type RuleCtx } from "./stylist/legal.ts";
 import { wordsCategory } from "./camera-tag.ts";
 import { readGarment, readPool } from "./garment-read.ts";
@@ -791,6 +791,44 @@ export function silhouetteKey(ids: string[], garments: Garment[], occasion?: Occ
 export function isOuterCandidate(g: Garment): boolean {
   if (jacketInfo(g).outerEligible) return true;
   return slotOf(g) === "outerwear" && isTrueOuter(g);
+}
+
+/**
+ * The same jacket-weather check the Today pick uses, for a Lookbook chapter
+ * with nothing locked. True only when a required jacket cannot face this weather.
+ */
+export function familyLookBlocked(
+  garments: Garment[],
+  opts: {
+    occasion: string;
+    season: Season | string;
+    weatherF?: number;
+    wet?: boolean;
+    highF?: number;
+    taste?: TasteMemory;
+  },
+): boolean {
+  const family = isStyleFamily(opts.occasion) ? opts.occasion : null;
+  if (!family) return false;
+  const season = (opts.season || "fall") as Season;
+  const temp = typeof opts.highF === "number" && Number.isFinite(opts.highF) ? opts.highF : opts.weatherF;
+  if (!jacketRequired(opts.occasion, season, temp, { wet: opts.wet })) return false;
+  const pool = readPool(livePool(garments.map(garmentForFamily)));
+  const vetoed = opts.taste ? pieceVetoIds(opts.taste) : new Set<string>();
+  const inFamily = (g: Garment) => pieceCanJoin(g, family, slotOf(g));
+  const keep = (list: Garment[], required: boolean) => {
+    const raw = list.filter(inFamily);
+    const kept = raw.filter((g) => !vetoed.has(g.id));
+    return kept.length || !required ? kept : raw;
+  };
+  return familyHasNoLegalJacket({
+    family,
+    requireOuter: true,
+    outers: keep(pool.filter(isOuterCandidate), false),
+    tops: keep(pool.filter(isTopSlot), true),
+    season,
+    wet: opts.wet === true,
+  });
 }
 
 export type OuterDrawOpts = {

@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
+import { awaitPhotoReply } from "./use-uniform-photo.ts";
 import { frameUniform } from "./uniform-frame.ts";
 import { renderUniform, uniformScale } from "./uniform-photo.ts";
 import type { Category } from "./types.ts";
@@ -59,5 +60,35 @@ describe("worker photo pixels", () => {
     assert.match(src, /frameUniform/);
     assert.match(src, /quality: 0\.9/);
     assert.equal(src.includes("peelPiece"), false);
+  });
+});
+
+describe("photo worker fallback", () => {
+  function port(mode: "error" | "refuse" | "silent") {
+    const handlers: Record<string, Array<(event: { data?: { id: number; ok: boolean; blob?: Blob } }) => void>> = {};
+    return {
+      addEventListener(type: string, fn: (event: { data?: { id: number; ok: boolean; blob?: Blob } }) => void) {
+        (handlers[type] ??= []).push(fn);
+      },
+      removeEventListener() {},
+      postMessage(data: { id: number }) {
+        if (mode === "error") {
+          queueMicrotask(() => {
+            for (const fn of handlers.error ?? []) fn({});
+          });
+        }
+        if (mode === "refuse") {
+          queueMicrotask(() => {
+            for (const fn of handlers.message ?? []) fn({ data: { id: data.id, ok: false } });
+          });
+        }
+      },
+    };
+  }
+
+  it("settles when the worker dies, refuses, or goes quiet", async () => {
+    assert.equal(await awaitPhotoReply(port("error") as never, "blob:a", "top", 50), null);
+    assert.equal(await awaitPhotoReply(port("refuse") as never, "blob:a", "top", 50), null);
+    assert.equal(await awaitPhotoReply(port("silent") as never, "blob:a", "top", 20), null);
   });
 });

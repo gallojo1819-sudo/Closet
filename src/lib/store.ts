@@ -49,7 +49,7 @@ import {
   todayOccasion,
   type House,
 } from "./style";
-import { isStoredOccasion, isStyleFamily, mapOccasion, type DailyDrop, type Garment, type Look, type Occasion, type Season, type StyleFamily, type StylistMessage, type WearEntry, type WeatherSnap } from "./types";
+import { isStoredOccasion, isStyleFamily, mapOccasion, occasionLabel, type DailyDrop, type Garment, type Look, type Occasion, type Season, type StyleFamily, type StylistMessage, type WearEntry, type WeatherSnap } from "./types";
 import { isAccountSignedIn } from "./cloud/account";
 import { forgetCoverSha } from "./cloud/blobs";
 import { noteRefPhotoEdit, noteUserEdit } from "./cloud/edit";
@@ -246,7 +246,8 @@ let fillGen = 0;
 let lookbookGen = 0;
 
 function weatherNote(occ: string): string {
-  return `No ${occ} look for this weather today`;
+  const name = occasionLabel(occ);
+  return `No ${name || occ} look for this weather today`;
 }
 
 function applyDropPick(
@@ -567,7 +568,7 @@ export const useCloset = create<ClosetState>()(
         }).then((result) => {
           if (gen !== dropGen) return false;
           return applyDropPick(get, set, result, previousIds);
-        });
+        }).catch(() => false);
       },
       toggleLock: (id) => {
         const drop = get().drop;

@@ -7,6 +7,7 @@ import { rowWays, visibleDetectors, warmCellBook, weekRotationRow, type Way } fr
 import { pickDropIds, type PickOpts, type PickResult, type PickState } from "./drop-pick.ts";
 import { buildReshuffleRow, buildWeek } from "./lookbook.ts";
 import type { Rotation } from "./rotation.ts";
+import { familyLookBlocked } from "./style.ts";
 import type { TasteMemory } from "./taste.ts";
 import type { Garment, Look, Occasion, Season, WeatherSnap } from "./types.ts";
 import type { House } from "./houses.ts";
@@ -99,11 +100,40 @@ export type EngineJob =
       };
     };
 
+function blockedWeek(garments: Garment[], occasion: string, season: Season | string, weatherF?: number, conditions?: Conditions, taste?: TasteMemory): boolean {
+  return familyLookBlocked(garments, {
+    occasion,
+    season,
+    weatherF,
+    wet: conditions?.wet,
+    highF: conditions?.highF,
+    taste,
+  });
+}
+
+/** The empty "Your usual" row a blocked winter family already returns. */
+function emptyUsual(occasion: string, season: string): Way {
+  const occ = occasion.charAt(0).toUpperCase() + occasion.slice(1);
+  const sea = season.charAt(0).toUpperCase() + season.slice(1);
+  return {
+    id: "usual",
+    title: "Your usual",
+    pieces: [],
+    looks: {},
+    counts: { weekday: 0, out: 0, weekend: 0, travel: 0, comfy: 0 },
+    usual: true,
+    reason: `${occ} · ${sea} still needs a jacket, and none of these jackets finish a look.`,
+  };
+}
+
 export function runEngineJob(job: EngineJob): PickResult | WeekJobResult | IdeaRowsResult | { warmed: true } | Look[] {
   switch (job.kind) {
     case "pickDropIds":
       return pickDropIds(job.state, job.opts);
     case "dressWeek": {
+      if (blockedWeek(job.garments, job.ctx.occasion, job.ctx.season, job.ctx.weatherF, job.ctx.conditions, job.ctx.taste)) {
+        return { looks: [], demoted: [], unpairable: [], leads: [], waived: [] };
+      }
       const built = weekRotationRow(job.garments, {
         occasion: job.ctx.occasion,
         season: job.ctx.season,
@@ -125,6 +155,10 @@ export function runEngineJob(job: EngineJob): PickResult | WeekJobResult | IdeaR
       };
     }
     case "ideaRows": {
+      if (blockedWeek(job.garments, job.row.occasion, job.row.season, job.row.weatherF, job.row.conditions)) {
+        const way = emptyUsual(String(job.row.occasion), String(job.row.season));
+        return { ways: [way], shown: [way] };
+      }
       const found = visibleDetectors(job.garments, job.detect);
       const shown = rowWays(found, job.garments, {
         occasion: job.row.occasion,

@@ -60,8 +60,48 @@ export async function renderUniformSrc(src: string, category: Category): Promise
   return framed.toDataURL("image/jpeg", 0.9);
 }
 
-export function uniformCacheKey(category: Category, src: string): string {
-  return `uniform:v1:${category}:${src}`;
+/** Stable id. A `blob:` URL is session-only and is not a cache key. */
+export function uniformCacheKey(stable: string): string {
+  return `uniform:v1:${stable}`;
+}
+
+let photoSeq = 0;
+
+export const PHOTO_JOB_TIMEOUT_MS = 15_000;
+
+export type PhotoPort = {
+  addEventListener(type: "message" | "error", fn: (event: MessageEvent<{ id: number; ok: boolean; blob?: Blob }>) => void): void;
+  removeEventListener(type: "message" | "error", fn: (event: MessageEvent<{ id: number; ok: boolean; blob?: Blob }>) => void): void;
+  postMessage(data: unknown): void;
+};
+
+/** Resolves the worker blob, or null if the worker dies, refuses, or goes quiet. */
+export function awaitPhotoReply(port: PhotoPort, src: string, category: Category, timeoutMs = PHOTO_JOB_TIMEOUT_MS): Promise<Blob | null> {
+  const id = ++photoSeq;
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (blob: Blob | null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      port.removeEventListener("message", onMsg);
+      port.removeEventListener("error", onErr);
+      resolve(blob);
+    };
+    const onMsg = (event: MessageEvent<{ id: number; ok: boolean; blob?: Blob }>) => {
+      if (event.data?.id !== id) return;
+      finish(event.data.ok && event.data.blob ? event.data.blob : null);
+    };
+    const onErr = () => finish(null);
+    const timer = setTimeout(() => finish(null), timeoutMs);
+    port.addEventListener("message", onMsg);
+    port.addEventListener("error", onErr);
+    try {
+      port.postMessage({ id, src, category });
+    } catch {
+      finish(null);
+    }
+  });
 }
 
 type Job = { key: string; src: string; category: Category; eager: boolean; resolve: (url: string) => void };
@@ -69,7 +109,6 @@ type Job = { key: string; src: string; category: Category; eager: boolean; resol
 const queue: Job[] = [];
 let inflight = 0;
 let photoWorker: Worker | null | undefined;
-let photoSeq = 0;
 
 function supportsOffscreen(): boolean {
   return typeof OffscreenCanvas === "function" && typeof createImageBitmap === "function" && typeof Worker === "function" && typeof window !== "undefined";
@@ -92,16 +131,7 @@ function worker(): Worker | null {
 function askWorker(src: string, category: Category): Promise<Blob | null> {
   const w = worker();
   if (!w) return Promise.resolve(null);
-  const id = ++photoSeq;
-  return new Promise((resolve) => {
-    const onMsg = (event: MessageEvent<{ id: number; ok: boolean; blob?: Blob }>) => {
-      if (event.data?.id !== id) return;
-      w.removeEventListener("message", onMsg);
-      resolve(event.data.ok && event.data.blob ? event.data.blob : null);
-    };
-    w.addEventListener("message", onMsg);
-    w.postMessage({ id, src, category });
-  });
+  return awaitPhotoReply(w, src, category);
 }
 
 function idleRender(src: string, category: Category): Promise<string> {
@@ -132,9 +162,11 @@ async function run(job: Job): Promise<void> {
     const blob = await askWorker(job.src, job.category);
     if (blob) {
       const url = URL.createObjectURL(blob);
-      remember(job.key, url);
+      if (job.key.startsWith("uniform:v1:")) {
+        remember(job.key, url);
+        void writeUniform(job.key, blob);
+      }
       job.resolve(url);
-      void writeUniform(job.key, blob);
       return;
     }
     const dataUrl = await idleRender(job.src, job.category);
@@ -195,18 +227,19 @@ export function useNearViewport(eager: boolean): { near: boolean; ref: (el: HTML
  * Visible and eager tiles go first. The blob is kept in closet-uniform-cache.
  * Nothing is written to the closet.
  */
-export function useUniformPhoto(src: string, category: Category, opts?: { eager?: boolean; near?: boolean }): string {
+export function useUniformPhoto(src: string, category: Category, opts?: { eager?: boolean; near?: boolean; cacheKey?: string }): string {
   const eager = opts?.eager ?? false;
   const near = opts?.near ?? true;
-  const key = src ? uniformCacheKey(category, src) : "";
+  const stable = opts?.cacheKey && !opts.cacheKey.includes("blob:") ? opts.cacheKey : `${category}:${src}`;
+  const key = src && !stable.includes("blob:") ? uniformCacheKey(stable) : "";
   const [url, setUrl] = useState(() => (key ? cache.get(key) ?? "" : ""));
   useEffect(() => {
     if (!src) {
       setUrl("");
       return;
     }
-    const k = uniformCacheKey(category, src);
-    const hit = cache.get(k);
+    const k = key;
+    const hit = k ? cache.get(k) : undefined;
     if (hit) {
       setUrl(hit);
       return;
@@ -214,20 +247,20 @@ export function useUniformPhoto(src: string, category: Category, opts?: { eager?
     if (!eager && !near) return;
     let dead = false;
     void (async () => {
-      const stored = await readUniform(k);
+      const stored = k ? await readUniform(k) : null;
       if (dead) return;
-      if (stored) {
+      if (stored && k) {
         const objectUrl = URL.createObjectURL(stored);
         remember(k, objectUrl);
         setUrl(objectUrl);
         return;
       }
-      const out = await enqueue({ key: k, src, category, eager });
+      const out = await enqueue({ key: k || `${category}:${src}`, src, category, eager });
       if (!dead) setUrl(out);
     })();
     return () => {
       dead = true;
     };
-  }, [src, category, eager, near]);
+  }, [src, category, eager, near, key]);
   return url;
 }
