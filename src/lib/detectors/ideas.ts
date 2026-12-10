@@ -429,6 +429,8 @@ export type DressPass = {
   /** Set once a Weekday or Out card carries a blazer. */
   tailorPlaced?: { placed: number };
   pin?: string;
+  /** The family's signature fall shape is being seated: the shape boost applies whatever the chapter. */
+  shapeSeat?: boolean;
 };
 
 /** A hero or partner with its draw key: the larger the key, the sooner it is tried. */
@@ -699,6 +701,17 @@ type RowOpts = {
   pass?: DressPass;
   /** Overrides the row's search budget. The week row asks for more than an idea row. */
   tries?: number;
+  /** Dressed first after any pin (coverRow's retry): its own draw stream, as a pin. */
+  first?: string;
+  /** Filled with the owed heroes (not yet shown this cycle) the row tried and could not dress. */
+  missed?: Garment[];
+  /**
+   * Partners an owed piece cannot dress without, keyed by twin. A hero that does not own the
+   * key ranks them last, so they stay open for the piece that needs them.
+   */
+  hold?: Map<string, Set<string>>;
+  /** Owed pieces that dress alone. The row tries them before it spends their partners. */
+  urgent?: Set<string>;
 };
 
 type Pairable = {
@@ -781,6 +794,9 @@ function heroRow(d: Dresser, counts: Map<string, number>, opts: RowOpts): Garmen
     crowded(g) -
     over(g);
   const seen = shownLooks(rotation);
+  /* Owed: neither the piece nor a look-alike has been shown since the cycle last reset. */
+  const shownKeys = new Set((rotation?.shown ?? []).map((id) => (byId.get(id) ? twins.key(byId.get(id)!) : id)));
+  const owed = (g: Garment) => Boolean(rotation) && !shownKeys.has(twins.key(g));
   /* A piece leads one card a page (RowOpts.led). A led jacket is closed as hero and partner;
      a led top is closed as a bare card's lead only. The finished look is checked whatever the
      path, so the rule holds for every card this row lands. */
@@ -810,6 +826,29 @@ function heroRow(d: Dresser, counts: Map<string, number>, opts: RowOpts): Garmen
       if (hero) heroes.unshift(hero);
     }
   }
+  if (opts.first && opts.first !== opts.pass?.pin) {
+    const at = heroes.findIndex((h) => h.g.id === opts.first);
+    const to = opts.pass?.pin && heroes[0]?.g.id === opts.pass.pin ? 1 : 0;
+    if (at > to) {
+      const [hero] = heroes.splice(at, 1);
+      if (hero) heroes.splice(to, 0, hero);
+    }
+  }
+  /* A piece that cannot dress without a held partner is tried before the row spends that partner. */
+  if ((opts.hold && opts.hold.size) || opts.urgent?.size) {
+    const owners = new Set<string>(opts.urgent ?? []);
+    if (opts.hold) for (const ids of opts.hold.values()) for (const id of ids) owners.add(id);
+    const front: Keyed[] = [];
+    const rest: Keyed[] = [];
+    const pinned = new Set<string>();
+    if (opts.pass?.pin) pinned.add(opts.pass.pin);
+    if (opts.first) pinned.add(opts.first);
+    for (const hero of heroes) {
+      if (pinned.has(hero.g.id) || !owners.has(hero.g.id)) rest.push(hero);
+      else front.push(hero);
+    }
+    heroes.splice(0, heroes.length, ...rest.filter((h) => pinned.has(h.g.id)), ...front, ...rest.filter((h) => !pinned.has(h.g.id)));
+  }
   const budget: Budget = { tries: opts.tries ?? (d.wide ? WIDE_ROW_TRIES : ROW_TRIES), hero: HERO_TRIES };
   let unknownTried = 0;
   let unknownWide = 0;
@@ -834,11 +873,12 @@ function heroRow(d: Dresser, counts: Map<string, number>, opts: RowOpts): Garmen
      * search found unpairable is charged as that search was and skipped.
      */
     const verdict = opts.pairable?.verdict(hero.g);
-    if (verdict?.cheap) continue;
+    const holds = opts.hold ? [...opts.hold.values()].some((owners) => owners.has(hero.g.id)) : false;
+    if (verdict?.cheap && !holds) continue;
     if (opts.pairable) {
       if (unknownTried >= UNKNOWN_HEROES) continue;
       unknownTried += 1;
-      if (!verdict && opts.pairable.cheap(hero.g) === false) continue;
+      if (!verdict && !holds && opts.pairable.cheap(hero.g) === false) continue;
       /* A hero a search found unpairable takes the same path it took when its verdict was open
          (the strict attempt draws the same partner keys from the stream, the check charges the
          search's cost, the budget comes back), so the stream and the budget read the same. */
@@ -848,7 +888,7 @@ function heroRow(d: Dresser, counts: Map<string, number>, opts: RowOpts): Garmen
     if (rank) hot = crowdedFamilies();
     /* One key per partner per hero: the draw is made once, the beam and the wide retry read it.
        The pinned hero draws from its own stream, so a miss leaves every later hero's draw put. */
-    const pinned = hero.g.id === opts.pass?.pin;
+    const pinned = hero.g.id === opts.pass?.pin || hero.g.id === opts.first;
     const pinRng = pinned ? rngFromSalt((opts.stream ?? salt) ^ 0x51ed) : null;
     const keys = new Map<string, number>();
     const keyOf = (g: Garment) => {
@@ -856,7 +896,9 @@ function heroRow(d: Dresser, counts: Map<string, number>, opts: RowOpts): Garmen
       if (k === undefined) {
         const weight = (rank ? rotationWeight(g) : 1 + Math.max(0, fresh(g, countOf(g)))) * shoeWeight(g, climate);
         k = pinRng ? drawKey(weight, pinRng) - crowded(g) - over(g) : partnerKey(g);
-        k += modernShapeBoost(hero.g, hero.slot, g, opts.pass?.occasion);
+        k += modernShapeBoost(hero.g, hero.slot, g, opts.pass?.shapeSeat ? "modern" : opts.pass?.occasion);
+        const owners = opts.hold?.get(twins.key(g));
+        if (owners && !owners.has(hero.g.id)) k -= 1e15;
         keys.set(g.id, k);
       }
       return k;
@@ -888,7 +930,10 @@ function heroRow(d: Dresser, counts: Map<string, number>, opts: RowOpts): Garmen
       /* Unpairable, or still unknown and not retried: the row keeps its budget for heroes that can dress. */
       if (!look && pairs !== true) budget.tries = before;
     }
-    if (!look) continue;
+    if (!look) {
+      if (opts.missed && owed(hero.g)) opts.missed.push(hero.g);
+      continue;
+    }
     if (opts.pass) {
       const inLook = new Set(look.map((g) => twins.key(g)));
       const openLayer = (g: Garment) => openHere(g) && !inLook.has(twins.key(g));
@@ -995,10 +1040,252 @@ function unseen(r: Rotation): Rotation {
  * `min` rather than leave it short. Without a rotation a row is what heroRow found.
  */
 function fillRow(d: Dresser, counts: Map<string, number>, opts: RowOpts, min: number): Garment[][] {
-  const looks = heroRow(d, counts, opts);
-  if (looks.length >= min || !opts.rotation?.looks.length) return looks;
-  return heroRow(d, counts, { ...opts, rotation: unseen(opts.rotation), seed: looks, max: Math.max(min, looks.length) });
+  const next = opts.hold || opts.urgent || !cycleOwes(opts, counts) ? opts : { ...opts, ...scarcePartners(d, counts, opts) };
+  const looks = coverRow(d, counts, next);
+  if (looks.length >= min || !next.rotation?.looks.length) return looks;
+  return heroRow(d, counts, { ...next, rotation: unseen(next.rotation), seed: looks, max: Math.max(min, looks.length) });
 }
+
+/**
+ * heroRow with the cycle's coverage promise kept during selection, not after it. Heroes are
+ * tried least-recently-shown first, but a piece with few legal partners loses them to an
+ * earlier hero of the same row and waits pages for its turn. When the row tried such an owed
+ * piece (not shown this cycle) and could not dress it, the row is drawn again with that piece
+ * dressed first (the pin path: its own draw stream, every other draw unchanged). The retry is
+ * kept only when it lands as many cards and shows more owed pieces; otherwise the first draw
+ * stands. Both draws run on copies of the page state, and only the kept one is committed.
+ * A cycle's first page owes nothing yet, so it draws once, as before.
+ */
+function coverRow(d: Dresser, counts: Map<string, number>, opts: RowOpts): Garment[][] {
+  /* Nothing is overdue on a cycle's first page: every piece it has shown is still on this screen. */
+  const rotation = opts.rotation;
+  if (!rotation || rotation.shown.every((id) => counts.has(id)) || !opts.pass || opts.seed?.length) return heroRow(d, counts, opts);
+  const attempt = (first?: string) => {
+    const c = new Map(counts);
+    const led = opts.led ? new Set(opts.led) : undefined;
+    const pass: DressPass = {
+      ...opts.pass!,
+      layerTally: { ...opts.pass!.layerTally },
+      ...(opts.pass!.tailorPlaced ? { tailorPlaced: { ...opts.pass!.tailorPlaced } } : {}),
+    };
+    const missed: Garment[] = [];
+    const looks = heroRow(d, c, { ...opts, led, pass, missed, ...(first ? { first } : {}) });
+    return { looks, counts: c, led, pass, missed };
+  };
+  /* Owed pieces a draw shows, by look-alike group: four pairs of one sneaker are one turn. */
+  const byId = new Map([...d.tops, ...d.bottoms, ...d.shoes, ...d.layers].map((g) => [g.id, g]));
+  const keyOf = (g: Garment) => (opts.twins ? opts.twins.key(g) : g.id);
+  const shownKeys = new Set(rotation.shown.map((id) => (byId.get(id) ? keyOf(byId.get(id)!) : id)));
+  const owedShown = (looks: Garment[][]) => new Set(looks.flat().filter((g) => !shownKeys.has(keyOf(g))).map(keyOf)).size;
+  let best = attempt();
+  const tried = new Set<string>();
+  /* Blocked, not unpairable: the piece dresses alone on the page as it stood before the row. */
+  const dressesAlone = (g: Garment) =>
+    heroRow({ ...d, theme: (p) => p.id === g.id }, new Map(counts), {
+      ...opts,
+      max: 1,
+      led: opts.led ? new Set(opts.led) : undefined,
+      pass: { ...opts.pass!, layerTally: { ...opts.pass!.layerTally }, ...(opts.pass!.tailorPlaced ? { tailorPlaced: { ...opts.pass!.tailorPlaced } } : {}) },
+      pairable: undefined,
+      waived: undefined,
+      missed: undefined,
+    }).length > 0;
+  let probes = 0;
+  let swapped = false;
+  for (let round = 0; round < COVER_RETRIES && probes < COVER_PROBES; ) {
+    const miss = best.missed.find((g) => !tried.has(g.id) && !best.looks.some((look) => look.some((p) => p.id === g.id)));
+    if (!miss) break;
+    tried.add(miss.id);
+    probes += 1;
+    if (!dressesAlone(miss)) continue;
+    round += 1;
+    const again = attempt(miss.id);
+    /* More owed pieces wins; at the same count the longer-owed piece (tried first) takes the turn, once per row. */
+    const gain = owedShown(again.looks) - owedShown(best.looks);
+    if (again.looks.length >= best.looks.length && (gain > 0 || (gain === 0 && !swapped))) {
+      swapped = true;
+      best = { ...again, missed: [...again.missed, ...best.missed] };
+    }
+  }
+  counts.clear();
+  for (const [k, v] of best.counts) counts.set(k, v);
+  if (opts.led && best.led) {
+    opts.led.clear();
+    for (const k of best.led) opts.led.add(k);
+  }
+  Object.assign(opts.pass.layerTally, best.pass.layerTally);
+  if (opts.pass.tailorPlaced && best.pass.tailorPlaced) Object.assign(opts.pass.tailorPlaced, best.pass.tailorPlaced);
+  return best.looks;
+}
+
+/** Owed pieces a row redraws for, at most, and blocked-or-unpairable probes. */
+const COVER_RETRIES = 6;
+const COVER_PROBES = 12;
+
+/** A later page of a cycle: something already shown is not on this screen yet. */
+function cycleOwes(opts: RowOpts, counts: Map<string, number>): boolean {
+  const rotation = opts.rotation;
+  if (!rotation || !opts.pass) return false;
+  return !rotation.shown.every((id) => counts.has(id));
+}
+
+/**
+ * Partners an owed piece cannot replace. Before the row draws, each such piece is dressed
+ * alone and then again without that look's partners. When the second dress fails, those
+ * partners are held for it: every other hero ranks them last.
+ */
+function scarcePartners(d: Dresser, counts: Map<string, number>, opts: RowOpts): { hold: Map<string, Set<string>>; urgent: Set<string> } {
+  const out = new Map<string, Set<string>>();
+  const urgent = new Set<string>();
+  const rotation = opts.rotation;
+  if (!rotation) return { hold: out, urgent };
+  const twins = opts.twins;
+  const keyOf = (g: Garment) => (twins ? twins.key(g) : g.id);
+  const byId = new Map([...d.tops, ...d.bottoms, ...d.shoes, ...d.layers].map((g) => [g.id, g]));
+  const shownKeys = new Set(rotation.shown.map((id) => (byId.get(id) ? keyOf(byId.get(id)!) : id)));
+  const rank = rotationRank(rotation);
+  const heroes = [...d.tops, ...d.bottoms, ...d.shoes, ...d.layers].filter((g) => !shownKeys.has(keyOf(g)) && !opts.skip?.has(g.id));
+  heroes.sort((a, b) => rank(a.id) - rank(b.id) || a.id.localeCompare(b.id));
+  const seen = new Set<string>();
+  let probes = 0;
+  const soloPass = (): DressPass | undefined =>
+    opts.pass
+      ? { ...opts.pass, layerTally: { ...opts.pass.layerTally }, ...(opts.pass.tailorPlaced ? { tailorPlaced: { ...opts.pass.tailorPlaced } } : {}) }
+      : undefined;
+  for (const g of heroes) {
+    if (probes >= 24) break;
+    const ownerKey = keyOf(g);
+    if (seen.has(ownerKey)) continue;
+    seen.add(ownerKey);
+    probes += 1;
+    const soloOpts: RowOpts = {
+      ...opts,
+      max: 1,
+      hold: undefined,
+      urgent: undefined,
+      pairable: undefined,
+      waived: undefined,
+      missed: undefined,
+      led: opts.led ? new Set(opts.led) : undefined,
+      pass: soloPass(),
+    };
+    const solo = heroRow({ ...d, theme: (p) => p.id === g.id }, new Map(counts), soloOpts);
+    const look = solo[0];
+    if (!look) continue;
+    const pieceIsOuter = isOuterPiece(g) || g.category === "outerwear";
+    if (pieceIsOuter) for (const t of twins ? twins.of(g) : [g]) urgent.add(t.id);
+    const partners = look.filter((p) => keyOf(p) !== ownerKey);
+    if (!partners.length) continue;
+    const ban = new Set(partners.map(keyOf));
+    const strip = (list: Garment[]) => list.filter((p) => keyOf(p) === ownerKey || !ban.has(keyOf(p)));
+    const alt = heroRow(
+      {
+        ...d,
+        tops: strip(d.tops),
+        bottoms: strip(d.bottoms),
+        shoes: strip(d.shoes),
+        layers: strip(d.layers),
+        theme: (p) => p.id === g.id,
+      },
+      new Map(counts),
+      soloOpts,
+    );
+    if (alt.length) continue;
+    for (const t of twins ? twins.of(g) : [g]) urgent.add(t.id);
+    const owners = new Set((twins ? twins.of(g) : [g]).map((t) => t.id));
+    for (const p of partners) {
+      const key = keyOf(p);
+      const have = out.get(key);
+      if (have) for (const id of owners) have.add(id);
+      else out.set(key, new Set(owners));
+    }
+  }
+  return { hold: out, urgent };
+}
+
+/** The chapters whose fall page owes the signature shape. */
+const SHAPE_CHAPTERS = new Set(["weekday", "weekend", "modern"]);
+
+/** A collarless fine knit: no shirt collar and no collared sweater. */
+const isCollarlessKnit = (g: Garment) =>
+  slotOf(g) === "top" && isFineKnit(g) && !isCollaredShirt(g) && !/\bcollar/i.test(`${g.name ?? ""} ${g.subtype ?? ""}`);
+const isLoafer = (g: Garment) => /\bloafer/i.test(`${g.name ?? ""} ${g.subtype ?? ""}`);
+const isPatternedJacket = (g: Garment) => {
+  const blob = `${g.name ?? ""} ${g.subtype ?? ""} ${g.material ?? ""}`;
+  return (isOuterPiece(g) || g.category === "outerwear") && !/\bblazer\b|\bsport\s*coat\b/i.test(blob) && /plaid|check|herringbone|tweed/i.test(blob);
+};
+
+/**
+ * The signature fall shape, by attributes only: a collarless fine knit, clean pleated wool
+ * trousers, a suede loafer and a patterned casual jacket (not a blazer).
+ */
+export function isFallShape(look: readonly Garment[]): boolean {
+  return (
+    look.some(isCollarlessKnit) &&
+    look.some(isCleanPleatedWool) &&
+    look.some((g) => suedeShoe(g) && isLoafer(g)) &&
+    look.some(isPatternedJacket)
+  );
+}
+
+/**
+ * Seats the signature shape as the week row's first card when the page owes it: a fall
+ * Weekday, Weekend or Modern page whose cycle has not shown it yet (no rotation: every page).
+ * Each collarless fine knit is tried, least-recently-shown first (else in the row's draw
+ * order), with the shape boost on its partners; the first that dresses into the full shape
+ * is kept and charged to the page. The rules still accept or refuse every card; when none
+ * passes nothing is seated and the row draws as before.
+ */
+function seatShape(
+  d: Dresser,
+  counts: Map<string, number>,
+  opts: RowOpts,
+  at: { occasion: string; season: Season; cap: number },
+): Garment[] | null {
+  if (at.season !== "fall" || at.cap < 1 || !opts.pass || !SHAPE_CHAPTERS.has(at.occasion)) return null;
+  const rotation = opts.rotation;
+  if (rotation) {
+    const byId = new Map([...d.tops, ...d.bottoms, ...d.shoes, ...d.layers].map((g) => [g.id, g]));
+    const shown = rotation.looks.some((key) => isFallShape(key.split("|").map((id) => byId.get(id)).filter((g): g is Garment => Boolean(g))));
+    if (shown) return null;
+  }
+  const rank = rotation ? rotationRank(rotation) : null;
+  const rng = rngFromSalt(((opts.stream ?? opts.salt) ^ 0x5ea7) >>> 0);
+  const knits = d.tops
+    .filter((g) => !opts.skip?.has(g.id) && isCollarlessKnit(g))
+    .map((g) => ({ g, key: (rank ? -rank(g.id) : 0) + drawKey(1, rng) / 2 }))
+    .sort((a, b) => b.key - a.key || a.g.id.localeCompare(b.g.id))
+    .map((x) => x.g);
+  for (const knit of knits.slice(0, SEAT_TRIES)) {
+    const c = new Map(counts);
+    const led = opts.led ? new Set(opts.led) : undefined;
+    const pass: DressPass = {
+      ...opts.pass,
+      shapeSeat: true,
+      layerTally: { ...opts.pass.layerTally },
+      ...(opts.pass.tailorPlaced ? { tailorPlaced: { ...opts.pass.tailorPlaced } } : {}),
+    };
+    const [look] = heroRow({ ...d, tops: [knit], theme: (g, slot) => slot === "top" && g.id === knit.id }, c, {
+      ...opts,
+      max: 1,
+      led,
+      pass,
+      stream: ((opts.stream ?? opts.salt) ^ 0x5ea7) >>> 0,
+      pairable: undefined,
+    });
+    if (!look || !isFallShape(look)) continue;
+    counts.clear();
+    for (const [k, v] of c) counts.set(k, v);
+    if (opts.led && led) for (const k of led) opts.led.add(k);
+    Object.assign(opts.pass.layerTally, pass.layerTally);
+    if (opts.pass.tailorPlaced && pass.tailorPlaced) Object.assign(opts.pass.tailorPlaced, pass.tailorPlaced);
+    return look;
+  }
+  return null;
+}
+
+/** Fine knits the seat tries, at most. */
+const SEAT_TRIES = 6;
 
 /**
  * Brown suede jackets past SUEDE_SHARE of the page's jackets (the cards counted so far, this row
@@ -2708,8 +2995,10 @@ export function weekRotationRow(
        so a week that cannot fill does not spend the extra budget on dead-end heroes. */
     ...(occasion === "travel" ? { tries: 64000 } : {}),
   };
+  /* The family's signature fall shape is seated first when it is owed, so a later row cannot spend its pieces. */
+  const seat = seatShape(dresser, counts, opts, { occasion: String(ctx.occasion || occasion), season, cap });
   /* The unseen looks first; when they run out, the least-recently-shown pieces fill the row to its cap. */
-  const looks = fillRow(dresser, counts, opts, cap);
+  const looks = fillRow(dresser, counts, seat ? { ...opts, seed: [seat] } : opts, cap);
   const demoted: number[] = [];
   const needJacket = jacketNeed(occasion, season, weatherF, conditions);
   if (needJacket && looks.length < cap) {
