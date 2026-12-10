@@ -597,7 +597,7 @@ function LookbookPage() {
   const ways = idea.ways ?? NO_WAYS;
   /* The book's looks replace the section cards. The engine rows stay the seed. */
   const supplyLooks = useMemo(() => {
-    if (!idea.book) return null;
+    if (!idea.book?.length) return null;
     const rows = idea.book
       .map((ids) => ids.map((id) => byId.get(id)).filter((g): g is Garment => Boolean(g)))
       .filter((look) => look.length >= 3);

@@ -3,8 +3,10 @@
  * "other" is not a hero or a partner. Mild winter uses the fall warmth target.
  */
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
-import { bookSupply } from "./lookbook-supply.ts";
+import { detectorColor } from "./detectors/cells.ts";
+import { bookPassesColor, bookSupply } from "./lookbook-supply.ts";
 import { seasonFails, slotOf } from "./style.ts";
 import { isPlainTee, lookFitsFamily, pieceCanJoin } from "./style-family.ts";
 import type { Garment } from "./types.ts";
@@ -68,5 +70,109 @@ describe("book supply", () => {
       seed: [[henley, trousers, loafers, other]],
     });
     assert.equal(book.looks.some((look) => look.some((g) => g.id === other.id || g.category === "other")), false);
+  });
+
+  it("a set colour keeps only looks that pass the engine colour check", () => {
+    const navyKnit = piece({
+      id: "g_navyknit",
+      name: "navy crewneck sweater",
+      category: "top",
+      subtype: "sweater",
+      colors: ["navy"],
+      material: "merino",
+    });
+    const navyTrousers = piece({
+      id: "g_navytrousers",
+      name: "navy trousers",
+      category: "bottom",
+      subtype: "trousers",
+      colors: ["navy"],
+      material: "wool",
+    });
+    const brownTrousers = piece({
+      id: "g_browntrousers",
+      name: "brown trousers",
+      category: "bottom",
+      subtype: "trousers",
+      colors: ["brown"],
+      material: "wool",
+    });
+    const navyLoafers = piece({
+      id: "g_navyloafers",
+      name: "navy loafers",
+      category: "footwear",
+      subtype: "loafers",
+      colors: ["navy"],
+      material: "leather",
+    });
+    const brownKnit = piece({
+      id: "g_brownknit",
+      name: "brown crewneck sweater",
+      category: "top",
+      subtype: "sweater",
+      colors: ["brown"],
+      material: "merino",
+    });
+    const brownLoafers = piece({
+      id: "g_brownloafers",
+      name: "brown loafers",
+      category: "footwear",
+      subtype: "loafers",
+      colors: ["brown"],
+      material: "leather",
+    });
+    const navyJacket = piece({
+      id: "g_navyjacket",
+      name: "navy field jacket",
+      category: "outerwear",
+      subtype: "jacket",
+      colors: ["navy"],
+      material: "cotton",
+      warmth: 3,
+    });
+    const brownJacket = piece({
+      id: "g_brownjacket",
+      name: "brown field jacket",
+      category: "outerwear",
+      subtype: "jacket",
+      colors: ["brown"],
+      material: "cotton",
+      warmth: 3,
+    });
+    const navyLook = [navyKnit, navyTrousers, navyLoafers, navyJacket];
+    const brownLook = [brownKnit, brownTrousers, brownLoafers, brownJacket];
+    assert.equal(bookPassesColor(navyLook, "navy"), true);
+    assert.equal(bookPassesColor(brownLook, "navy"), false);
+    assert.equal(detectorColor(navyLook, "navy", "fine_knit_loafer").passed, bookPassesColor(navyLook, "navy"));
+    const weather = { f: 70, label: "x", code: 0, measured: true as const, highF: 70 };
+    const book = bookSupply(
+      [navyKnit, navyTrousers, brownKnit, brownTrousers, navyLoafers, brownLoafers, navyJacket, brownJacket],
+      "modern",
+      weather,
+      {
+      season: "fall",
+      maxTries: 0,
+      widen: false,
+      color: "navy",
+      seed: [navyLook, brownLook],
+    });
+    assert.ok(book.looks.length >= 1);
+    for (const look of book.looks) assert.equal(bookPassesColor(look, "navy"), true);
+    assert.equal(book.looks.some((look) => look.some((g) => g.colors.every((c) => c !== "navy"))), false);
+  });
+});
+
+describe("empty book", () => {
+  it("an empty book is not a book, so the engine rows stay", () => {
+    const page = readFileSync(new URL("../routes/lookbook.tsx", import.meta.url), "utf8");
+    assert.match(page, /if \(!idea\.book\?\.length\) return null;/);
+    const show = (book: string[][] | null | undefined) => {
+      if (!book?.length) return null;
+      return book;
+    };
+    assert.equal(show([]), null);
+    assert.equal(show(null), null);
+    assert.equal(show(undefined), null);
+    assert.deepEqual(show([["g_a", "g_b", "g_c"]]), [["g_a", "g_b", "g_c"]]);
   });
 });

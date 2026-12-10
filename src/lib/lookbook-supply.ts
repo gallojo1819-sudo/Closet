@@ -7,12 +7,14 @@
  * or a partner. Nothing is written.
  */
 import { pickDropWith } from "./drop-pick.ts";
+import library from "./detectors/library.json" with { type: "json" };
+import { detectorColor } from "./detectors/palette.ts";
 import { twinGroups } from "./detectors/ideas.ts";
 import { leadPiece } from "./look-collage.ts";
 import { comboKey } from "./lookbook.ts";
-import { seasonFromWeather, type Season } from "./season.ts";
+import { seasonFromWeather, seasonWarmth, type Season } from "./season.ts";
 import { dressOuterTempF, pieceCanJoin, type StyleFamily } from "./style-family.ts";
-import { isOuterCandidate, slotOf } from "./style.ts";
+import { isOuterCandidate, mildWinter, slotOf } from "./style.ts";
 import { jacketRequired } from "./stylist/jackets.ts";
 import { pieceRuleFails, ruleHits, type RuleCtx } from "./stylist/legal.ts";
 import type { TasteMemory } from "./taste.ts";
@@ -20,11 +22,27 @@ import type { Garment, WeatherSnap } from "./types.ts";
 
 export type BookSupply = { looks: Garment[][]; tried: number; heroes: string[] };
 
+const CELL_KEYS = (library.cells as { key: string }[]).map((cell) => cell.key);
+
+/** The same colour gate the engine rows use: a look must pass it on some row. */
+export function bookPassesColor(look: Garment[], color: string | null | undefined): boolean {
+  if (!color) return true;
+  return CELL_KEYS.some((key) => detectorColor(look, color, key).passed);
+}
+
 export function bookSupply(
   garments: Garment[],
   family: StyleFamily,
   weather: WeatherSnap,
-  opts: { max?: number; maxTries?: number; season?: Season; taste?: TasteMemory; seed?: Garment[][]; widen?: boolean } = {},
+  opts: {
+    max?: number;
+    maxTries?: number;
+    season?: Season;
+    taste?: TasteMemory;
+    seed?: Garment[][];
+    widen?: boolean;
+    color?: string | null;
+  } = {},
 ): BookSupply {
   const max = opts.max ?? 5;
   const maxTries = opts.maxTries ?? 12;
@@ -61,6 +79,7 @@ export function bookSupply(
   /* A second look on a hero must change the top and the bottom. */
   const accept = (look: Garment[], restyle = false, widened = false): boolean => {
     if (looks.length >= max || look.length < 3) return false;
+    if (!bookPassesColor(look, opts.color)) return false;
     if (look.some((g) => otherIds.has(g.id) || g.category === "other")) return false;
     const lead = heroOf(look);
     if (!lead || otherIds.has(lead.id)) return false;
@@ -87,6 +106,12 @@ export function bookSupply(
       if (otherIds.has(g.id) || g.category === "other") continue;
       if (!slotHero(g) || !pieceCanJoin(g, family, slotOf(g), temp, widened ? { widen: true } : undefined)) continue;
       if (pieceRuleFails(g, ctx).some((id) => id.startsWith("SEA-") || id === "DELETED")) continue;
+      /* A jacket two warmth steps off this day cannot lead a look. Skip the draw. */
+      if (needJacket && isOuterCandidate(g) && slotOf(g) !== "top") {
+        const reading = typeof weather.highF === "number" ? weather.highF : temp;
+        const target = mildWinter(season, reading) ? seasonWarmth("fall") : seasonWarmth(season);
+        if (Math.abs((g.warmth ?? 0) - target) >= 2) continue;
+      }
       const k = key(g);
       if (seen.has(k)) continue;
       seen.add(k);
@@ -105,16 +130,21 @@ export function bookSupply(
       taste: opts.taste,
       excludeKeys: [...used],
       excludeIds: [...otherIds],
-      /* A widened miss must not run the eightfold search. The hits that exist are found sooner. */
-      ...(widened ? { widen: true as const, maxTries: 700 } : {}),
+      /* Past four looks, a miss must not run the eightfold search. The fifth is cheap or it is skipped.
+         A widened miss is capped the same way: summer Modern has few of these tops. */
+      ...(widened || looks.length >= 4 ? { maxTries: widened ? 400 : 200 } : {}),
+      ...(widened ? { widen: true as const } : {}),
       ...(previous ? { previousIds: previous.map((g) => g.id), skip: true } : {}),
     });
     return picked.ids.map((id) => byId.get(id)).filter((g): g is Garment => Boolean(g));
   };
   const pass1 = (limit: number, widened: boolean) => {
+    let pastFour = 0;
     for (const hero of candidates) {
       if (looks.length >= max || tried >= limit) break;
+      if (!widened && looks.length >= 4 && pastFour >= 2) break;
       if (heroes.has(key(hero))) continue;
+      if (!widened && looks.length >= 4) pastFour += 1;
       accept(draw(hero, looks[looks.length - 1], widened), false, widened);
     }
   };

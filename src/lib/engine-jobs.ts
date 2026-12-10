@@ -151,6 +151,7 @@ function familyBook(garments: Garment[], row: Extract<EngineJob, { kind: "ideaRo
     taste: row.taste,
     seed: [...seeded, ...ideaLooks(shown, occasion)],
     widen: true,
+    color: row.color,
   });
   return supplied.looks.map((look) => look.map((g) => g.id));
 }
