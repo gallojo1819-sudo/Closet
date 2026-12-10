@@ -1,7 +1,10 @@
 /**
  * A family with no jacket this weather returns the same empty ids the full
- * search returned, without spending the wide pass. Families that have a
- * jacket keep the ids the search found on c64e9f96.
+ * search returned, without spending the wide pass. Under 55F, Preppy and
+ * Tailored may wear a field, suede, or Harrington jacket, so a cold reading
+ * lands a look. 55F does not. With none of those jackets left, the bail-out
+ * still returns empty. Families that have a jacket keep the ids the search
+ * found on c64e9f96 at 58F and 65F.
  */
 import { register } from "node:module";
 import assert from "node:assert/strict";
@@ -9,6 +12,9 @@ import { readFileSync } from "node:fs";
 import { mock, describe, it } from "node:test";
 import { pickDropIds } from "./drop-pick.ts";
 import { livePool } from "./rack.ts";
+import { isColdDressJacket } from "./style-family.ts";
+import { seasonFromWeather } from "./season.ts";
+import { ruleHits } from "./stylist/legal.ts";
 import { emptyTaste } from "./taste.ts";
 import type { Garment, StyleFamily } from "./types.ts";
 
@@ -21,23 +27,53 @@ const garments = livePool(
   JSON.parse(readFileSync(new URL("./__fixtures__/lookbook-closet-2026-11-14.json", import.meta.url), "utf8")) as Garment[],
 );
 
-function pick(family: StyleFamily, f: number) {
+function pick(family: StyleFamily, f: number, rack: Garment[] = garments) {
   const weather = { f, label: "x", code: 1, measured: true as const, highF: f };
-  const state = { garments, journal: [], thisWeek: [], drop: null, taste: emptyTaste(), looks: [] };
+  const state = { garments: rack, journal: [], thisWeek: [], drop: null, taste: emptyTaste(), looks: [] };
   const a = performance.now();
   const result = pickDropIds(state, { weather, occasion: family });
   return { ms: performance.now() - a, ids: result.ids, noJacket: result.noJacket === true };
 }
 
 describe("family weather bail", () => {
-  it("preppy and tailored at a cold reading are empty in under 50ms", () => {
+  it("preppy and tailored at a cold reading land a field, suede, or Harrington jacket", () => {
+    const byId = new Map(garments.map((g) => [g.id, g]));
     for (const family of ["preppy", "tailored"] as const) {
-      for (const f of [30, 44.4]) {
+      for (const f of [30, 44.4, 51, 52, 54]) {
         const row = pick(family, f);
-        assert.deepEqual(row.ids, [], `${family} ${f}`);
-        assert.equal(row.noJacket, true, `${family} ${f}`);
-        assert.ok(row.ms < 50, `${family} ${f} took ${Math.round(row.ms)}ms`);
+        const pieces = row.ids.map((id) => byId.get(id)).filter((g): g is Garment => Boolean(g));
+        const names = pieces.map((g) => g.name).join(" · ");
+        assert.ok(row.ids.length >= 4, `${family} ${f} ${names}`);
+        assert.equal(row.noJacket, false, `${family} ${f}`);
+        assert.ok(pieces.some(isColdDressJacket), `${family} ${f} ${names}`);
+        assert.deepEqual(
+          ruleHits(pieces, { occasion: family, season: seasonFromWeather(f), weatherF: f }).hard,
+          [],
+          `${family} ${f} ${names}`,
+        );
       }
+    }
+  });
+
+  it("55F does not admit a cold dress jacket", () => {
+    const byId = new Map(garments.map((g) => [g.id, g]));
+    for (const family of ["preppy", "tailored"] as const) {
+      const row = pick(family, 55);
+      const pieces = row.ids.map((id) => byId.get(id)).filter((g): g is Garment => Boolean(g));
+      assert.equal(pieces.some(isColdDressJacket), false, `${family} ${pieces.map((g) => g.name).join(" · ")}`);
+      if (pieces.length) {
+        assert.deepEqual(ruleHits(pieces, { occasion: family, season: seasonFromWeather(55), weatherF: 55 }).hard, []);
+      }
+    }
+  });
+
+  it("a family with no field, suede, or Harrington jacket is still empty in under 50ms", () => {
+    const rack = garments.filter((g) => !isColdDressJacket(g));
+    for (const family of ["preppy", "tailored"] as const) {
+      const row = pick(family, 44.4, rack);
+      assert.deepEqual(row.ids, [], family);
+      assert.equal(row.noJacket, true, family);
+      assert.ok(row.ms < 50, `${family} took ${Math.round(row.ms)}ms`);
     }
   });
 
@@ -58,7 +94,7 @@ describe("family weather bail", () => {
     const weather = { f: 44.4, label: "Cool", code: 1, measured: true as const, highF: 44.4 };
     const ids = ["g_dsqnx6ckt81v", "g_zw51yaqdsx0q", "g_fzekzikyrf50"];
     useCloset.setState({
-      garments,
+      garments: garments.filter((g) => !isColdDressJacket(g)),
       journal: [],
       looks: [],
       thisWeek: [],

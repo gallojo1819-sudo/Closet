@@ -17,7 +17,7 @@
 import { harmony } from "../color.ts";
 import { readPool } from "../garment-read.ts";
 import { lookFitsOccasion } from "../occasion-gate.ts";
-import { isStyleFamily, lookFitsFamily } from "../style-family.ts";
+import { dressOuterTempF, isStyleFamily, lookFitsFamily } from "../style-family.ts";
 import { clashes, occasionFails, sameScaleChecks, seasonFails, slotOf, trendFails } from "../style.ts";
 import type { Garment, Occasion, Season } from "../types.ts";
 import type { House } from "../houses.ts";
@@ -123,9 +123,8 @@ function measuredF(ctx: LegalCtx): number | undefined {
 }
 
 function jacketTemp(ctx: LegalCtx): number | undefined {
-  const high = ctx.conditions?.highF;
-  if (typeof high === "number" && Number.isFinite(high)) return high;
-  return measuredF(ctx);
+  const reading = measuredF(ctx);
+  return dressOuterTempF({ highF: ctx.conditions?.highF, f: reading, measured: reading !== undefined });
 }
 
 function activeHits(ps: Partial<Record<string, Plate>>, ctx: LegalCtx): StylistHit[] {
@@ -255,7 +254,7 @@ export function ruleHits(pieces: Garment[], ctx: RuleCtx): RuleHits {
    * still run below either way.
    */
   if (family) {
-    if (!lookFitsFamily(view, family, slotOf)) pushHard("FAMILY");
+    if (!lookFitsFamily(view, family, slotOf, jacketTemp(ctx))) pushHard("FAMILY");
   } else if (!lookFitsOccasion(view, occasion, ctx.pool, ctx.house ?? undefined, { wideWeekdayTops: true })) {
     pushHard("OCC-GATE");
   }

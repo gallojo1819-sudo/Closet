@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { cellKit, visibleDetectors } from "./detectors/cells.ts";
 import { FILL_TITLES, FORGOTTEN_TITLE, isOuterPiece, rowWays, twinGroups, weekRotationRow } from "./detectors/ideas.ts";
 import { emptyRotation } from "./rotation.ts";
-import { isSneaker, lookFitsFamily, type StyleFamily } from "./style-family.ts";
+import { defaultFamilySlot, isSneaker, lookFitsFamily, type StyleFamily } from "./style-family.ts";
 import { pickLook, slotOf } from "./style.ts";
 import { passesRules, ruleHits } from "./stylist/legal.ts";
 import type { Garment, Season } from "./types.ts";
@@ -116,7 +116,7 @@ describe("family pages", { timeout: 600_000 }, () => {
           const pairs = row.map(pairKey).filter((key) => !key.startsWith("|") && !key.endsWith("|"));
           assert.equal(new Set(pairs).size, pairs.length, `${family} ${season} repeated a top and bottom`);
         }
-        for (const look of cards) assert.equal(lookFitsFamily(look, family), true, `${family} ${season} ${look.map((g) => g.name).join(" · ")}`);
+        for (const look of cards) assert.equal(lookFitsFamily(look, family, defaultFamilySlot, weatherF), true, `${family} ${season} ${look.map((g) => g.name).join(" · ")}`);
         if (family === "preppy" || family === "workwear" || family === "tailored") {
           const sneakers = cards.filter((look) => look.some(isSneaker));
           assert.equal(sneakers.length, 0, `${family} sneaker`);

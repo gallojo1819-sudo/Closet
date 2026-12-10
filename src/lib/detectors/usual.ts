@@ -1,6 +1,6 @@
 import { looseColor, nameLeadColor } from "../garment-color.ts";
 import { readGarment } from "../garment-read.ts";
-import { isStyleFamily, lookFitsFamily, pieceCanJoin, type StyleFamily } from "../style-family.ts";
+import { defaultFamilySlot, isStyleFamily, lookFitsFamily, pieceCanJoin, type StyleFamily } from "../style-family.ts";
 import { slotOf } from "../style.ts";
 import type { Garment, Occasion, Season } from "../types.ts";
 import { jacketRequired, wearSlot } from "../stylist/jackets.ts";
@@ -69,12 +69,12 @@ export function usualFromCloset(
   /* The 240-try cap stays for the default three; a longer row may look further, bounded. */
   const tryCap = max > 3 ? Math.min(800, 240 + (max - 3) * 112) : 240;
   const familyId: StyleFamily | null = isStyleFamily(opts.occasion) ? opts.occasion : null;
-  const live = garments.filter((g) => !g.archived && (!familyId || pieceCanJoin(g, familyId, slotOf(g))));
+  const weatherF = finiteTemp(opts.weatherF) ?? finiteTemp(opts.conditions?.highF);
+  const live = garments.filter((g) => !g.archived && (!familyId || pieceCanJoin(g, familyId, slotOf(g), weatherF)));
   const tops = rotate(live.filter(isTop), salt);
   const bottoms = rotate(live.filter((g) => slotOf(g) === "bottom"), salt * 7);
   const shoes = rotate(live.filter((g) => slotOf(g) === "footwear"), salt * 13);
   const jackets = live.filter(isJacket);
-  const weatherF = finiteTemp(opts.weatherF);
   const high = finiteTemp(opts.conditions?.highF);
   const ctx = {
     occasion: opts.occasion,
@@ -123,7 +123,7 @@ export function usualFromCloset(
       }
       for (const pieces of candidates) {
         if (pieces.some((g) => (usedKeys.get(repeatKey(g)) ?? 0) >= 2)) continue;
-        if (!isLegal(pieces, ctx) || (familyId && !lookFitsFamily(pieces, familyId))) continue;
+        if (!isLegal(pieces, ctx) || (familyId && !lookFitsFamily(pieces, familyId, defaultFamilySlot, weatherF))) continue;
         if (hardSeasonFail(pieces, ctx) || colorClash(pieces, ctx)) continue;
         if (coldTailored && !passesRules(pieces, ctx).pass) continue;
         const key = pieces.map((g) => g.id).sort().join("|");

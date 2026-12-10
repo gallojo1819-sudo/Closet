@@ -585,6 +585,7 @@ function passesCheap(
   owed = 0,
   /** Weekday admits any long-sleeve top (the idea rows); the stored rows keep the engine's gate. */
   wideTops = false,
+  weatherF?: number,
 ): boolean {
   if (pieces.some((g) => DELETED.has(g.id))) return false;
   const top = pieces.find((g) => slotRole(g, cell) === "top");
@@ -595,7 +596,11 @@ function passesCheap(
   if (new Set(pieces.map((g) => g.id)).size !== pieces.length) return false;
   if (!slotGradeOk(cell, { top, bottom, shoe, layer }, owed)) return false;
   if (globalFail(cell, pieces) || cellFail(cell, pieces)) return false;
-  if (!lookFitsOccasion(pieces, occasion, pool, undefined, wideTops ? { wideWeekdayTops: true } : undefined)) return false;
+  const gate = {
+    ...(wideTops ? { wideWeekdayTops: true as const } : {}),
+    ...(weatherF !== undefined ? { weatherF } : {}),
+  };
+  if (!lookFitsOccasion(pieces, occasion, pool, undefined, gate)) return false;
   if (!seasonOk(pieces, season)) return false;
   return true;
 }
@@ -705,7 +710,7 @@ function dressCell(
       if (seen.has(key)) continue;
       seen.add(key);
       attempts += 1;
-      if (!passesCheap(cell, pieces, occasion, season, pool, layerOwed(cell))) continue;
+      if (!passesCheap(cell, pieces, occasion, season, pool, layerOwed(cell), false, weatherF)) continue;
       cores.push(pieces);
     }
   }
@@ -739,7 +744,7 @@ function dressCell(
     for (const layer of layerPool) {
       if (core.some((g) => g.id === layer.id)) continue;
       const pieces = [...core, layer];
-      if (!passesCheap(cell, pieces, occasion, season, pool)) continue;
+      if (!passesCheap(cell, pieces, occasion, season, pool, 0, false, weatherF)) continue;
       remember(pieces);
       if (stored.length >= STORE_CAP && maxDisjoint(stored).length >= 5) break;
     }
@@ -757,7 +762,7 @@ function dressCell(
         keyOf: () => 0,
         open: (g) => !used.has(g.id),
         finalOk: (candidate) =>
-          passesCheap(cell, candidate, occasion, season, pool) &&
+          passesCheap(cell, candidate, occasion, season, pool, 0, false, weatherF) &&
           legalOk(candidate, occasion, season, weatherF, undefined, conditions),
         tally: layerTally,
         enabled: true,
@@ -857,7 +862,7 @@ function ensureFamilyLooks(
   conditions?: { highF?: number; wet?: boolean; windy?: boolean },
 ): void {
   if (book.every((built) => built.familyLooks?.[family])) return;
-  const eligible = readPool(livePool(garments)).filter((g) => pieceCanJoin(g, family, slotOf(g)));
+  const eligible = readPool(livePool(garments)).filter((g) => pieceCanJoin(g, family, slotOf(g), weatherF));
   for (const built of book) {
     if (built.familyLooks?.[family]) continue;
     const rows = cellGateOpen(built.cell.key, family, season)
@@ -906,7 +911,7 @@ function yourUsual(
   conditions?: { highF?: number; wet?: boolean; windy?: boolean },
 ): Way[] {
   const family = isStyleFamily(occasion) ? occasion : null;
-  const pool = family ? garments.filter((g) => pieceCanJoin(g, family, slotOf(g))) : garments;
+  const pool = family ? garments.filter((g) => pieceCanJoin(g, family, slotOf(g), weatherF)) : garments;
   const built = usualFromCloset(pool, { occasion, season, weatherF, conditions });
   const counts = emptyCounts() as Record<string, number>;
   counts[occasion] = built.looks.length;
@@ -1133,8 +1138,8 @@ export function sharedDetector(
     const extra = pieces.filter((g) => g !== slots.top && g !== slots.bottom && g !== slots.shoe && g !== slots.layer);
     if (extra.length) continue;
     const row = [slots.top, slots.bottom, slots.shoe, slots.layer].filter((g): g is Garment => Boolean(g));
-    if (!passesCheap(cell, row, occasion, sea, live)) continue;
-    if (!legalOk(row, occasion, sea)) continue;
+    if (!passesCheap(cell, row, occasion, sea, live, 0, false, finiteTemp(ctx?.weatherF))) continue;
+    if (!legalOk(row, occasion, sea, finiteTemp(ctx?.weatherF))) continue;
     if (ctx?.color && !detectorColor(row, ctx.color, cell.key).passed) continue;
     return { id: cell.id, title: cell.title };
   }

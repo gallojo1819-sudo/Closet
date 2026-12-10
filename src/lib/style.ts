@@ -24,7 +24,7 @@ import { wordsCategory } from "./camera-tag.ts";
 import { readGarment, readPool } from "./garment-read.ts";
 import { livePool } from "./rack.ts";
 import { familyHasNoLegalJacket } from "./family-jacket.ts";
-import { garmentForFamily, isStyleFamily, pieceCanJoin, type StyleFamily } from "./style-family.ts";
+import { dressOuterTempF, garmentForFamily, isStyleFamily, pieceCanJoin, type StyleFamily } from "./style-family.ts";
 import { onlyTopIsUntucked } from "./tuck.ts";
 import { pieceVetoIds, type TasteMemory } from "./taste.ts";
 import {
@@ -811,11 +811,11 @@ export function familyLookBlocked(
   const family = isStyleFamily(opts.occasion) ? opts.occasion : null;
   if (!family) return false;
   const season = (opts.season || "fall") as Season;
-  const temp = typeof opts.highF === "number" && Number.isFinite(opts.highF) ? opts.highF : opts.weatherF;
+  const temp = dressOuterTempF({ highF: opts.highF, f: opts.weatherF, measured: typeof opts.weatherF === "number" });
   if (!jacketRequired(opts.occasion, season, temp, { wet: opts.wet })) return false;
   const pool = readPool(livePool(garments.map(garmentForFamily)));
   const vetoed = opts.taste ? pieceVetoIds(opts.taste) : new Set<string>();
-  const inFamily = (g: Garment) => pieceCanJoin(g, family, slotOf(g));
+  const inFamily = (g: Garment) => pieceCanJoin(g, family, slotOf(g), temp);
   const keep = (list: Garment[], required: boolean) => {
     const raw = list.filter(inFamily);
     const kept = raw.filter((g) => !vetoed.has(g.id));
@@ -1041,7 +1041,8 @@ export function pickLookWith(garments: Garment[], opts: PickOpts): PickResultDet
   };
   const excluded = new Set(opts.excludeIds ?? []);
   const dressable = excluded.size ? pool.filter((g) => !excluded.has(g.id) || lockedSet.has(g.id)) : pool;
-  const inFamily = (g: Garment) => !family || lockedSet.has(g.id) || pieceCanJoin(g, family, slotOf(g));
+  const outerF = dressOuterTempF(opts.weather);
+  const inFamily = (g: Garment) => !family || lockedSet.has(g.id) || pieceCanJoin(g, family, slotOf(g), outerF);
   const by = (test: (g: Garment) => boolean, required = true) => {
     const raw = dressable.filter((g) => test(g) && inFamily(g));
     const kept = raw.filter((g) => !vetoed.has(g.id) || lockedSet.has(g.id));

@@ -116,6 +116,8 @@ export function isLongSleeveTop(g: Garment): boolean {
 export type OccasionGateOptions = {
   /** Weekday admits any long-sleeve top (isLongSleeveTop), not only oxfords, polos and knits. The rotation rows and Today use this; the engine's stored rows do not. */
   wideWeekdayTops?: boolean;
+  /** Passed into the family rule. Under 55F, Preppy and Tailored may wear a field, suede, or Harrington jacket. */
+  weatherF?: number;
 };
 
 export function lookFitsOccasion(
@@ -127,7 +129,7 @@ export function lookFitsOccasion(
 ): boolean {
   if (occ === "all") return true;
   /* A family chip is not an old occasion. mapOccasion would turn it into weekday. */
-  if (isStyleFamily(occ)) return lookFitsFamily(pieces, occ, slotOf);
+  if (isStyleFamily(occ)) return lookFitsFamily(pieces, occ, slotOf, gate?.weatherF);
   if (clashes(pieces)) return false;
   const o = mapOccasion(occ);
   const blob = lookBlob(pieces);

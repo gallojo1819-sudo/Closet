@@ -11,6 +11,7 @@ import { jacketHits, slotPieces } from "./stylist/jackets.ts";
 import { passesRules } from "./stylist/legal.ts";
 import { pickLook, slotOf } from "./style.ts";
 import {
+  dressOuterTempF,
   familyOfSavedLook,
   garmentForFamily,
   isStyleFamily,
@@ -337,5 +338,102 @@ describe("Joe's fall shape", () => {
     assert.equal(fits("tailored", [knit, trousers, shoe, jacket]), false);
     assert.equal(fits("workwear", [flannel, trousers, boots]), false);
     assert.equal(fits("workwear", [flannel, pleated, boots]), false);
+  });
+});
+
+describe("cold dress jackets under 55F", () => {
+  const field = piece({
+    id: "g_field",
+    name: "olive field jacket",
+    category: "outerwear",
+    subtype: "field jacket",
+    material: "cotton",
+    warmth: 3,
+    colors: ["olive"],
+  });
+  const suede = piece({
+    id: "g_suede",
+    name: "brown suede jacket",
+    category: "outerwear",
+    subtype: "jacket",
+    material: "suede",
+    warmth: 3,
+    colors: ["brown"],
+  });
+  const harrington = piece({
+    id: "g_harr",
+    name: "grey harrington jacket",
+    category: "outerwear",
+    subtype: "harrington",
+    material: "cotton",
+    warmth: 3,
+    colors: ["grey"],
+  });
+  const chore = piece({
+    id: "g_chore",
+    name: "brown chore jacket",
+    category: "outerwear",
+    subtype: "chore jacket",
+    material: "cotton",
+    warmth: 3,
+    colors: ["brown"],
+  });
+
+  function at(family: StyleFamily, parts: Garment[], weatherF: number): boolean {
+    return lookFitsFamily(parts, family, slotOf, weatherF);
+  }
+
+  it("a cold Preppy or Tailored look may wear a field, suede, or Harrington jacket", () => {
+    for (const jacket of [field, suede, harrington]) {
+      for (const f of [44, 50, 51, 52, 54]) {
+        assert.equal(at("preppy", [oxford, chinos, loafers, jacket], f), true, `${jacket.name} ${f}`);
+        assert.equal(at("tailored", [oxford, pleated, loafers, jacket], f), true, `${jacket.name} ${f}`);
+      }
+      assert.equal(at("preppy", [oxford, chinos, loafers, jacket], 55), false, jacket.name);
+      assert.equal(at("tailored", [oxford, pleated, loafers, jacket], 55), false, jacket.name);
+      assert.equal(at("tailored", [oxford, pleated, loafers, jacket], 58), false, jacket.name);
+      assert.equal(fits("preppy", [oxford, chinos, loafers, jacket]), false, jacket.name);
+    }
+    assert.equal(at("preppy", [crew, chinos, loafers, field], 44), true);
+    assert.equal(at("preppy", [oxford, chinos, loafers, chore], 44), false);
+    assert.equal(at("tailored", [oxford, pleated, loafers, chore], 44), false);
+    assert.equal(dressOuterTempF({ highF: 55, f: 51, measured: true }), 55);
+    assert.equal(dressOuterTempF({ f: 52, measured: true }), 52);
+    assert.equal(dressOuterTempF({ f: 44, measured: false }), undefined);
+  });
+
+  it("the four kept rules still block", () => {
+    assert.equal(at("preppy", [cable, chinos, loafers, sport], 44), false);
+    assert.equal(at("tailored", [cable, pleated, loafers, sport], 44), false);
+    assert.equal(at("preppy", [cable, chinos, loafers, field], 44), false);
+    assert.equal(at("workwear", [flannel, relaxedJeans, loafers, field], 44), false);
+    assert.equal(at("workwear", [flannel, relaxedJeans, sneakers, field], 44), false);
+    assert.equal(at("workwear", [flannel, pleated, boots, field], 44), false);
+    assert.equal(at("preppy", [oxford, chinos, sneakers, field], 44), false);
+    const linen = piece({ id: "g_linen_cold", name: "pink linen shirt", category: "top", subtype: "shirt", material: "linen" });
+    const flannelTrousers = piece({
+      id: "g_flan_cold",
+      name: "grey flannel trousers",
+      category: "bottom",
+      subtype: "trousers",
+      material: "flannel",
+      colors: ["grey"],
+    });
+    assert.equal(at("tailored", [linen, flannelTrousers, loafers, field], 44), false);
+    assert.ok(
+      passesRules([linen, flannelTrousers, loafers], { occasion: "tailored", season: "fall", weatherF: 44 }).failed.includes("XC-SEA-5"),
+    );
+    const plaidShirt = piece({ id: "g_plaid_shirt", name: "brown plaid shirt", category: "top", subtype: "shirt", colors: ["brown"] });
+    const plaidBlazer = piece({
+      id: "g_plaid_blazer",
+      name: "navy plaid blazer",
+      category: "outerwear",
+      subtype: "blazer",
+      material: "wool",
+      colors: ["navy"],
+    });
+    assert.ok(
+      passesRules([plaidShirt, chinos, loafers, plaidBlazer], { occasion: "preppy", season: "fall", weatherF: 44 }).failed.includes("XC-PAT-1"),
+    );
   });
 });
