@@ -13,6 +13,8 @@ import { collageSlots, leadPiece } from "./look-collage.ts";
 import { bookCacheSize, clearAllBooks, clearFamily, getBook, putBook } from "./lookbook-book-cache.ts";
 import { bookConcept, bookShortBy, selectBook, type BookOpts } from "./lookbook-book.ts";
 import { looksFromRows, realWeekLooks } from "./lookbook.ts";
+import { bookSupply } from "./lookbook-supply.ts";
+import { isStyleFamily } from "./style-family.ts";
 import { HOUSE_WORDS } from "./outfit-check.ts";
 import { sneakerPiece } from "./outfit-rules.ts";
 import { livePool } from "./rack.ts";
@@ -26,7 +28,7 @@ const CLOCK = "2026-11-14";
 const OCT = livePool(JSON.parse(readFileSync(new URL("./__fixtures__/engine-garments.json", import.meta.url), "utf8")) as Garment[]);
 const NOV = livePool(JSON.parse(readFileSync(new URL("./__fixtures__/lookbook-closet-2026-11-14.json", import.meta.url), "utf8")) as Garment[]);
 
-function pageCards(garments: Garment[], family: StyleFamily, season: Season, weatherF: number): Garment[][] {
+function pageCards(garments: Garment[], family: StyleFamily, season: Season, weatherF: number): { cards: Garment[][]; supply: number } {
   const taste = emptyTaste();
   const rotation = emptyRotation();
   const conditions = { highF: weatherF, wet: false, windy: false };
@@ -69,6 +71,7 @@ function pageCards(garments: Garment[], family: StyleFamily, season: Season, wea
   });
   const seen = new Set<string>();
   const cards: Garment[][] = [];
+  let supply = 0;
   const push = (look: Garment[]) => {
     if (look.length < 3) return;
     const key = look.map((g) => g.id).sort().join(".");
@@ -76,12 +79,26 @@ function pageCards(garments: Garment[], family: StyleFamily, season: Season, wea
     seen.add(key);
     cards.push(look);
   };
+  const weekPieces: Garment[][] = [];
   for (const look of weekLooks) {
     if (look.gate || look.needsPieces) continue;
-    push(pieces(look.garmentIds));
+    const row = pieces(look.garmentIds);
+    weekPieces.push(row);
+    push(row);
   }
   for (const card of renderedSectionLooks(shown, family)) push(pieces(card.garmentIds));
-  return cards;
+  if (isStyleFamily(family)) {
+    const idea = shown.flatMap((way) => (way.looks as Partial<Record<string, Garment[][]>>)[family] ?? []);
+    const supplied = bookSupply(
+      garments,
+      family,
+      { f: weatherF, label: "Lookbook", code: 0, measured: true, highF: weatherF, wet: false, windy: false },
+      { season, taste, seed: [...weekPieces, ...idea], widen: true, color: null },
+    );
+    supply = supplied.looks.length;
+    for (const look of supplied.looks) push(look);
+  }
+  return { cards, supply };
 }
 
 function slotId(look: readonly Garment[], slot: "bottom" | "shoes"): string {
@@ -141,7 +158,7 @@ describe("selectBook", () => {
   });
 
   it("is the same book on a second call", () => {
-    const cards = pageCards(OCT, "preppy", "fall", 58);
+    const { cards } = pageCards(OCT, "preppy", "fall", 58);
     const opts = { season: "fall", weatherF: 58, occasion: "preppy", pool: OCT, max: 5 };
     const a = selectBook(cards, opts);
     const b = selectBook(cards, opts);
@@ -182,19 +199,21 @@ describe("books on both closets", { timeout: 600_000 }, () => {
     for (const [season, weatherF] of climates) {
       for (const family of FAMILIES) {
         it(`${name} ${family} ${season} ${weatherF}F`, () => {
-          const cards = pageCards(garments, family, season, weatherF);
+          const built = pageCards(garments, family, season, weatherF);
+          const cards = built.cards;
           const opts = { season, weatherF, occasion: family, pool: garments, conditions: { highF: weatherF, wet: false, windy: false }, max: 5 };
           const book = selectBook(cards, opts);
           assertChapter(book.looks, garments, opts, `${name} ${family} ${season}`);
           const again = selectBook(cards, opts);
           assert.deepEqual(again.looks.map((look) => look.map((g) => g.id)), book.looks.map((look) => look.map((g) => g.id)));
+          /* Oct fall 58F. bookSupply is the #24 table. selectBook then keeps a
+             shorter chapter: a shared shoe, bottom, or colour, and one Tailored
+             look that still trips a rule. */
           if (name === "oct" && season === "fall" && weatherF === 58) {
-            if (family === "preppy") assert.ok(book.looks.length >= 4, `${family} ${book.looks.length}`);
-            /* Taupe's two tailored looks trip XC-TEX-5 and COL-7. The re-check drops them, so the chapter stays at the three clean heroes. */
-            if (family === "tailored") assert.equal(book.looks.length, 3);
-            if (family === "modern") assert.equal(book.looks.length, 5);
-            if (family === "streetwear") assert.equal(book.looks.length, 3);
-            if (family === "workwear") assert.equal(book.looks.length, 2);
+            const supply = { streetwear: 4, preppy: 4, modern: 5, workwear: 5, tailored: 4 } as const;
+            const chapter = { streetwear: 3, preppy: 4, modern: 5, workwear: 2, tailored: 3 } as const;
+            assert.equal(built.supply, supply[family], `${family} supply`);
+            assert.equal(book.looks.length, chapter[family], `${family} chapter`);
           }
         });
       }
@@ -202,7 +221,7 @@ describe("books on both closets", { timeout: 600_000 }, () => {
   }
 
   it("selectBook stays under 10ms on a 20-card Nov 14 input", () => {
-    const cards = pageCards(NOV, "modern", "fall", 58);
+    const { cards } = pageCards(NOV, "modern", "fall", 58);
     const base = cards[0] ?? [];
     const input = cards.slice(0, 20);
     let n = 0;

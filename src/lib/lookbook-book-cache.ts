@@ -13,6 +13,8 @@ export type BookSnap = {
   shown: Way[];
   /** Piece ids of the chapter, in book order. */
   book: string[][];
+  /** bookSupply ids from the ideaRows job, before the chapter pick. */
+  supply?: string[][];
   unpairable: string[];
 };
 

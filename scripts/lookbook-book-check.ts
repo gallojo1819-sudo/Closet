@@ -10,6 +10,8 @@ import { capScreenLooks, renderedSectionLooks, rowWays, twinGroups, visibleDetec
 import { weekLeadPiece } from "../src/lib/look.ts";
 import { looksFromRows, realWeekLooks } from "../src/lib/lookbook.ts";
 import { selectBook } from "../src/lib/lookbook-book.ts";
+import { bookSupply } from "../src/lib/lookbook-supply.ts";
+import { isStyleFamily } from "../src/lib/style-family.ts";
 import { sneakerPiece } from "../src/lib/outfit-rules.ts";
 import { livePool } from "../src/lib/rack.ts";
 import { emptyRotation } from "../src/lib/rotation.ts";
@@ -24,7 +26,7 @@ function load(url: URL): Garment[] {
   return livePool(JSON.parse(readFileSync(url, "utf8")) as Garment[]);
 }
 
-function pageCards(garments: Garment[], family: StyleFamily, season: Season, weatherF: number): Garment[][] {
+function pageCards(garments: Garment[], family: StyleFamily, season: Season, weatherF: number): { cards: Garment[][]; supply: number } {
   const taste = emptyTaste();
   const rotation = emptyRotation();
   const conditions = { highF: weatherF, wet: false, windy: false };
@@ -55,6 +57,7 @@ function pageCards(garments: Garment[], family: StyleFamily, season: Season, wea
   });
   const seen = new Set<string>();
   const cards: Garment[][] = [];
+  let supply = 0;
   const push = (look: Garment[]) => {
     if (look.length < 3) return;
     const key = look.map((g) => g.id).sort().join(".");
@@ -62,12 +65,26 @@ function pageCards(garments: Garment[], family: StyleFamily, season: Season, wea
     seen.add(key);
     cards.push(look);
   };
+  const weekPieces: Garment[][] = [];
   for (const look of weekLooks) {
     if (look.gate || look.needsPieces) continue;
-    push(pieces(look.garmentIds));
+    const row = pieces(look.garmentIds);
+    weekPieces.push(row);
+    push(row);
   }
   for (const card of renderedSectionLooks(shown, family)) push(pieces(card.garmentIds));
-  return cards;
+  if (isStyleFamily(family)) {
+    const idea = shown.flatMap((way) => (way.looks as Partial<Record<string, Garment[][]>>)[family] ?? []);
+    const supplied = bookSupply(
+      garments,
+      family,
+      { f: weatherF, label: "Lookbook", code: 0, measured: true, highF: weatherF, wet: false, windy: false },
+      { season, taste, seed: [...weekPieces, ...idea], widen: true, color: null },
+    );
+    supply = supplied.looks.length;
+    for (const look of supplied.looks) push(look);
+  }
+  return { cards, supply };
 }
 
 function fingerprint(cards: Garment[][]): string {
@@ -87,7 +104,8 @@ for (const [name, garments] of closets) {
   const twins = twinGroups(garments);
   for (const [season, weatherF] of climates) {
     for (const family of FAMILIES) {
-      const cards = pageCards(garments, family, season as Season, weatherF);
+      const built = pageCards(garments, family, season as Season, weatherF);
+      const cards = built.cards;
       const book = selectBook(cards, { season, weatherF, occasion: family, pool: garments, conditions: { highF: weatherF, wet: false, windy: false }, max: 5 });
       const heroes = new Set(book.looks.map((look) => { const lead = leadPiece(look); return lead ? twins.key(lead) : ""; }));
       let hits = 0;
@@ -95,7 +113,7 @@ for (const [name, garments] of closets) {
         const found = ruleHits(look, { occasion: family, season, weatherF, pool: garments });
         hits += found.hard.length + found.soft.length;
       }
-      console.log(`${name} ${season} ${weatherF} ${family} cards=${cards.length} looks=${book.looks.length} heroes=${heroes.size} hits=${hits} shortBy=${book.shortBy} fp=${fingerprint(cards)}`);
+      console.log(`${name} ${season} ${weatherF} ${family} supply=${built.supply} cards=${cards.length} looks=${book.looks.length} heroes=${heroes.size} hits=${hits} shortBy=${book.shortBy} fp=${fingerprint(cards)}`);
     }
   }
 }

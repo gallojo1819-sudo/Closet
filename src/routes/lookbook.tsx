@@ -407,7 +407,7 @@ export function LookbookPage({ focusLook }: { focusLook?: string } = {}) {
   const engineEpoch = useRef(0);
   const weekDone = useRef(0);
   const rowEpoch = useRef(0);
-  const heldRows = useRef<{ ways: Way[]; shown: Way[] }>({ ways: NO_WAYS, shown: NO_WAYS });
+  const heldRows = useRef<{ ways: Way[]; shown: Way[]; book?: string[][] }>({ ways: NO_WAYS, shown: NO_WAYS });
   const stuckRef = useRef<{ key: string; ids: Set<string> } | null>(null);
   const getRotation = useCallback((): Rotation => {
     if (rotationRef.current) return rotationRef.current;
@@ -540,7 +540,7 @@ export function LookbookPage({ focusLook }: { focusLook?: string } = {}) {
     [weekKey, byId],
   );
   const suggested = useMemo(() => lastSuggested({ drop, journal, looks: looksAll }), [drop, journal, looksAll]);
-  const chapterPieces = (weekLooks: Look[], ways: Way[]): Garment[][] => {
+  const chapterPieces = (weekLooks: Look[], ways: Way[], extra: readonly (readonly string[])[] = []): Garment[][] => {
     const seen = new Set<string>();
     const out: Garment[][] = [];
     const push = (pieces: Garment[]) => {
@@ -557,16 +557,23 @@ export function LookbookPage({ focusLook }: { focusLook?: string } = {}) {
     for (const card of renderedSectionLooks(ways, occasion)) {
       push(card.garmentIds.map((id) => byId.get(id)).filter((g): g is Garment => Boolean(g)));
     }
+    for (const ids of extra) {
+      push(ids.map((id) => byId.get(id)).filter((g): g is Garment => Boolean(g)));
+    }
     return out;
   };
   const idea = useIdeaRows({
     ready: Boolean(rankedReady),
     inputs: [garments, occasion, season, color, pageWeather, pageConditions],
-    deps: [rowSalt, weekIds, leadIds, suggested, getRotation, stuckFor, recordPage],
+    deps: [rowSalt, weekIds, leadIds, suggested, getRotation, stuckFor, recordPage, tasteKey],
     build: () => {
       const cached = getBook(cacheKey);
       if (cached && weekDone.current === engineEpoch.current) {
-        heldRows.current = { ways: cached.ways, shown: cached.shown };
+        heldRows.current = {
+          ways: cached.ways,
+          shown: cached.shown,
+          ...(cached.supply ? { book: cached.supply } : {}),
+        };
         return heldRows.current;
       }
       if (weekDone.current !== engineEpoch.current) return heldRows.current;
@@ -599,6 +606,12 @@ export function LookbookPage({ focusLook }: { focusLook?: string } = {}) {
             cards: weekLooks.length,
             sneakers: weekLooks.filter((look) => look.some((g) => sneakerPiece(g))).length,
           },
+          seed: weekKey
+            .split("|")
+            .filter(Boolean)
+            .map((ids) => ids.split(",")),
+          taste,
+          measured: pageJacket.measured,
         },
       }).then((result) => {
         if (stamp !== rowEpoch.current || engineStamp !== engineEpoch.current || weekDone.current !== engineStamp) {
@@ -630,13 +643,15 @@ export function LookbookPage({ focusLook }: { focusLook?: string } = {}) {
             return cards.map((look) => look.map((g) => g.id));
           }),
         );
-        const next = { ways, shown: rebound };
+        const next = { ways, shown: rebound, ...(result.book !== undefined ? { book: result.book } : {}) };
         heldRows.current = next;
-        const supply = chapterPieces(rankedReady?.looks ?? [], rebound);
+        /* result.book is bookSupply, already run inside the ideaRows job. */
+        const supply = chapterPieces(rankedReady?.looks ?? [], rebound, result.book ?? []);
         putBook(cacheKey, {
           week: rankedReady?.looks ?? [],
           ways,
           shown: rebound,
+          supply: result.book ?? [],
           book: selectBook(supply, {
             season,
             weatherF: pageWeather,
@@ -655,8 +670,15 @@ export function LookbookPage({ focusLook }: { focusLook?: string } = {}) {
   /* Week-card house titles wait for the same rows, so render never builds the cell book. */
   const waysReady = idea.ready;
   const ways = idea.ways ?? NO_WAYS;
-  /* The rows as rendered (up to ROW_MAX each): the sections and the stylist page both read these. */
-  const shownWays = idea.shown ?? NO_WAYS;
+  /* The book's looks replace the section cards. The engine rows stay the seed. */
+  const supplyLooks = useMemo(() => {
+    if (!idea.book?.length) return null;
+    const rows = idea.book
+      .map((ids) => ids.map((id) => byId.get(id)).filter((g): g is Garment => Boolean(g)))
+      .filter((look) => look.length >= 3);
+    return looksFromRows(rows, occasion);
+  }, [idea.book, byId, occasion]);
+  const shownWays = supplyLooks ? NO_WAYS : (idea.shown ?? NO_WAYS);
   /* The count line, the skeletons and the empty reason wait for both the week row and the idea rows: never a partial number. */
   const countResolved = pageResolved({ week: weekResolved, ways: waysReady });
 
@@ -752,7 +774,8 @@ export function LookbookPage({ focusLook }: { focusLook?: string } = {}) {
     return openId ? cardEls.current.get(openId) ?? null : null;
   }, [openId]);
 
-  const allOpenLooks = [...cards.map((c) => c.look), ...heroShown, ...book, ...looksAll];
+  const drawn = supplyLooks ? supplyLooks.map((look) => ({ look, why: look.gap ?? "" })) : cards;
+  const allOpenLooks = [...drawn.map((c) => c.look), ...heroShown, ...book, ...looksAll];
   const openLook =
     (dressed && dressed.id === openId ? dressed : null) ??
     looksAll.find((l) => l.id === openId) ??
@@ -776,20 +799,20 @@ export function LookbookPage({ focusLook }: { focusLook?: string } = {}) {
       const rebuilt: Garment[][] = [];
       for (const ids of savedBook.book) {
         const look = ids.map((id) => byId.get(id)).filter((g): g is Garment => Boolean(g));
-        if (look.length !== ids.length) return selectBook(chapterPieces(weekRow, shownWays), opts).looks;
+        if (look.length !== ids.length) return selectBook(chapterPieces(weekRow, idea.shown ?? NO_WAYS, idea.book ?? []), opts).looks;
         rebuilt.push(look);
       }
       return rebuilt;
     }
-    return selectBook(chapterPieces(weekRow, shownWays), opts).looks;
+    return selectBook(chapterPieces(weekRow, idea.shown ?? NO_WAYS, idea.book ?? []), opts).looks;
     // weekKey is the week row. chapterPieces reads that row when the key changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [countResolved, savedBook, byId, weekKey, shownWays, season, pageWeather, occasion, garments, pageConditions, taste, jacketRev]);
+  }, [countResolved, savedBook, byId, weekKey, idea.shown, idea.book, season, pageWeather, occasion, garments, pageConditions, taste, jacketRev]);
   const chapterGate = weekRow.find((look) => look.gate)?.gate ?? null;
   /* The count line: the week cards that render (a card with under three pieces renders nothing)
      plus the idea-row cards, the same arrays the JSX draws from. */
   const shownCount = screenLookCount(
-    cards.map((card) => (card.look.gate || card.look.needsPieces ? [] : piecesFor(card.look))),
+    drawn.map((card) => (card.look.gate || card.look.needsPieces ? [] : piecesFor(card.look))),
     sectionLooks,
   );
   const heroCards = hero && heroShown.length > 0 && !openLook ? realWeekLooks(heroShown, ownedIds) : [];
@@ -804,9 +827,13 @@ export function LookbookPage({ focusLook }: { focusLook?: string } = {}) {
     const edited = (ids: readonly string[]) =>
       effectiveIds(ids, stampFor({ occasion }), ownedIds, { closet: garments, ctx: jacketCtxFor(occasion) }) ?? ids;
     for (const look of weekRow) add(look.id, edited(look.garmentIds));
+    for (const look of supplyLooks ?? []) add(look.id, edited(look.garmentIds));
     for (const look of sectionLooks) add(look.id, edited(look.garmentIds));
     for (const look of heroCards) add(look.id, edited(look.garmentIds));
-    return out;
+    if (!supplyLooks) return out;
+    const onScreen = new Set(supplyLooks.map((look) => look.id));
+    for (const look of heroCards) onScreen.add(look.id);
+    return out.filter((look) => onScreen.has(look.id));
   })();
   const onScreenLookIds = screenLooks.map((look) => look.id);
   const screenKey = screenLooks.map((look) => `${look.id}=${look.garmentIds.join(",")}`).join("|");
@@ -1083,7 +1110,7 @@ export function LookbookPage({ focusLook }: { focusLook?: string } = {}) {
         <p className="micro text-ink-soft">This week</p>
         {colorOpen && !color ? (
           <p className="mt-3 text-sm text-ink-soft">Pick a colour.</p>
-        ) : weekShowsSkeletons({ resolved: countResolved, shown: visible.length }) ? (
+        ) : weekShowsSkeletons({ resolved: countResolved, shown: drawn.length }) ? (
           <ul data-week-skeleton aria-busy="true" className="mt-4 grid sm:grid-cols-2 lg:grid-cols-3 gap-8">
             {[0, 1, 2].map((i) => (
               <li key={i}>
@@ -1091,7 +1118,7 @@ export function LookbookPage({ focusLook }: { focusLook?: string } = {}) {
               </li>
             ))}
           </ul>
-        ) : weekShowsEmptyReason({ resolved: countResolved, shown: visible.length }) ? (
+        ) : weekShowsEmptyReason({ resolved: countResolved, shown: drawn.length }) ? (
           <p className="mt-3 text-sm text-ink-soft" data-week-reason>
             {weekReason ||
               emptyFilterCopy(
@@ -1112,7 +1139,7 @@ export function LookbookPage({ focusLook }: { focusLook?: string } = {}) {
               weekPulse > 0 && "week-crossfade",
             )}
           >
-            {cards.map((card, i) => {
+            {drawn.map((card, i) => {
               const look = card.look;
               if (look.gate || look.needsPieces) {
                 const gate = look.gate;
