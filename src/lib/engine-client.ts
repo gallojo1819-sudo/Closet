@@ -16,8 +16,14 @@ export const ENGINE_JOB_TIMEOUT_MS: Record<EngineJob["kind"], number> = {
   buildReshuffleRow: 120_000,
 };
 
-/** Only the first job after boot. A worker that never speaks is dead. */
-export const ENGINE_BOOT_TIMEOUT_MS = 5_000;
+/** First job after boot. A worker that never speaks is dead. Network and the cache read can be slow. */
+export const ENGINE_BOOT_TIMEOUT_MS = 20_000;
+
+/**
+ * The oldest job that has not started. A worker that dies while idle
+ * cannot hang the next job. Jobs waiting behind a running one have no clock.
+ */
+export const ENGINE_START_TIMEOUT_MS = 20_000;
 
 type Port = {
   addEventListener(type: "message" | "error" | "messageerror", fn: (event: MessageEvent) => void): void;
@@ -27,7 +33,9 @@ type Port = {
 
 type Slot = {
   job: EngineJob;
+  started: boolean;
   watchdog: ReturnType<typeof setTimeout> | null;
+  startWatch: ReturnType<typeof setTimeout> | null;
   resolve: (value: unknown) => void;
   reject: (error: Error) => void;
 };
@@ -40,6 +48,7 @@ let workerFactory: (() => Port) | null = null;
 let heardFromWorker = false;
 let bootWatch: ReturnType<typeof setTimeout> | null = null;
 let bootMs = ENGINE_BOOT_TIMEOUT_MS;
+let startMs = ENGINE_START_TIMEOUT_MS;
 let jobMsOverride: number | null = null;
 const pending = new Map<number, Slot>();
 
@@ -50,6 +59,15 @@ function jobBudget(kind: EngineJob["kind"]): number {
 function clearSlot(slot: Slot): void {
   if (slot.watchdog) clearTimeout(slot.watchdog);
   slot.watchdog = null;
+  if (slot.startWatch) clearTimeout(slot.startWatch);
+  slot.startWatch = null;
+}
+
+/** The job at the head of the queue, once nothing is in front of it. */
+function armHeadStart(): void {
+  const head = pending.values().next().value;
+  if (!head || head.started || head.startWatch) return;
+  head.startWatch = setTimeout(() => killWorker(), startMs);
 }
 
 function clearBoot(): void {
@@ -92,6 +110,9 @@ function onWorkerMessage(event: MessageEvent<Reply>): void {
   if (data.started) {
     heardFromWorker = true;
     clearBoot();
+    slot.started = true;
+    if (slot.startWatch) clearTimeout(slot.startWatch);
+    slot.startWatch = null;
     if (slot.watchdog) clearTimeout(slot.watchdog);
     slot.watchdog = setTimeout(() => killWorker(), jobBudget(slot.job.kind));
     return;
@@ -105,6 +126,7 @@ function onWorkerMessage(event: MessageEvent<Reply>): void {
   pending.delete(data.id);
   clearSlot(slot);
   slot.resolve(data.result);
+  armHeadStart();
 }
 
 function browserWorker(): Port | null {
@@ -131,9 +153,18 @@ export function runInEngine<T>(job: EngineJob): Promise<T> {
   if (!w) return Promise.resolve().then(inline);
   const id = ++seq;
   return new Promise((resolve, reject) => {
-    const slot: Slot = { job, watchdog: null, resolve: (value) => resolve(value as T), reject };
+    const slot: Slot = {
+      job,
+      started: false,
+      watchdog: null,
+      startWatch: null,
+      resolve: (value) => resolve(value as T),
+      reject,
+    };
+    const alone = pending.size === 0;
     armBootOnce();
     pending.set(id, slot);
+    if (alone) armHeadStart();
     try {
       w.postMessage({ id, job });
     } catch {
@@ -149,10 +180,11 @@ export function runInEngine<T>(job: EngineJob): Promise<T> {
 /** Test hook. A number sets the boot timeout, the same as a worker that never speaks. */
 export function useEngineWorkerFactoryForTests(
   factory: (() => Port) | null,
-  opts?: number | { bootMs?: number; jobMs?: number },
+  opts?: number | { bootMs?: number; jobMs?: number; startMs?: number },
 ): void {
   const next = typeof opts === "number" ? { bootMs: opts } : opts;
   bootMs = next?.bootMs ?? ENGINE_BOOT_TIMEOUT_MS;
+  startMs = next?.startMs ?? ENGINE_START_TIMEOUT_MS;
   jobMsOverride = next?.jobMs ?? null;
   workerFactory = factory;
   worker = undefined;

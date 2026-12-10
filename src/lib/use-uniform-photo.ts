@@ -72,11 +72,12 @@ function shortHash(text: string): string {
 }
 
 /**
- * Phone thumbs keep one storage key, so the render key also carries the category
- * and a hash of the cut-out. A replaced or re-categorized photo misses the old JPEG.
+ * Phone thumbs keep one storage key, so the render key also carries the category,
+ * this photo's own cover hash, and a hash of the cut-out. A replaced or
+ * re-categorized photo misses the old JPEG. The hash is per photo, not a counter.
  */
-export function uniformPlateKey(id: string, category: string, cutoutSrc: string, rev = 0): string {
-  return `${id}:${category}:${rev}:${shortHash(cutoutSrc)}`;
+export function uniformPlateKey(id: string, category: string, cutoutSrc: string, coverHash = ""): string {
+  return `${id}:${category}:${coverHash}:${shortHash(cutoutSrc)}`;
 }
 
 let photoSeq = 0;

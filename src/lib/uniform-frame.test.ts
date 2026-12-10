@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
+import { coverHashOf, noteBlobHash, resetBlobHashes } from "./plate.ts";
 import { awaitPhotoReply, uniformPlateKey } from "./use-uniform-photo.ts";
 import { frameUniform } from "./uniform-frame.ts";
 import { renderUniform, uniformScale } from "./uniform-photo.ts";
@@ -87,11 +88,32 @@ describe("photo worker fallback", () => {
   }
 
   it("a new category or a new cut-out misses the saved render", () => {
-    const base = uniformPlateKey("g_1", "top", "idb:g_1:c", 1);
-    assert.notEqual(uniformPlateKey("g_1", "outerwear", "idb:g_1:c", 1), base);
-    assert.notEqual(uniformPlateKey("g_1", "top", "idb:g_1:c-new", 1), base);
-    assert.notEqual(uniformPlateKey("g_1", "top", "idb:g_1:c", 2), base);
-    assert.equal(uniformPlateKey("g_1", "top", "idb:g_1:c", 1), base);
+    const base = uniformPlateKey("g_1", "top", "idb:g_1:c", "aaaa1111");
+    assert.notEqual(uniformPlateKey("g_1", "outerwear", "idb:g_1:c", "aaaa1111"), base);
+    assert.notEqual(uniformPlateKey("g_1", "top", "idb:g_1:c-new", "aaaa1111"), base);
+    assert.notEqual(uniformPlateKey("g_1", "top", "idb:g_1:c", "bbbb2222"), base);
+    assert.equal(uniformPlateKey("g_1", "top", "idb:g_1:c", "aaaa1111"), base);
+  });
+
+  it("one tile keeps its key while other garments are hashed", () => {
+    resetBlobHashes();
+    const cutout = "idb:g_tile:c";
+    noteBlobHash(cutout, "tilehash");
+    const before = uniformPlateKey("g_tile", "top", cutout, coverHashOf(cutout));
+    const keys = new Set<string>([before]);
+    for (let i = 0; i < 162; i += 1) {
+      noteBlobHash(`idb:other-${i}:c`, `c${i.toString(16).padStart(7, "0")}`);
+      noteBlobHash(`idb:other-${i}:o`, `o${i.toString(16).padStart(7, "0")}`);
+      keys.add(uniformPlateKey("g_tile", "top", cutout, coverHashOf(cutout)));
+    }
+    console.log(`distinct keys ${keys.size}`);
+    assert.equal(keys.size, 1);
+    noteBlobHash(cutout, "tilehash2");
+    const own = uniformPlateKey("g_tile", "top", cutout, coverHashOf(cutout));
+    assert.notEqual(own, before);
+    assert.notEqual(uniformPlateKey("g_tile", "outerwear", cutout, coverHashOf(cutout)), own);
+    assert.notEqual(uniformPlateKey("g_tile", "top", `${cutout}-new`, coverHashOf(cutout)), own);
+    resetBlobHashes();
   });
 
   it("settles when the worker dies, refuses, or goes quiet", async () => {
