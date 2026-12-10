@@ -1,0 +1,388 @@
+/**
+ * The chapter the Lookbook shows. Pure: it only chooses among looks the page
+ * already has. It does not dress, rank, or relax a rule. The preference used
+ * while picking stays in this function and is never returned.
+ */
+import { looseColor, nameLeadColor } from "./garment-color.ts";
+import { collageSlots, leadPiece } from "./look-collage.ts";
+import { colorFamily, twinGroups } from "./detectors.ts";
+import { ruleHits, type RuleCtx } from "./stylist/legal.ts";
+import { OCCASIONS, type Garment, type StyleFamily } from "./types.ts";
+
+export type BookPick = {
+  looks: Garment[][];
+  /** How many looks short of four. Zero when the chapter has four or five. */
+  shortBy: number;
+};
+
+export type BookOpts = {
+  season: string;
+  weatherF?: number;
+  /** The family the cards were dressed for. The rule re-check uses it. */
+  occasion?: string;
+  max?: number;
+  pool?: readonly Garment[];
+  conditions?: RuleCtx["conditions"];
+  taste?: RuleCtx["taste"];
+};
+
+const LIGHT = new Set([
+  "white",
+  "ivory",
+  "cream",
+  "beige",
+  "light blue",
+  "pink",
+  "blush",
+  "khaki",
+  "tan",
+  "camel",
+  "gold",
+]);
+
+const OUTER_WORDS: readonly (readonly [RegExp, string])[] = [
+  [/blazer|sport\s?coat/, "blazers"],
+  [/field/, "field jackets"],
+  [/chore/, "chore jackets"],
+  [/bomber/, "bombers"],
+  [/truck/, "trucker jackets"],
+  [/overcoat|topcoat|\bcoat\b/, "coats"],
+  [/jacket/, "jackets"],
+];
+
+const TOP_WORDS: readonly (readonly [RegExp, string])[] = [
+  [/polo/, "polos"],
+  [/oxford/, "oxfords"],
+  [/\btees?\b|t-shirt/, "tees"],
+  [/knit|sweater|cardigan/, "knits"],
+  [/shirt/, "shirts"],
+];
+
+const BOTTOM_WORDS: readonly (readonly [RegExp, string])[] = [
+  [/cord/, "cords"],
+  [/chino/, "chinos"],
+  [/jean/, "jeans"],
+  [/trouser|pant/, "trousers"],
+];
+
+const SHOE_WORDS: readonly (readonly [RegExp, string])[] = [
+  [/loafer/, "loafers"],
+  [/sneaker/, "sneakers"],
+  [/boot/, "boots"],
+  [/mule/, "mules"],
+  [/derby/, "derbies"],
+];
+
+const COUNT_WORD = ["Zero", "One", "Two", "Three", "Four", "Five"];
+
+export function bookShortBy(count: number): number {
+  return Math.max(0, 4 - count);
+}
+
+export function chapterIndex(family: string): number {
+  const at = OCCASIONS.findIndex((row) => row.id === family);
+  return at < 0 ? 1 : at + 1;
+}
+
+export function nextChapter(family: string): StyleFamily {
+  const at = OCCASIONS.findIndex((row) => row.id === family);
+  const next = OCCASIONS[(at + 1 + OCCASIONS.length) % OCCASIONS.length] ?? OCCASIONS[0];
+  return next.id;
+}
+
+export function lookNumber(index: number): string {
+  return String(index + 1).padStart(2, "0");
+}
+
+/** "Look 01" or "Look 01-04". Empty when the chapter has no look. */
+export function lookRangeLabel(count: number): string {
+  if (count <= 0) return "";
+  if (count === 1) return "Look 01";
+  return `Look 01-${lookNumber(count - 1)}`;
+}
+
+export function chapterKicker(family: string, seasonLabel: string, weatherF?: number, measured = false): string {
+  const num = String(chapterIndex(family)).padStart(2, "0");
+  const temp = measured && weatherF !== undefined && Number.isFinite(weatherF) ? ` · ${Math.round(weatherF)}°F` : "";
+  return `Chapter ${num} · ${seasonLabel}${temp}`;
+}
+
+export function shortBookLine(count: number, familyLabel: string, seasonLabel: string): string {
+  const noun = count === 1 ? "look" : "looks";
+  return `${count} ${noun} here for ${familyLabel} · ${seasonLabel}. Your closet has no more legal looks for it.`;
+}
+
+export function jacketOnLine(weatherF: number, conditions?: { wet?: boolean; windy?: boolean }): string {
+  const sky = conditions?.wet ? "wet" : "dry";
+  const air = conditions?.windy ? "windy" : "calm";
+  return `Jacket on: ${Math.round(weatherF)}°F, ${sky}, ${air}.`;
+}
+
+function pieceBlob(g: Garment): string {
+  return `${g.subtype ?? ""} ${g.name ?? ""} ${g.material ?? ""}`.toLowerCase();
+}
+
+function slotPiece(look: readonly Garment[], slot: "outer" | "top" | "bottom" | "shoes"): Garment | null {
+  return collageSlots([...look]).find((piece) => piece.slot === slot)?.g ?? null;
+}
+
+function wordsOf(
+  looks: readonly (readonly Garment[])[],
+  slot: "outer" | "top" | "bottom" | "shoes",
+  table: readonly (readonly [RegExp, string])[],
+): string[] {
+  const out: string[] = [];
+  for (const look of looks) {
+    const piece = slotPiece(look, slot);
+    if (!piece) continue;
+    const blob = pieceBlob(piece);
+    const hit = table.find(([re]) => re.test(blob));
+    const word = hit?.[1];
+    if (word && !out.includes(word)) out.push(word);
+  }
+  return out;
+}
+
+function joinWords(words: readonly string[]): string {
+  if (words.length === 0) return "";
+  if (words.length === 1) return words[0]!;
+  if (words.length === 2) return `${words[0]} and ${words[1]}`;
+  return `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;
+}
+
+/** One sentence from the looks' own garment words. No house, no brand, no score. */
+export function bookConcept(looks: readonly (readonly Garment[])[]): string {
+  if (!looks.length) return "";
+  const n = looks.length;
+  const lead = n < COUNT_WORD.length ? `${COUNT_WORD[n]} ${n === 1 ? "look" : "looks"}` : `${n} looks`;
+  const outers = wordsOf(looks, "outer", OUTER_WORDS);
+  const tops = wordsOf(looks, "top", TOP_WORDS);
+  const bottoms = wordsOf(looks, "bottom", BOTTOM_WORDS);
+  const shoes = wordsOf(looks, "shoes", SHOE_WORDS);
+  const head = outers.length && tops.length ? `${joinWords(outers)} over ${joinWords(tops)}` : joinWords(tops.length ? tops : outers);
+  const parts = [head, joinWords(bottoms), shoes.length ? `${joinWords(shoes)} throughout` : ""].filter(Boolean);
+  const body = parts.join(", ");
+  const sentence = body ? `${body.charAt(0).toUpperCase()}${body.slice(1)}` : "";
+  return sentence ? `${lead} from your closet. ${sentence}.` : `${lead} from your closet.`;
+}
+
+/** Top and bottom colours, in book order, six at most. Palette names, not css. */
+export function bookSwatchColours(looks: readonly (readonly Garment[])[]): string[] {
+  const out: string[] = [];
+  for (const look of looks) {
+    for (const slot of ["top", "bottom"] as const) {
+      const piece = slotPiece(look, slot);
+      if (!piece) continue;
+      const color = nameLeadColor(piece.name) ?? looseColor(piece.colors?.[0]);
+      if (!color || out.includes(color)) continue;
+      out.push(color);
+      if (out.length >= 6) return out;
+    }
+  }
+  return out;
+}
+
+function idKey(look: readonly Garment[]): string {
+  return look.map((g) => g.id).filter(Boolean).sort().join(".");
+}
+
+function topKind(g: Garment | null): string {
+  if (!g) return "";
+  const blob = pieceBlob(g);
+  if (/polo/.test(blob)) return "polo";
+  if (/tee|t-shirt|henley/.test(blob)) return "tee";
+  if (/knit|sweater|cardigan/.test(blob)) return "knit";
+  if (/oxford|shirt|button/.test(blob)) return "shirt";
+  return "top";
+}
+
+function bottomKind(g: Garment | null): string {
+  if (!g) return "";
+  const blob = pieceBlob(g);
+  if (/jean|denim/.test(blob)) return "jeans";
+  if (/cord/.test(blob)) return "cord";
+  if (/chino/.test(blob)) return "chino";
+  return "trouser";
+}
+
+function dominantFamily(look: readonly Garment[]): string {
+  const lead = leadPiece([...look]);
+  const fromLead = lead ? colorFamily(lead) : null;
+  if (fromLead) return fromLead;
+  const counts = new Map<string, number>();
+  for (const g of look) {
+    const family = colorFamily(g);
+    if (!family) continue;
+    counts.set(family, (counts.get(family) ?? 0) + 1);
+  }
+  let best = "";
+  let n = 0;
+  for (const [family, count] of counts) {
+    if (count > n) {
+      best = family;
+      n = count;
+    }
+  }
+  return best;
+}
+
+function paletteOf(g: Garment | null): string {
+  if (!g) return "";
+  return nameLeadColor(g.name) ?? looseColor(g.colors?.[0]) ?? "";
+}
+
+function isLight(look: readonly Garment[]): boolean {
+  const lead = paletteOf(leadPiece([...look]));
+  if (lead) return LIGHT.has(lead);
+  let light = 0;
+  let dark = 0;
+  for (const g of look) {
+    const color = paletteOf(g);
+    if (!color) continue;
+    if (LIGHT.has(color)) light += 1;
+    else dark += 1;
+  }
+  return light > dark;
+}
+
+function isTailored(look: readonly Garment[]): boolean {
+  const blob = look.map(pieceBlob).join(" ");
+  if (/jean|sneaker|hoodie|cargo|chore/.test(blob)) return false;
+  if (/blazer|sport\s?coat|oxford|loafer|trouser/.test(blob)) return true;
+  const avg = look.reduce((sum, g) => sum + (g.formality ?? 2), 0) / Math.max(1, look.length);
+  return avg >= 3;
+}
+
+function hitsAny(look: Garment[], opts: BookOpts, pool: readonly Garment[]): boolean {
+  const hits = ruleHits(look, {
+    occasion: opts.occasion ?? "weekday",
+    season: opts.season,
+    ...(opts.weatherF !== undefined ? { weatherF: opts.weatherF } : {}),
+    ...(opts.conditions ? { conditions: opts.conditions } : {}),
+    pool,
+    ...(opts.taste ? { taste: opts.taste } : {}),
+  });
+  return hits.hard.length > 0 || hits.soft.length > 0;
+}
+
+function alternate(middle: Garment[][], previous: Garment[]): Garment[][] {
+  const left = [...middle];
+  const out: Garment[][] = [];
+  let prev = previous;
+  while (left.length) {
+    let best = 0;
+    let bestMark = -1;
+    for (let i = 0; i < left.length; i += 1) {
+      const look = left[i]!;
+      let mark = 0;
+      if (isLight(look) !== isLight(prev)) mark += 2;
+      if (isTailored(look) !== isTailored(prev)) mark += 1;
+      if (mark > bestMark) {
+        bestMark = mark;
+        best = i;
+      }
+    }
+    const [next] = left.splice(best, 1);
+    out.push(next!);
+    prev = next!;
+  }
+  return out;
+}
+
+/**
+ * Up to five looks from `cards`, week row first. Same hero never twice.
+ * At most two looks share a bottom, a pair of shoes, or a dominant colour family.
+ * A new top type and a new bottom type win a tie; the earlier card wins the rest.
+ * The first card leads when it was kept. The next pick closes the chapter.
+ * The middle alternates light and dark, then tailored and relaxed.
+ */
+export function selectBook(cards: readonly (readonly Garment[])[], opts: BookOpts): BookPick {
+  const max = opts.max ?? 5;
+  const pool = opts.pool ?? cards.flat();
+  const twins = twinGroups(pool);
+  const seen = new Set<string>();
+  const candidates: { look: Garment[]; index: number }[] = [];
+  cards.forEach((raw, index) => {
+    const look = raw.filter((g): g is Garment => Boolean(g));
+    const key = idKey(look);
+    if (!key || seen.has(key)) return;
+    seen.add(key);
+    if (hitsAny(look, opts, pool)) return;
+    candidates.push({ look, index });
+  });
+
+  const chosen: { look: Garment[]; index: number }[] = [];
+  const heroes = new Set<string>();
+  const bottoms = new Map<string, number>();
+  const shoes = new Map<string, number>();
+  const colours = new Map<string, number>();
+  const topTypes = new Set<string>();
+  const bottomTypes = new Set<string>();
+  const left = [...candidates];
+
+  while (chosen.length < max && left.length) {
+    let best = -1;
+    let bestMark = -1;
+    let bestIndex = Number.POSITIVE_INFINITY;
+    for (let i = 0; i < left.length; i += 1) {
+      const row = left[i]!;
+      const heroPiece = leadPiece(row.look);
+      const hero = heroPiece ? twins.key(heroPiece) : "";
+      if (!hero || heroes.has(hero)) continue;
+      const bottomPiece = slotPiece(row.look, "bottom");
+      const shoePiece = slotPiece(row.look, "shoes");
+      const bottom = bottomPiece ? twins.key(bottomPiece) : "";
+      const shoe = shoePiece ? twins.key(shoePiece) : "";
+      const colour = dominantFamily(row.look);
+      if (bottom && (bottoms.get(bottom) ?? 0) >= 2) continue;
+      if (shoe && (shoes.get(shoe) ?? 0) >= 2) continue;
+      if (colour && (colours.get(colour) ?? 0) >= 2) continue;
+      const top = topKind(slotPiece(row.look, "top"));
+      const bot = bottomKind(bottomPiece);
+      let mark = 0;
+      if (top && !topTypes.has(top)) mark += 2;
+      if (bot && !bottomTypes.has(bot)) mark += 2;
+      const earlier = mark > bestMark || (mark === bestMark && row.index < bestIndex);
+      if (!earlier) continue;
+      best = i;
+      bestMark = mark;
+      bestIndex = row.index;
+    }
+    if (best < 0) break;
+    const [row] = left.splice(best, 1);
+    const picked = row!;
+    chosen.push(picked);
+    const heroPiece = leadPiece(picked.look);
+    if (heroPiece) heroes.add(twins.key(heroPiece));
+    const bottomPiece = slotPiece(picked.look, "bottom");
+    const shoePiece = slotPiece(picked.look, "shoes");
+    if (bottomPiece) {
+      const key = twins.key(bottomPiece);
+      bottoms.set(key, (bottoms.get(key) ?? 0) + 1);
+    }
+    if (shoePiece) {
+      const key = twins.key(shoePiece);
+      shoes.set(key, (shoes.get(key) ?? 0) + 1);
+    }
+    const colour = dominantFamily(picked.look);
+    if (colour) colours.set(colour, (colours.get(colour) ?? 0) + 1);
+    const top = topKind(slotPiece(picked.look, "top"));
+    const bot = bottomKind(bottomPiece);
+    if (top) topTypes.add(top);
+    if (bot) bottomTypes.add(bot);
+  }
+
+  const looks = arrange(chosen.map((row) => row.look), candidates.map((row) => row.look));
+  return { looks, shortBy: bookShortBy(looks.length) };
+}
+
+/** First kept card, then the middle, then the next pick. */
+function arrange(picked: Garment[][], inputOrder: Garment[][]): Garment[][] {
+  if (picked.length <= 1) return picked;
+  const first = inputOrder.find((look) => picked.includes(look)) ?? picked[0]!;
+  const rest = picked.filter((look) => look !== first);
+  if (!rest.length) return [first];
+  const last = rest[0]!;
+  const middle = alternate(rest.slice(1), first);
+  return [first, ...middle, last];
+}

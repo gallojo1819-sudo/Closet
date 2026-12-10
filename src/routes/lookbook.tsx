@@ -1,6 +1,7 @@
 import { startTransition, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { DetectorSections } from "@/components/closet/detector-sections";
+import { BookView } from "@/components/closet/lookbook-book";
 import { IdleMount } from "@/components/closet/idle-mount";
 import { LookBuilder } from "@/components/closet/look-builder";
 import { LookCollage } from "@/components/closet/look-collage";
@@ -45,6 +46,8 @@ import {
 } from "@/lib/lookbook";
 import { NO_OUTFIT_NOTE } from "@/lib/dress";
 import { ideaTitle } from "@/lib/look-collage";
+import { selectBook } from "@/lib/lookbook-book";
+import { bookCacheKey, clearAllBooks, clearFamily, getBook, putBook, readBook } from "@/lib/lookbook-book-cache";
 import { lookbookCountLine, looksSavedLine, pageResolved, screenLookCount, weekShowsEmptyReason, weekShowsSkeletons } from "@/lib/lookbook-status";
 import { seasonChipRow, seasonControlLabel, seasonFromWeather } from "@/lib/season";
 import { paletteCss } from "@/lib/color";
@@ -66,8 +69,13 @@ import { cn, todayNY } from "@/lib/utils";
 
 const NO_WAYS: Way[] = [];
 
+function LookbookRoute() {
+  const { look: focusLook } = Route.useSearch();
+  return <LookbookPage focusLook={focusLook} />;
+}
+
 export const Route = createFileRoute("/lookbook")({
-  component: LookbookPage,
+  component: LookbookRoute,
   validateSearch: (raw: Record<string, unknown>): { look?: string } => ({
     look: typeof raw.look === "string" ? raw.look : undefined,
   }),
@@ -255,7 +263,7 @@ function LookCard({
   );
 }
 
-function LookbookPage() {
+export function LookbookPage({ focusLook }: { focusLook?: string } = {}) {
   const hydrated = useCloset((s) => s.hydrated);
   const habits = useTuckHabits();
   const account = useAccount();
@@ -281,9 +289,15 @@ function LookbookPage() {
   const [heroLooks, setHeroLooks] = useState<Look[]>([]);
   const cardEls = useRef(new Map<string, HTMLElement>());
   const lastAnchor = useRef<HTMLElement | null>(null);
-  const { look: focusLook } = Route.useSearch();
+  const [moreOpen, setMoreOpen] = useState(false);
 
   const garments = useMemo(() => livePool(garmentsAll), [garmentsAll]);
+  const garmentsSeen = useRef(garments);
+  useEffect(() => {
+    if (garmentsSeen.current === garments) return;
+    garmentsSeen.current = garments;
+    clearAllBooks();
+  }, [garments]);
   const taste = useCloset((s) => s.taste) ?? emptyTaste();
   const byId = useMemo(() => {
     const m = new Map<string, Garment>();
@@ -304,7 +318,7 @@ function LookbookPage() {
   const pageJacket = useMemo(() => pageJacketWeather(drop?.weather), [drop?.weather]);
   const pageWeather = pageJacket.weatherF;
   const pageConditions = pageJacket.conditions;
-  useSyncExternalStore(subscribeJacketDrafts, jacketDraftVersion, () => 0);
+  const jacketRev = useSyncExternalStore(subscribeJacketDrafts, jacketDraftVersion, () => 0);
   /* Detector sections build after first paint; until then the section is empty, then the same rows land. */
   /* Re-dress bumps rowSalt; the rows rebuild in the worker, and the old
      rows stay on screen until the new ones land: the salt is not one of the readiness inputs. */
@@ -428,8 +442,18 @@ function LookbookPage() {
     [filterKey, garments, season, taste, getRotation],
   );
   const stuckFor = useCallback(() => (stuckRef.current?.key === filterKey ? stuckRef.current.ids : undefined), [filterKey]);
-  /* The week row: the front of the queue, dressed by the plain rules. Writes nothing. */
+  const cacheKey = bookCacheKey(filterKey, rowSalt);
+  /* The week row: the front of the queue, dressed by the plain rules. Writes nothing.
+     A chapter already dressed this session comes back from the cache and does not
+     post dressWeek (worker or the inline fallback). */
   const dressWeek = useCallback((): Promise<Look[] | null> => {
+    const cached = getBook(cacheKey);
+    if (cached) {
+      const stamp = ++engineEpoch.current;
+      weekDone.current = stamp;
+      stuckRef.current = { key: filterKey, ids: new Set(cached.unpairable) };
+      return Promise.resolve(cached.week);
+    }
     const stuck = stuckFor();
     const stamp = ++engineEpoch.current;
     return runInEngine<WeekJobResult>({
@@ -461,6 +485,8 @@ function LookbookPage() {
       const rows = built.looks.map((ids) => ids.map((id) => byId.get(id)).filter((g): g is Garment => Boolean(g)));
       return looksFromRows(rows, occasion, built.demoted);
     });
+    // cacheKey follows filterKey. Leaving rowSalt out keeps Re-dress to one week dress.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [garments, occasion, season, color, pageWeather, pageConditions, taste, filterKey, getRotation, stuckFor, recordPage, byId]);
   useEffect(() => {
     let cancel = false;
@@ -514,11 +540,35 @@ function LookbookPage() {
     [weekKey, byId],
   );
   const suggested = useMemo(() => lastSuggested({ drop, journal, looks: looksAll }), [drop, journal, looksAll]);
+  const chapterPieces = (weekLooks: Look[], ways: Way[]): Garment[][] => {
+    const seen = new Set<string>();
+    const out: Garment[][] = [];
+    const push = (pieces: Garment[]) => {
+      if (pieces.length < 3) return;
+      const key = pieces.map((g) => g.id).sort().join(".");
+      if (seen.has(key)) return;
+      seen.add(key);
+      out.push(pieces);
+    };
+    for (const look of weekLooks) {
+      if (look.gate || look.needsPieces) continue;
+      push(piecesFor(look));
+    }
+    for (const card of renderedSectionLooks(ways, occasion)) {
+      push(card.garmentIds.map((id) => byId.get(id)).filter((g): g is Garment => Boolean(g)));
+    }
+    return out;
+  };
   const idea = useIdeaRows({
     ready: Boolean(rankedReady),
     inputs: [garments, occasion, season, color, pageWeather, pageConditions],
     deps: [rowSalt, weekIds, leadIds, suggested, getRotation, stuckFor, recordPage],
     build: () => {
+      const cached = getBook(cacheKey);
+      if (cached && weekDone.current === engineEpoch.current) {
+        heldRows.current = { ways: cached.ways, shown: cached.shown };
+        return heldRows.current;
+      }
       if (weekDone.current !== engineEpoch.current) return heldRows.current;
       const pin = sittingPieceId(garments);
       const weekLooks = weekKey
@@ -582,6 +632,22 @@ function LookbookPage() {
         );
         const next = { ways, shown: rebound };
         heldRows.current = next;
+        const supply = chapterPieces(rankedReady?.looks ?? [], rebound);
+        putBook(cacheKey, {
+          week: rankedReady?.looks ?? [],
+          ways,
+          shown: rebound,
+          book: selectBook(supply, {
+            season,
+            weatherF: pageWeather,
+            occasion,
+            pool: garments,
+            conditions: pageConditions,
+            taste,
+            max: 5,
+          }).looks.map((look) => look.map((g) => g.id)),
+          unpairable: [...(stuckRef.current?.key === filterKey ? stuckRef.current.ids : [])],
+        });
         return next;
       });
     },
@@ -622,6 +688,10 @@ function LookbookPage() {
   }, [focusLook]);
 
   useEffect(() => {
+    setMoreOpen(false);
+  }, [filterKey]);
+
+  useEffect(() => {
     if (!hydrated || garments.length === 0) return;
     let cancelled = false;
     let stop = () => {};
@@ -655,8 +725,10 @@ function LookbookPage() {
     setOpenId(look.id);
   };
 
-  /* This week's reshuffle: the next turn of the rotation. Writes nothing to the store. */
+  /* This week's reshuffle: the next turn of the rotation. Writes nothing to the store.
+     Re-dress drops this family's cached chapter first, then dresses it again. */
   const reshuffleWeek = () => {
+    clearFamily(occasion);
     void settleWeek(() => dressWeek()).then((next) => {
       const looks = next ?? [];
       setRanked({ key: filterKey, looks });
@@ -688,6 +760,32 @@ function LookbookPage() {
     null;
   const openPieces = openLook ? piecesFor(openLook) : [];
   const sectionLooks = renderedSectionLooks(shownWays, occasion);
+  const savedBook = readBook(cacheKey);
+  const chapterLooks = useMemo(() => {
+    if (!countResolved) return [];
+    const opts = {
+      season,
+      weatherF: pageWeather,
+      occasion,
+      pool: garments,
+      conditions: pageConditions,
+      taste,
+      max: 5,
+    };
+    if (savedBook) {
+      const rebuilt: Garment[][] = [];
+      for (const ids of savedBook.book) {
+        const look = ids.map((id) => byId.get(id)).filter((g): g is Garment => Boolean(g));
+        if (look.length !== ids.length) return selectBook(chapterPieces(weekRow, shownWays), opts).looks;
+        rebuilt.push(look);
+      }
+      return rebuilt;
+    }
+    return selectBook(chapterPieces(weekRow, shownWays), opts).looks;
+    // weekKey is the week row. chapterPieces reads that row when the key changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [countResolved, savedBook, byId, weekKey, shownWays, season, pageWeather, occasion, garments, pageConditions, taste, jacketRev]);
+  const chapterGate = weekRow.find((look) => look.gate)?.gate ?? null;
   /* The count line: the week cards that render (a card with under three pieces renders nothing)
      plus the idea-row cards, the same arrays the JSX draws from. */
   const shownCount = screenLookCount(
@@ -769,7 +867,7 @@ function LookbookPage() {
       {gap && (
         <p className="mt-3 text-sm text-ink-soft max-w-xl">{gap}</p>
       )}
-      <div className="mt-6 space-y-4">
+      <div className="z-20 -mx-4 mt-6 space-y-4 bg-paper px-4 py-3 md:sticky md:top-0 md:-mx-6 md:px-6">
         <div>
           <p className="micro text-ink-soft">Context</p>
           <div className="mt-2 space-y-2">
@@ -868,24 +966,30 @@ function LookbookPage() {
           </div>
         </div>
       </div>
-      {hydrated && garments.length > 0 && !waysReady ? (
-        /* The rows are still being found: a skeleton rack, not a blank. */
-        <div data-detectors-loading className="mt-8">
-          <p className="micro text-ink-soft">Finding your looks…</p>
-          <RackSkeleton />
-        </div>
-      ) : (
-        <DetectorSections
-          garments={garments}
-          ways={shownWays}
-          occasion={occasion}
-          chapterLabel={chapterLabel}
-          season={season}
-          color={color}
-          onOpen={openPlate}
-          project={projectCard}
+      {hydrated && garments.length > 0 && canBuild ? (
+        <BookView
+          family={family}
+          seasonLabel={seasonName}
+          weatherF={pageWeather}
+          measured={pageJacket.measured}
+          conditions={pageConditions}
+          looks={countResolved ? chapterLooks : []}
+          ready={countResolved}
+          weekReason={weekReason}
+          gate={chapterGate}
+          pool={garments}
+          onOpen={(pieces, el) => openPlate(pieces, occasion, el)}
+          onNext={(next) => {
+            startTransition(() => setFamily(next));
+            window.scrollTo({ top: 0 });
+          }}
+          onGate={(nextOccasion, nextSeason) => {
+            const sea = nextSeason as Season;
+            if (isStyleFamily(nextOccasion)) setFamily(nextOccasion);
+            if (SEASONS.some((s) => s.id === sea)) setSeasonChip(sea);
+          }}
         />
-      )}
+      ) : null}
       <div className="mt-6 flex flex-wrap gap-3">
       <button
         type="button"
@@ -945,6 +1049,36 @@ function LookbookPage() {
         </div>
       ) : (
         <>
+      {countResolved ? (
+        <button
+          type="button"
+          data-more-looks
+          aria-expanded={moreOpen}
+          onClick={() => setMoreOpen((open) => !open)}
+          className="micro mt-10 border border-hairline px-3 py-2 text-ink"
+        >
+          {moreOpen ? "Hide more looks" : `More looks (${shownCount})`}
+        </button>
+      ) : null}
+      {moreOpen ? (
+        <>
+      {!waysReady ? (
+        <div data-detectors-loading className="mt-8">
+          <p className="micro text-ink-soft">Finding your looks…</p>
+          <RackSkeleton />
+        </div>
+      ) : (
+        <DetectorSections
+          garments={garments}
+          ways={shownWays}
+          occasion={occasion}
+          chapterLabel={chapterLabel}
+          season={season}
+          color={color}
+          onOpen={openPlate}
+          project={projectCard}
+        />
+      )}
       <section className="mt-10">
         <p className="micro text-ink-soft">This week</p>
         {colorOpen && !color ? (
@@ -1079,6 +1213,8 @@ function LookbookPage() {
           </>
         )}
       </section>
+        </>
+      ) : null}
 
       <section className="mt-12 pt-8 border-t border-hairline">
         <p className="micro text-ink-soft">The rack</p>

@@ -137,6 +137,7 @@ export function GarmentImg({
         node.current = el;
         near.ref(el);
       }}
+      data-garment-img=""
       className={cn("relative", className)}
     >
       {uniform ? (

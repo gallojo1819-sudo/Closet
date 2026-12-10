@@ -31,6 +31,7 @@ export function LookCollage({
   pieces,
   size = "card",
   thumb,
+  eager,
   className,
   activeId = null,
   onPick,
@@ -43,6 +44,8 @@ export function LookCollage({
   size?: CollageSize;
   /** Row cards default to the :t thumb; the big sizes take the :c cutout. */
   thumb?: boolean;
+  /** Spread 1 asks for its photos now. Later spreads stay lazy. */
+  eager?: boolean;
   className?: string;
   activeId?: string | null;
   onPick?: (id: string | null) => void;
@@ -56,6 +59,7 @@ export function LookCollage({
   void lockedIds;
   void onToggleLock;
   const sharp = thumb === undefined ? size !== "card" : !thumb;
+  const loadNow = eager ?? sharp;
   const picking = Boolean(onPick && activeId);
   const flips = flipIds ? new Set(flipIds) : null;
   return (
@@ -88,7 +92,7 @@ export function LookCollage({
           <GarmentImg
             garment={p.g}
             thumb={!sharp}
-            eager={sharp}
+            eager={loadNow}
             nudge={false}
             className={cn("absolute inset-0 h-full w-full", flips?.has(p.g.id) && "flip")}
           />
