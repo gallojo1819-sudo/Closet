@@ -134,6 +134,38 @@ export function isBlazer(g: Garment): boolean {
   return /\bblazers?\b|\bsport\s*coats?\b/.test(text(g));
 }
 
+/**
+ * At this temperature and under, Preppy and Tailored may wear a field jacket,
+ * a suede jacket, or a Harrington as the outer, alongside the blazers.
+ * Owner ruling, 2026-12-10.
+ */
+export const COLD_DRESS_OUTER_F = 50;
+
+export function coldDressOuterWeather(weatherF: number | undefined): boolean {
+  return typeof weatherF === "number" && Number.isFinite(weatherF) && weatherF <= COLD_DRESS_OUTER_F;
+}
+
+/**
+ * A field jacket, a suede jacket, or a Harrington. Category, subtype, name, and
+ * material only: a suede shoe is not one, and a blazer is not one.
+ */
+export function isColdDressJacket(g: Garment): boolean {
+  const piece = garmentForFamily(g);
+  if (isBlazer(piece) || notAJacket(piece) || piece.category === "footwear") return false;
+  const blob = `${piece.subtype ?? ""} ${piece.name ?? ""} ${piece.material ?? ""} ${piece.category ?? ""}`.toLowerCase();
+  if (/\b(loafers?|sneakers?|trainers?|boots?|mules?|shoes?)\b/.test(blob) && !/\bjacket\b/.test(blob)) return false;
+  const outer = piece.category === "outerwear" || /\b(jackets?|coats?)\b/.test(blob);
+  if (!outer) return false;
+  if (/\bharrington\b/.test(blob)) return true;
+  if (/\bfield\b/.test(blob)) return true;
+  return /\bsuede\b/.test(`${piece.material ?? ""} ${piece.subtype ?? ""} ${piece.name ?? ""}`.toLowerCase());
+}
+
+/** A blazer, or, on a cold reading, a field, suede, or Harrington jacket. */
+function dressOuter(jacket: Garment, cold: boolean): boolean {
+  return isBlazer(jacket) || (cold && isColdDressJacket(jacket));
+}
+
 export function isHeavySweater(g: Garment): boolean {
   const blob = text(g);
   if (/\bhoodies?\b|\bfleece\b/.test(blob)) return true;
@@ -399,7 +431,7 @@ function heavyKnitLayer(parts: LookParts): boolean {
   return parts.layers.some((g) => isHeavySweater(g));
 }
 
-function preppyLook(parts: LookParts): boolean {
+function preppyLook(parts: LookParts, cold: boolean): boolean {
   const stack = knitOverShirt(parts);
   const top = stack?.shirt ?? topOf(parts);
   const bottom = parts.bottoms[0];
@@ -409,10 +441,10 @@ function preppyLook(parts: LookParts): boolean {
   if (isSneaker(shoe) || !isLoafer(shoe)) return false;
   if (!isChinos(bottom) && !isCords(bottom)) return false;
   if (isPleatedDressTrouser(bottom)) return false;
-  if (jacket && isBlazer(jacket) && heavyKnitLayer(parts)) return false;
-  if (stack && (isHeavySweater(stack.knit) || (jacket && !isBlazer(jacket)))) return false;
+  if (jacket && dressOuter(jacket, cold) && heavyKnitLayer(parts)) return false;
+  if (stack && (isHeavySweater(stack.knit) || (jacket && !dressOuter(jacket, cold)))) return false;
   if (jacket) {
-    if (!isBlazer(jacket)) return false;
+    if (!dressOuter(jacket, cold)) return false;
     if (isHeavySweater(top) || isHoodie(top) || isSweatshirt(top) || (stack && isHeavySweater(stack.knit)) || heavyKnitLayer(parts)) return false;
     if (stack) return true;
     if (!isCollaredShirt(top) && !/\bpolos?\b/.test(text(top)) && !isFineKnit(top)) return false;
@@ -454,7 +486,7 @@ function workwearLook(parts: LookParts): boolean {
   return true;
 }
 
-function tailoredLook(parts: LookParts): boolean {
+function tailoredLook(parts: LookParts, cold: boolean): boolean {
   const stack = knitOverShirt(parts);
   const top = stack?.shirt ?? topOf(parts);
   const bottom = parts.bottoms[0];
@@ -463,10 +495,10 @@ function tailoredLook(parts: LookParts): boolean {
   if (!top || !bottom || !shoe) return false;
   if (isSneaker(shoe) || !isLoafer(shoe)) return false;
   if (isHoodie(top) || isSweatshirt(top) || isHeavySweater(top) || (stack && isHeavySweater(stack.knit))) return false;
-  if (jacket && isBlazer(jacket) && heavyKnitLayer(parts)) return false;
+  if (jacket && dressOuter(jacket, cold) && heavyKnitLayer(parts)) return false;
   if (!stack && !isCollaredShirt(top) && !isFineKnit(top)) return false;
   if (!isPleatedDressTrouser(bottom) && !isPinstripeTrouser(bottom)) return false;
-  if (jacket && !isBlazer(jacket)) return false;
+  if (jacket && !dressOuter(jacket, cold)) return false;
   if (jacket && (isHeavySweater(top) || (stack && isHeavySweater(stack.knit)) || heavyKnitLayer(parts))) return false;
   return true;
 }
@@ -474,38 +506,48 @@ function tailoredLook(parts: LookParts): boolean {
 /**
  * The look is one top, one bottom, and one shoe, plus a jacket only when one
  * is present. A zip knit may be the layer instead of the jacket. Linen and
- * flannel never share a look. Season and weather are not decided here.
+ * flannel never share a look. At 50F and under, Preppy and Tailored may wear
+ * a field, suede, or Harrington jacket. Other season and weather rules are
+ * not decided here.
  */
 /* One id per slot reader, so a memoised verdict is never read back under a different reader. */
 const READERS = new WeakMap<SlotReader, number>();
 let readerIds = 0;
 
 /** Pure in the pieces (by content serial), the family and the reader: memoised, same answer. */
-export function lookFitsFamily(pieces: Garment[], family: StyleFamily, slotOfPiece: SlotReader = defaultFamilySlot): boolean {
+export function lookFitsFamily(
+  pieces: Garment[],
+  family: StyleFamily,
+  slotOfPiece: SlotReader = defaultFamilySlot,
+  weatherF?: number,
+): boolean {
   let reader = READERS.get(slotOfPiece);
   if (reader === undefined) {
     reader = ++readerIds;
     READERS.set(slotOfPiece, reader);
   }
-  return piecesMemo(pieces, `family:${family}:${reader}`, (list) => lookFitsFamilyUncached(list, family, slotOfPiece));
+  /* A cold reading is a different verdict from a warm one. No reading stays the blazer rule. */
+  const gate = coldDressOuterWeather(weatherF) ? "cold" : "base";
+  return piecesMemo(pieces, `family:${family}:${reader}:${gate}`, (list) => lookFitsFamilyUncached(list, family, slotOfPiece, weatherF));
 }
 
-function lookFitsFamilyUncached(pieces: Garment[], family: StyleFamily, slotOfPiece: SlotReader): boolean {
+function lookFitsFamilyUncached(pieces: Garment[], family: StyleFamily, slotOfPiece: SlotReader, weatherF?: number): boolean {
   const corrected = pieces.map(garmentForFamily);
   if (linenWithFlannel(corrected)) return false;
   const parts = partsOf(corrected, slotOfPiece);
   if (!parts || !oneCore(parts)) return false;
+  const cold = coldDressOuterWeather(weatherF);
   switch (family) {
     case "streetwear":
       return streetwearLook(parts);
     case "preppy":
-      return preppyLook(parts);
+      return preppyLook(parts, cold);
     case "modern":
       return modernLook(parts);
     case "workwear":
       return workwearLook(parts);
     case "tailored":
-      return tailoredLook(parts);
+      return tailoredLook(parts, cold);
     default: {
       const neverFamily: never = family;
       return neverFamily;
@@ -514,7 +556,7 @@ function lookFitsFamilyUncached(pieces: Garment[], family: StyleFamily, slotOfPi
 }
 
 /** A piece the draw may use while building this family. A locked piece is the caller's exception. */
-export function pieceCanJoin(g: Garment, family: StyleFamily, slot: string | null): boolean {
+export function pieceCanJoin(g: Garment, family: StyleFamily, slot: string | null, weatherF?: number): boolean {
   const piece = garmentForFamily(g);
   const worn = slot ?? defaultFamilySlot(piece);
   if (worn === "accessory" || worn === null) return false;
@@ -553,6 +595,7 @@ export function pieceCanJoin(g: Garment, family: StyleFamily, slot: string | nul
   }
   if (worn === "outerwear" || isBlazer(piece)) {
     if (isBlazer(piece)) return family === "preppy" || family === "tailored";
+    if (coldDressOuterWeather(weatherF) && isColdDressJacket(piece) && (family === "preppy" || family === "tailored")) return true;
     if (isWorkwearJacket(piece)) return family === "workwear" || family === "modern";
     if (isStreetwearJacket(piece)) return family === "streetwear" || (family === "modern" && isCasualJacket(piece));
     if (isCasualJacket(piece)) return family === "modern";

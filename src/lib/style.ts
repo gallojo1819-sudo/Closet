@@ -815,7 +815,7 @@ export function familyLookBlocked(
   if (!jacketRequired(opts.occasion, season, temp, { wet: opts.wet })) return false;
   const pool = readPool(livePool(garments.map(garmentForFamily)));
   const vetoed = opts.taste ? pieceVetoIds(opts.taste) : new Set<string>();
-  const inFamily = (g: Garment) => pieceCanJoin(g, family, slotOf(g));
+  const inFamily = (g: Garment) => pieceCanJoin(g, family, slotOf(g), temp);
   const keep = (list: Garment[], required: boolean) => {
     const raw = list.filter(inFamily);
     const kept = raw.filter((g) => !vetoed.has(g.id));
@@ -1041,7 +1041,8 @@ export function pickLookWith(garments: Garment[], opts: PickOpts): PickResultDet
   };
   const excluded = new Set(opts.excludeIds ?? []);
   const dressable = excluded.size ? pool.filter((g) => !excluded.has(g.id) || lockedSet.has(g.id)) : pool;
-  const inFamily = (g: Garment) => !family || lockedSet.has(g.id) || pieceCanJoin(g, family, slotOf(g));
+  const outerF = highF ?? (opts.weather ? f : undefined);
+  const inFamily = (g: Garment) => !family || lockedSet.has(g.id) || pieceCanJoin(g, family, slotOf(g), outerF);
   const by = (test: (g: Garment) => boolean, required = true) => {
     const raw = dressable.filter((g) => test(g) && inFamily(g));
     const kept = raw.filter((g) => !vetoed.has(g.id) || lockedSet.has(g.id));

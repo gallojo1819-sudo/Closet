@@ -255,7 +255,7 @@ export function ruleHits(pieces: Garment[], ctx: RuleCtx): RuleHits {
    * still run below either way.
    */
   if (family) {
-    if (!lookFitsFamily(view, family, slotOf)) pushHard("FAMILY");
+    if (!lookFitsFamily(view, family, slotOf, jacketTemp(ctx))) pushHard("FAMILY");
   } else if (!lookFitsOccasion(view, occasion, ctx.pool, ctx.house ?? undefined, { wideWeekdayTops: true })) {
     pushHard("OCC-GATE");
   }

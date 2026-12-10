@@ -51,6 +51,7 @@ import {
 } from "../outfit-rules.ts";
 import { daysIdle, isBrownSuedeOuter, slotOf } from "../style.ts";
 import {
+  defaultFamilySlot,
   garmentForFamily,
   isCleanPleatedWool,
   isCollaredShirt,
@@ -2068,7 +2069,7 @@ function forgottenDresser(
     new Set(pieces.map((g) => g.id)).size === pieces.length &&
     !pieces.some((g) => cellKit.deleted.has(g.id)) &&
     !cellKit.globalFail(PLAIN_CELL, pieces) &&
-    lookFitsOccasion(pieces, occasion, pool, undefined, WIDE) &&
+    lookFitsOccasion(pieces, occasion, pool, undefined, { ...WIDE, ...(weatherF !== undefined ? { weatherF } : {}) }) &&
     cellKit.seasonFits(pieces, season);
   /* Out-of-season pieces wait: they would fail every look and cost the row its budget. */
   const inSeason = (g: Garment) => pieceInSeason(g, season);
@@ -2184,18 +2185,18 @@ function forgottenWay(
  * "Forgotten pieces" row closes the list when three cards of forgotten pieces are legal.
  */
 /** Corrected, family-eligible pieces when the chip is a family. The stored garments are not written. */
-function rackForFamily(garments: Garment[], occasion: string): Garment[] {
+function rackForFamily(garments: Garment[], occasion: string, weatherF?: number): Garment[] {
   if (!isStyleFamily(occasion)) return garments;
   const family: StyleFamily = occasion;
-  return garments.map(garmentForFamily).filter((g) => pieceCanJoin(g, family, slotOf(g)));
+  return garments.map(garmentForFamily).filter((g) => pieceCanJoin(g, family, slotOf(g), weatherF));
 }
 
 export function rowWays(ways: Way[], garments: Garment[], ctx: IdeaContext): Way[] {
   const occasion = (ctx.occasion || "weekday") as Occasion;
-  garments = rackForFamily(garments, String(ctx.occasion || occasion));
   const season = (ctx.season || "fall") as Season;
   const color = ctx.color ?? null;
   const weatherF = finiteTemp(ctx.weatherF);
+  garments = rackForFamily(garments, String(ctx.occasion || occasion), weatherF);
   const conditions = ctx.conditions;
   const salt = ctx.salt ?? 0;
   const today = ctx.today ?? todayNY();
@@ -2282,7 +2283,7 @@ export function rowWays(ways: Way[], garments: Garment[], ctx: IdeaContext): Way
         const family: StyleFamily = chapter;
         const stored = ((way.looks as Record<string, Garment[][] | undefined>)[chapter] ?? []).filter(
           (look) =>
-            lookFitsFamily(look, family) &&
+            lookFitsFamily(look, family, defaultFamilySlot, weatherF) &&
             hitsTheme(cell, look) &&
             cellKit.legalOk(look, occasion, season, weatherF, undefined, conditions) &&
             !hardSeasonFail(look, ruleCtx(chapter, season, weatherF)) &&
@@ -2725,7 +2726,7 @@ function plainDresser(
     new Set(pieces.map((g) => g.id)).size === pieces.length &&
     !pieces.some((g) => cellKit.deleted.has(g.id)) &&
     !cellKit.globalFail(PLAIN_CELL, pieces) &&
-    lookFitsOccasion(pieces, occasion, pool, undefined, WIDE) &&
+    lookFitsOccasion(pieces, occasion, pool, undefined, { ...WIDE, ...(weatherF !== undefined ? { weatherF } : {}) }) &&
     cellKit.seasonFits(pieces, season);
   const inSeason = (g: Garment) => pieceInSeason(g, season);
   return {
@@ -2996,10 +2997,10 @@ export function weekRotationRow(
 ): WeekRotation {
   const occasion = (ctx.occasion || "weekday") as Occasion;
   const source = garments;
-  garments = rackForFamily(garments, String(ctx.occasion || occasion));
   const season = (ctx.season || "fall") as Season;
   const color = ctx.color ?? null;
   const weatherF = finiteTemp(ctx.weatherF);
+  garments = rackForFamily(garments, String(ctx.occasion || occasion), weatherF);
   const conditions = ctx.conditions;
   const cap = Math.max(0, ctx.cap ?? ROW_MAX);
   const pool = livePool(garments);
