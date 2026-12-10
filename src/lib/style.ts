@@ -23,6 +23,7 @@ import { JACKET_COVER_IDS, needsJacketOnly, pieceRuleFails, relaxTiers, ruleFail
 import { wordsCategory } from "./camera-tag.ts";
 import { readGarment, readPool } from "./garment-read.ts";
 import { livePool } from "./rack.ts";
+import { familyHasNoLegalJacket } from "./family-jacket.ts";
 import { garmentForFamily, isStyleFamily, pieceCanJoin, type StyleFamily } from "./style-family.ts";
 import { onlyTopIsUntucked } from "./tuck.ts";
 import { pieceVetoIds, type TasteMemory } from "./taste.ts";
@@ -880,6 +881,11 @@ export type PickResultDetail = {
   tried: number;
   /** The hero the look was built around. */
   hero: string | null;
+  /**
+   * The family requires a jacket and none in the pool can pass this weather.
+   * The search did not run. The ids are the same empty (or locked) result it would have returned.
+   */
+  noJacket?: boolean;
 };
 
 /** Heroes a draw may try before giving up. */
@@ -1184,6 +1190,28 @@ export function pickLookWith(garments: Garment[], opts: PickOpts): PickResultDet
     }
     return null;
   };
+
+  /*
+   * A family chip whose jackets all fail this weather (warmth two steps off, a light
+   * winter shell, suede in the rain) cannot be dressed: the day requires a jacket and
+   * the same rules would fail every look. Stop before the wide search.
+   */
+  if (
+    familyHasNoLegalJacket({
+      family,
+      requireOuter: Boolean(opts.requireOuter),
+      outers,
+      tops,
+      season,
+      wet: wetDay,
+    })
+  ) {
+    const locked = [...lockedSet].filter((id) => {
+      const g = pool.find((x) => x.id === id);
+      return g !== undefined && !isUnslottedLock(g);
+    });
+    return { ids: locked, relaxed: [], tried: 0, hero: null, noJacket: true };
+  }
 
   /* A Skip's slot-change asks are tried first and given up before a hero is passed over. */
   const skipAsks = previous.length >= 3 && Boolean(opts.minSlotChange || opts.requireSilhouetteChange);

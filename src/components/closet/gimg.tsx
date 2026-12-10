@@ -8,7 +8,7 @@ import { coverBytesKnown, hasCleanCover } from "@/lib/plate";
 import { noteGarmentCoverBytes } from "@/lib/plate-pass";
 import { useCoverByteRev } from "@/lib/use-clean-cover";
 import { useImageSrc } from "@/lib/use-image";
-import { useUniformPhoto } from "@/lib/use-uniform-photo";
+import { useNearViewport, useUniformPhoto } from "@/lib/use-uniform-photo";
 import type { Category, Garment } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -41,9 +41,10 @@ export function UniformPhoto({
   className?: string;
   eager?: boolean;
 }) {
-  const shown = useUniformPhoto(src, category);
+  const near = useNearViewport(eager);
+  const shown = useUniformPhoto(src, category, { eager, near: near.near });
   return (
-    <div className={cn("relative", className)}>
+    <div ref={near.ref} className={cn("relative", className)}>
       {shown ? (
         <img
           src={shown}
@@ -95,7 +96,8 @@ export function GarmentImg({
   const direct =
     directPhoto(garment.cutoutSrc) || directPhoto(garment.imageSrc);
   const src = !show ? "" : thumb ? thumbSrc || direct : fullSrc || thumbSrc || direct;
-  const uniform = useUniformPhoto(src, derivedCategory(garment));
+  const near = useNearViewport(eager);
+  const uniform = useUniformPhoto(src, derivedCategory(garment), { eager, near: near.near });
   const node = useRef<HTMLElement | null>(null);
   const phoneOnly = isIdbKey(garment.cutoutSrc) || isIdbKey(garment.imageSrc);
   const showChip =
@@ -127,6 +129,7 @@ export function GarmentImg({
     <div
       ref={(el) => {
         node.current = el;
+        near.ref(el);
       }}
       className={cn("relative", className)}
     >

@@ -1599,10 +1599,12 @@ describe("lookbook card stack", () => {
     assert.equal(/from\s+["'][^"']*ai(\.ts)?["']/.test(kit), false);
     assert.equal(book.includes("composeChapter"), false);
     assert.equal(book.includes("chapterVisible"), false);
-    /* The week row is the rotation's (weekRotationRow → looksFromRows), never the engine's ranked row. */
+    /* The week row is the rotation's (weekRotationRow in the worker → looksFromRows), never the engine's ranked row. */
     assert.equal(book.includes("buildReshuffleRow"), false);
-    assert.match(book, /const built = weekRotationRow\(garments, \{/);
-    assert.match(book, /return looksFromRows\(built\.looks, occasion, built\.demoted\);/);
+    const jobs = readFileSync(new URL("./engine-jobs.ts", import.meta.url), "utf8");
+    assert.match(jobs, /weekRotationRow\(job\.garments,/);
+    assert.match(book, /kind: "dressWeek"/);
+    assert.match(book, /return looksFromRows\(rows, occasion, built\.demoted\);/);
     assert.match(book, /const realRow = realWeekLooks\(row/);
     // Joe removed the Houses and ways chip rows; the app is for everyone. This week is the plain row,
     // with no piece on more than two of its cards (the screen cap the idea rows share).

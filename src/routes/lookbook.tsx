@@ -22,14 +22,12 @@ import {
   lastSuggested,
   renderedSectionLooks,
   rotationEligible,
-  rowWays,
   twinGroups,
-  visibleDetectors,
-  warmCellBook,
-  weekRotationRow,
   type Way,
 } from "@/lib/detectors";
 import { engineCacheReady } from "@/lib/engine-cache";
+import { runInEngine } from "@/lib/engine-client";
+import type { IdeaRowsResult, WeekJobResult } from "@/lib/engine-jobs";
 import { sneakerPiece } from "@/lib/outfit-rules";
 import { settleWeek } from "@/lib/rank-week";
 import {
@@ -63,7 +61,7 @@ import { useCloset } from "@/lib/store";
 import { useIdeaRows } from "@/lib/use-idea-rows";
 import { writeStylistPage } from "@/lib/stylist-page";
 import { emptyTaste } from "@/lib/taste";
-import { isStyleFamily, OCCASIONS, occasionLabel, SEASONS, type Garment, type Look, type Occasion, type Season, type StyleFamily } from "@/lib/types";
+import { isStyleFamily, OCCASIONS, occasionLabel, SEASONS, type Garment, type Look, type Season, type StyleFamily } from "@/lib/types";
 import { cn, todayNY } from "@/lib/utils";
 
 const NO_WAYS: Way[] = [];
@@ -308,18 +306,17 @@ function LookbookPage() {
   const pageConditions = pageJacket.conditions;
   useSyncExternalStore(subscribeJacketDrafts, jacketDraftVersion, () => 0);
   /* Detector sections build after first paint; until then the section is empty, then the same rows land. */
-  /* Re-dress bumps rowSalt; the rows rebuild in the same idle callback (rowWays), and the old
+  /* Re-dress bumps rowSalt; the rows rebuild in the worker, and the old
      rows stay on screen until the new ones land: the salt is not one of the readiness inputs. */
   const [rowSalt, setRowSalt] = useState(0);
   useEffect(() => {
-    const run = () => warmCellBook(garments, season, pageWeather, pageConditions);
-    const idle = window.requestIdleCallback;
-    if (typeof idle === "function") {
-      const id = idle(run);
-      return () => window.cancelIdleCallback?.(id);
-    }
-    const id = window.setTimeout(run, 0);
-    return () => window.clearTimeout(id);
+    let cancel = false;
+    void runInEngine({ kind: "warmCellBook", garments, season, weatherF: pageWeather, conditions: pageConditions }).then(() => {
+      if (cancel) return;
+    });
+    return () => {
+      cancel = true;
+    };
   }, [garments, season, pageWeather, pageConditions]);
   const seasonLabel =
     seasonChip === "auto"
@@ -390,6 +387,11 @@ function LookbookPage() {
      once; nothing is written to the store. `stuck` is this filter's list of pieces no legal
      look can hold, which the rows skip and the dev console names. */
   const rotationRef = useRef<Rotation | null>(null);
+  /* Each dress or row build bumps these so an older reply does not record. */
+  const engineEpoch = useRef(0);
+  const weekDone = useRef(0);
+  const rowEpoch = useRef(0);
+  const heldRows = useRef<{ ways: Way[]; shown: Way[] }>({ ways: NO_WAYS, shown: NO_WAYS });
   const stuckRef = useRef<{ key: string; ids: Set<string> } | null>(null);
   const getRotation = useCallback((): Rotation => {
     if (rotationRef.current) return rotationRef.current;
@@ -425,29 +427,39 @@ function LookbookPage() {
   );
   const stuckFor = useCallback(() => (stuckRef.current?.key === filterKey ? stuckRef.current.ids : undefined), [filterKey]);
   /* The week row: the front of the queue, dressed by the plain rules. Writes nothing. */
-  const dressWeek = useCallback((): Look[] => {
-    const built = weekRotationRow(garments, {
-      occasion,
-      season,
-      color,
-      weatherF: pageWeather,
-      conditions: pageConditions,
-      taste,
-      rotation: getRotation(),
-      stuck: stuckFor(),
-      cap: 8,
-      pin: sittingPieceId(garments),
+  const dressWeek = useCallback((): Promise<Look[] | null> => {
+    const stuck = stuckFor();
+    const stamp = ++engineEpoch.current;
+    return runInEngine<WeekJobResult>({
+      kind: "dressWeek",
+      garments,
+      ctx: {
+        occasion,
+        season,
+        color,
+        weatherF: pageWeather,
+        conditions: pageConditions,
+        taste,
+        rotation: getRotation(),
+        stuck: stuck ? [...stuck] : undefined,
+        cap: 8,
+        pin: sittingPieceId(garments),
+      },
+    }).then((built) => {
+      if (stamp !== engineEpoch.current) return null;
+      weekDone.current = stamp;
+      stuckRef.current = { key: filterKey, ids: new Set(built.unpairable) };
+      if (import.meta.env.DEV && built.unpairable.length) {
+        console.debug(
+          `[closet] Re-dress ${occasion}/${season}: ${built.unpairable.length} piece(s) no legal look here can hold`,
+          built.unpairable,
+        );
+      }
+      recordPage(built.looks);
+      const rows = built.looks.map((ids) => ids.map((id) => byId.get(id)).filter((g): g is Garment => Boolean(g)));
+      return looksFromRows(rows, occasion, built.demoted);
     });
-    stuckRef.current = { key: filterKey, ids: new Set(built.unpairable.map((g) => g.id)) };
-    if (import.meta.env.DEV && built.unpairable.length) {
-      console.debug(
-        `[closet] Re-dress ${occasion}/${season}: ${built.unpairable.length} piece(s) no legal look here can hold`,
-        built.unpairable.map((g) => g.name),
-      );
-    }
-    recordPage(built.looks.map((look) => look.map((g) => g.id)));
-    return looksFromRows(built.looks, occasion, built.demoted);
-  }, [garments, occasion, season, color, pageWeather, pageConditions, taste, filterKey, getRotation, stuckFor, recordPage]);
+  }, [garments, occasion, season, color, pageWeather, pageConditions, taste, filterKey, getRotation, stuckFor, recordPage, byId]);
   useEffect(() => {
     let cancel = false;
     let timer = 0;
@@ -505,37 +517,50 @@ function LookbookPage() {
     inputs: [garments, occasion, season, color, pageWeather, pageConditions],
     deps: [rowSalt, weekIds, leadIds, suggested, getRotation, stuckFor, recordPage],
     build: () => {
-      const found = visibleDetectors(garments, { occasion, season, color, weatherF: pageWeather, conditions: pageConditions, salt: rowSalt });
+      if (weekDone.current !== engineEpoch.current) return heldRows.current;
       const pin = sittingPieceId(garments);
       const weekLooks = weekKey
         .split("|")
         .filter(Boolean)
         .map((ids) => ids.split(",").map((id) => byId.get(id)).filter((g): g is Garment => Boolean(g)));
-      const shown = rowWays(found, garments, {
-        occasion,
-        season,
-        color,
-        weatherF: pageWeather,
-        conditions: pageConditions,
-        salt: rowSalt,
-        onScreen: weekIds,
-        leadIds,
-        suggested,
-        rotation: getRotation(),
-        stuck: stuckFor(),
-        pin,
-        shoePrior: {
-          cards: weekLooks.length,
-          sneakers: weekLooks.filter((look) => look.some((g) => sneakerPiece(g))).length,
+      const stuck = stuckFor();
+      const stamp = ++rowEpoch.current;
+      const engineStamp = engineEpoch.current;
+      return runInEngine<IdeaRowsResult>({
+        kind: "ideaRows",
+        garments,
+        detect: { occasion, season, color, weatherF: pageWeather, conditions: pageConditions, salt: rowSalt },
+        row: {
+          occasion,
+          season,
+          color,
+          weatherF: pageWeather,
+          conditions: pageConditions,
+          salt: rowSalt,
+          onScreen: weekIds,
+          leadIds,
+          suggested: [...suggested.entries()],
+          rotation: getRotation(),
+          stuck: stuck ? [...stuck] : undefined,
+          pin,
+          shoePrior: {
+            cards: weekLooks.length,
+            sneakers: weekLooks.filter((look) => look.some((g) => sneakerPiece(g))).length,
+          },
         },
+      }).then((result) => {
+        if (stamp !== rowEpoch.current || engineStamp !== engineEpoch.current || weekDone.current !== engineStamp) {
+          return heldRows.current;
+        }
+        recordPage(
+          result.shown.flatMap((way) => {
+            const cards = (way.looks as Partial<Record<string, Garment[][]>>)[occasion] ?? [];
+            return cards.map((look) => look.map((g) => g.id));
+          }),
+        );
+        heldRows.current = result;
+        return result;
       });
-      recordPage(
-        shown.flatMap((way) => {
-          const cards = (way.looks as Partial<Record<string, Garment[][]>>)[occasion] ?? [];
-          return cards.map((look) => look.map((g) => g.id));
-        }),
-      );
-      return { ways: found, shown };
     },
   });
   /* Week-card house titles wait for the same rows, so render never builds the cell book. */

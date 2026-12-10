@@ -30,7 +30,8 @@ import {
   stripRepeatBlazers,
 } from "./lookbook";
 import { scrubRack } from "./rack";
-import { pickDropIds, type DailyPick } from "./drop-pick";
+import { pickDropIds, type DailyPick, type PickResult } from "./drop-pick";
+import { runInEngine } from "./engine-client";
 import {
   mergeClosetPersist,
   openPersistGate,
@@ -97,7 +98,17 @@ type ClosetState = {
     previousIds?: string[],
     skippedKeys?: string[],
     daily?: DailyPick,
+    season?: Season,
   ) => boolean;
+  /** The same pick as rerollDrop, off the click. A newer tap drops an older reply. */
+  rerollDropAsync: (
+    weather?: WeatherSnap,
+    occasion?: Occasion | StyleFamily,
+    previousIds?: string[],
+    skippedKeys?: string[],
+    daily?: DailyPick,
+    season?: Season,
+  ) => Promise<boolean>;
   swapDropPiece: (id: string) => void;
   removeDropPiece: (id: string) => void;
   toggleLock: (id: string) => void;
@@ -228,6 +239,70 @@ export function seedState(seed: PersistedCloset): Partial<ClosetState> {
     refPhotoBackup: seed.refPhotoBackup ?? null,
     seenLooks: seed.seenLooks ?? {},
   };
+}
+
+let dropGen = 0;
+let fillGen = 0;
+let lookbookGen = 0;
+
+function weatherNote(occ: string): string {
+  return `No ${occ} look for this weather today`;
+}
+
+function applyDropPick(
+  get: () => { garments: Garment[]; drop: DailyDrop | null },
+  set: (partial: { drop: DailyDrop }) => void,
+  result: PickResult,
+  previousIds?: string[],
+): boolean {
+  const { ids, occ, moment, lockedIds, sameDay, todaySkipped, shownWeather, noJacket } = result;
+  const prev = get().drop;
+  const picked = ids.map((id) => get().garments.find((g) => g.id === id)).filter((g): g is Garment => Boolean(g));
+  const hasCore =
+    picked.some((g) => slotOf(g) === "top" || slotOf(g) === "dress") &&
+    picked.some((g) => slotOf(g) === "bottom") &&
+    picked.some((g) => slotOf(g) === "footwear");
+  if (!hasCore) {
+    /* Nothing legal. Never save an empty drop. Today's sound look stays, on the asked occasion. */
+    if (prev && sameDay && liveCount(prev.garmentIds, get().garments) >= 2) {
+      set({
+        drop: stampDrop({
+          ...prev,
+          occasion: occ,
+          weather: shownWeather,
+          lockNote: noJacket ? weatherNote(String(occ)) : "No other look fits right now. This one stays.",
+        }),
+      });
+    }
+    return false;
+  }
+  let lockNote: string | null = null;
+  if (lockedIds.length && previousIds?.length) {
+    const unlockedPrev = previousIds.filter((id) => !lockedIds.includes(id));
+    const unlockedNext = ids.filter((id) => !lockedIds.includes(id));
+    const moved = unlockedPrev.some((id) => !unlockedNext.includes(id));
+    if (moved) {
+      const names = lockedIds
+        .map((id) => get().garments.find((g) => g.id === id)?.name)
+        .filter((n): n is string => Boolean(n));
+      if (names.length) lockNote = `Locked: ${names.join(", ")} — rest of the look moved.`;
+    }
+  }
+  set({
+    drop: stampDrop({
+      date: todayNY(),
+      garmentIds: ids,
+      worn: false,
+      verdict: "pending",
+      weather: shownWeather,
+      occasion: occ,
+      moment,
+      lockedIds,
+      lockNote,
+      ...(sameDay && todaySkipped.length ? { skippedKeys: todaySkipped } : {}),
+    }),
+  });
+  return true;
 }
 
 export const useCloset = create<ClosetState>()(
@@ -466,67 +541,33 @@ export const useCloset = create<ClosetState>()(
         notifyLookRemoved(id);
       },
       setDrop: (drop) => set({ drop: stampDrop(drop) }),
-      rerollDrop: (weather, occasion, previousIds, skippedKeys, daily) => {
+      rerollDrop: (weather, occasion, previousIds, skippedKeys, daily, season) => {
         /* One pure assembly (drop-pick.ts): the same inputs Today and the stylist dock read before
            the pick lands, so the page and the store agree. */
-        const { ids, occ, moment, lockedIds, sameDay, todaySkipped, shownWeather } = pickDropIds(get(), {
-          weather,
-          occasion,
-          previousIds,
-          skippedKeys,
-          daily,
+        const result = pickDropIds(get(), { weather, occasion, previousIds, skippedKeys, daily, season });
+        return applyDropPick(get, set, result, previousIds);
+      },
+      rerollDropAsync: (weather, occasion, previousIds, skippedKeys, daily, season) => {
+        const gen = ++dropGen;
+        const state = get();
+        const snap = {
+          garments: state.garments,
+          journal: state.journal,
+          drop: state.drop,
+          taste: state.taste,
+          thisWeek: state.thisWeek,
+          looks: state.looks,
+          skipCount: state.skipCount,
+          reshuffleCount: state.reshuffleCount,
+        };
+        return runInEngine<PickResult>({
+          kind: "pickDropIds",
+          state: snap,
+          opts: { weather, occasion, previousIds, skippedKeys, daily, season },
+        }).then((result) => {
+          if (gen !== dropGen) return false;
+          return applyDropPick(get, set, result, previousIds);
         });
-        const prev = get().drop;
-        const picked = ids
-          .map((id) => get().garments.find((g) => g.id === id))
-          .filter((g): g is Garment => Boolean(g));
-        const hasCore =
-          picked.some((g) => slotOf(g) === "top" || slotOf(g) === "dress") &&
-          picked.some((g) => slotOf(g) === "bottom") &&
-          picked.some((g) => slotOf(g) === "footwear");
-        if (!hasCore) {
-          /* Nothing legal. Never save an empty drop. Today's sound look stays, on the asked occasion. */
-          if (prev && sameDay && liveCount(prev.garmentIds, get().garments) >= 2) {
-            set({
-              drop: stampDrop({
-                ...prev,
-                occasion: occ,
-                weather: shownWeather,
-                lockNote: "No other look fits right now. This one stays.",
-              }),
-            });
-          }
-          return false;
-        }
-        let lockNote: string | null = null;
-        if (lockedIds.length && previousIds?.length) {
-          const unlockedPrev = previousIds.filter((id) => !lockedIds.includes(id));
-          const unlockedNext = ids.filter((id) => !lockedIds.includes(id));
-          const moved = unlockedPrev.some((id) => !unlockedNext.includes(id));
-          if (moved) {
-            const names = lockedIds
-              .map((id) => get().garments.find((g) => g.id === id)?.name)
-              .filter((n): n is string => Boolean(n));
-            if (names.length) {
-              lockNote = `Locked: ${names.join(", ")} — rest of the look moved.`;
-            }
-          }
-        }
-        set({
-          drop: stampDrop({
-            date: todayNY(),
-            garmentIds: ids,
-            worn: false,
-            verdict: "pending",
-            weather: shownWeather,
-            occasion: occ,
-            moment,
-            lockedIds,
-            lockNote,
-            ...(sameDay && todaySkipped.length ? { skippedKeys: todaySkipped } : {}),
-          }),
-        });
-        return true;
       },
       toggleLock: (id) => {
         const drop = get().drop;
@@ -606,22 +647,33 @@ export const useCloset = create<ClosetState>()(
         const s = get();
         if (s.thisWeek.length >= 3) return s.thisWeek.length;
         if (!rackCanDress(s.garments)) return 0;
-        try {
-          const before = s.looks.length;
-          const row = buildReshuffleRow(s.garments, "weekday", {
-            season,
-            weather: s.drop?.weather,
-            salt: s.reshuffleCount,
-            cap: 7,
-            taste: s.taste,
-            today: todayNY(),
-          });
-          if (get().looks.length !== before) return s.thisWeek.length;
+        const opts = {
+          season,
+          weather: s.drop?.weather,
+          salt: s.reshuffleCount,
+          cap: 7,
+          taste: s.taste,
+          today: todayNY(),
+        };
+        const land = (row: Look[]) => {
+          if (get().thisWeek.length >= 3) return get().thisWeek.length;
+          if (get().looks.length !== s.looks.length) return get().thisWeek.length;
           set({ thisWeek: row });
           return row.length;
-        } catch {
-          return 0;
+        };
+        if (typeof window === "undefined") {
+          try {
+            return land(buildReshuffleRow(s.garments, "weekday", opts));
+          } catch {
+            return 0;
+          }
         }
+        const gen = ++fillGen;
+        void runInEngine<Look[]>({ kind: "buildReshuffleRow", garments: s.garments, occasion: "weekday", opts }).then((row) => {
+          if (gen !== fillGen) return;
+          land(row);
+        }).catch(() => {});
+        return 0;
       },
       reshuffleWeek: (house, occasion, season) => {
         const s = get();
@@ -654,11 +706,23 @@ export const useCloset = create<ClosetState>()(
         const monday = mondayISO();
         const weekN = s.looks.filter((l) => l.id.startsWith(`week_${monday}_`)).length;
         if (weekN >= 7) return;
-        const week = buildWeek(s.garments, undefined, {
+        const opts = {
           excludeKeys: s.looks.filter((l) => l.id.startsWith("week_")).map((l) => comboKey(l.garmentIds)),
-          usedCount: lookCountMap(s.looks),
-        });
-        set({ looks: mergeWeekLooks(s.looks, week) });
+          usedCount: [...lookCountMap(s.looks).entries()] as [string, number][],
+        };
+        const land = (week: Look[]) => {
+          if (lookbookIsFrozen(get().looks)) return;
+          set({ looks: mergeWeekLooks(get().looks, week) });
+        };
+        if (typeof window === "undefined") {
+          land(buildWeek(s.garments, undefined, { excludeKeys: opts.excludeKeys, usedCount: new Map(opts.usedCount) }));
+          return;
+        }
+        const gen = ++lookbookGen;
+        void runInEngine<Look[]>({ kind: "buildWeek", garments: s.garments, opts }).then((week) => {
+          if (gen !== lookbookGen) return;
+          land(week);
+        }).catch(() => {});
       },
       ensureOccasionBook: (occasion, season, house) => {
         const s = get();

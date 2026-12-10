@@ -43,7 +43,7 @@ export type PickDropExtra = {
   suggested?: ReadonlyMap<string, string>;
 };
 
-export type PickDropDetail = { ids: string[]; relaxed: string[]; tried: number };
+export type PickDropDetail = { ids: string[]; relaxed: string[]; tried: number; noJacket?: boolean };
 
 /**
  * Weather a Skip or an occasion change scores on. The live snap's own high, rain and wind
@@ -103,7 +103,7 @@ export function pickDropWith(
     journal: extra.journal,
     suggested: extra.suggested,
   });
-  return { ids: picked.ids, relaxed: picked.relaxed, tried: picked.tried };
+  return { ids: picked.ids, relaxed: picked.relaxed, tried: picked.tried, ...(picked.noJacket ? { noJacket: true as const } : {}) };
 }
 
 export function pickDrop(
@@ -137,6 +137,8 @@ export type PickOpts = {
   skippedKeys?: string[];
   daily?: DailyPick;
   today?: string;
+  /** A season the empty-state control asked for. The daily pick's season wins when this is absent. */
+  season?: Season;
 };
 
 export type PickResult = {
@@ -150,6 +152,8 @@ export type PickResult = {
   shownWeather: WeatherSnap | undefined;
   /** Rule ids the draw had to waive to find a look; empty when it passes every rule. */
   relaxed: string[];
+  /** The family has no jacket this weather can wear. */
+  noJacket?: boolean;
 };
 
 /**
@@ -210,8 +214,18 @@ export function pickDropIds(state: PickState, opts: PickOpts = {}): PickResult {
       taste: state.taste,
       today,
       journal: state.journal,
-      ...(daily ? { season: daily.season } : {}),
+      ...(opts.season ? { season: opts.season } : daily ? { season: daily.season } : {}),
     },
   );
-  return { ids: picked.ids, occ, moment, lockedIds, sameDay, todaySkipped, shownWeather, relaxed: picked.relaxed };
+  return {
+    ids: picked.ids,
+    occ,
+    moment,
+    lockedIds,
+    sameDay,
+    todaySkipped,
+    shownWeather,
+    relaxed: picked.relaxed,
+    ...(picked.noJacket ? { noJacket: true as const } : {}),
+  };
 }
