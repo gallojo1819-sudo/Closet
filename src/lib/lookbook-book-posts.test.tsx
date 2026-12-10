@@ -163,7 +163,8 @@ describe("the cache gates the engine post", () => {
       useCloset.setState({ garments: edited });
     });
     expect(getBook("sentinel")).toBeNull();
-    expect(bookCacheSize()).toBe(0);
+    /* The new closet may already have cached its own chapter. The sentinel is gone. */
+    expect(bookCacheSize()).toBeLessThanOrEqual(1);
     root.unmount();
   });
 });

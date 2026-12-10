@@ -26,7 +26,7 @@ function load(url: URL): Garment[] {
   return livePool(JSON.parse(readFileSync(url, "utf8")) as Garment[]);
 }
 
-function pageCards(garments: Garment[], family: StyleFamily, season: Season, weatherF: number): { cards: Garment[][]; supply: number } {
+function pageCards(garments: Garment[], family: StyleFamily, season: Season, weatherF: number): { cards: Garment[][]; supply: number; supplyLooks: Garment[][] } {
   const taste = emptyTaste();
   const rotation = emptyRotation();
   const conditions = { highF: weatherF, wet: false, windy: false };
@@ -58,6 +58,7 @@ function pageCards(garments: Garment[], family: StyleFamily, season: Season, wea
   const seen = new Set<string>();
   const cards: Garment[][] = [];
   let supply = 0;
+  let supplyLooks: Garment[][] = [];
   const push = (look: Garment[]) => {
     if (look.length < 3) return;
     const key = look.map((g) => g.id).sort().join(".");
@@ -82,9 +83,10 @@ function pageCards(garments: Garment[], family: StyleFamily, season: Season, wea
       { season, taste, seed: [...weekPieces, ...idea], widen: true, color: null },
     );
     supply = supplied.looks.length;
+    supplyLooks = supplied.looks;
     for (const look of supplied.looks) push(look);
   }
-  return { cards, supply };
+  return { cards, supply, supplyLooks };
 }
 
 function fingerprint(cards: Garment[][]): string {
@@ -106,7 +108,7 @@ for (const [name, garments] of closets) {
     for (const family of FAMILIES) {
       const built = pageCards(garments, family, season as Season, weatherF);
       const cards = built.cards;
-      const book = selectBook(cards, { season, weatherF, occasion: family, pool: garments, conditions: { highF: weatherF, wet: false, windy: false }, max: 5 });
+      const book = selectBook(cards, { season, weatherF, occasion: family, pool: garments, conditions: { highF: weatherF, wet: false, windy: false }, max: 5, supply: built.supplyLooks });
       const heroes = new Set(book.looks.map((look) => { const lead = leadPiece(look); return lead ? twins.key(lead) : ""; }));
       let hits = 0;
       for (const look of book.looks) {

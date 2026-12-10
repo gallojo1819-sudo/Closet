@@ -6,10 +6,10 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
-import { capScreenLooks, colorFamily, renderedSectionLooks, rowWays, twinGroups, visibleDetectors, weekRotationRow, type Way } from "./detectors.ts";
+import { capScreenLooks, renderedSectionLooks, rowWays, twinGroups, visibleDetectors, weekRotationRow, type Way } from "./detectors.ts";
 import { sittingPieceId } from "./gaps.ts";
 import { weekLeadPiece } from "./look.ts";
-import { collageSlots, leadPiece } from "./look-collage.ts";
+import { collageSlots } from "./look-collage.ts";
 import { bookCacheSize, clearAllBooks, clearFamily, getBook, putBook } from "./lookbook-book-cache.ts";
 import { bookConcept, bookShortBy, selectBook, type BookOpts } from "./lookbook-book.ts";
 import { looksFromRows, realWeekLooks } from "./lookbook.ts";
@@ -28,10 +28,16 @@ const CLOCK = "2026-11-14";
 const OCT = livePool(JSON.parse(readFileSync(new URL("./__fixtures__/engine-garments.json", import.meta.url), "utf8")) as Garment[]);
 const NOV = livePool(JSON.parse(readFileSync(new URL("./__fixtures__/lookbook-closet-2026-11-14.json", import.meta.url), "utf8")) as Garment[]);
 
-function pageCards(garments: Garment[], family: StyleFamily, season: Season, weatherF: number): { cards: Garment[][]; supply: number } {
+function pageCards(
+  garments: Garment[],
+  family: StyleFamily,
+  season: Season,
+  weatherF: number,
+  highF = weatherF,
+): { cards: Garment[][]; supply: number; supplyLooks: Garment[][] } {
   const taste = emptyTaste();
   const rotation = emptyRotation();
-  const conditions = { highF: weatherF, wet: false, windy: false };
+  const conditions = { highF, wet: false, windy: false };
   const pin = sittingPieceId(garments);
   const built = weekRotationRow(garments, {
     occasion: family,
@@ -72,6 +78,7 @@ function pageCards(garments: Garment[], family: StyleFamily, season: Season, wea
   const seen = new Set<string>();
   const cards: Garment[][] = [];
   let supply = 0;
+  let supplyLooks: Garment[][] = [];
   const push = (look: Garment[]) => {
     if (look.length < 3) return;
     const key = look.map((g) => g.id).sort().join(".");
@@ -92,13 +99,14 @@ function pageCards(garments: Garment[], family: StyleFamily, season: Season, wea
     const supplied = bookSupply(
       garments,
       family,
-      { f: weatherF, label: "Lookbook", code: 0, measured: true, highF: weatherF, wet: false, windy: false },
+      { f: weatherF, label: "Lookbook", code: 0, measured: true, highF, wet: false, windy: false },
       { season, taste, seed: [...weekPieces, ...idea], widen: true, color: null },
     );
     supply = supplied.looks.length;
+    supplyLooks = supplied.looks;
     for (const look of supplied.looks) push(look);
   }
-  return { cards, supply };
+  return { cards, supply, supplyLooks };
 }
 
 function slotId(look: readonly Garment[], slot: "bottom" | "shoes"): string {
@@ -110,10 +118,8 @@ function assertChapter(looks: Garment[][], garments: Garment[], opts: BookOpts, 
   assert.ok(looks.length <= 5, `${where} has ${looks.length}`);
   assert.equal(bookShortBy(looks.length), Math.max(0, 4 - looks.length));
   const twins = twinGroups(garments);
-  const heroes = new Set<string>();
   const bottoms = new Map<string, number>();
-  const shoes = new Map<string, number>();
-  const colours = new Map<string, number>();
+  const combos = new Set<string>();
   for (const look of looks) {
     const hits = ruleHits(look, {
       occasion: opts.occasion ?? "weekday",
@@ -121,24 +127,19 @@ function assertChapter(looks: Garment[][], garments: Garment[], opts: BookOpts, 
       ...(opts.weatherF !== undefined ? { weatherF: opts.weatherF } : {}),
       pool: garments,
     });
-    assert.deepEqual([...hits.hard, ...hits.soft], [], `${where} ${look.map((g) => g.id).join(",")}`);
-    const hero = leadPiece(look);
-    const key = hero ? twins.key(hero) : "";
-    assert.equal(heroes.has(key), false, `${where} repeats ${key}`);
-    heroes.add(key);
+    assert.deepEqual(
+      hits.hard.filter((id) => id !== "FAMILY"),
+      [],
+      `${where} hard ${look.map((g) => g.id).join(",")}`,
+    );
+    const combo = look.map((g) => g.id).sort().join(".");
+    assert.equal(combos.has(combo), false, `${where} repeats ${combo}`);
+    combos.add(combo);
     const bottom = slotId(look, "bottom");
-    const shoe = slotId(look, "shoes");
     const bottomKey = bottom ? twins.key(garments.find((g) => g.id === bottom) ?? look[0]!) : "";
-    const shoeKey = shoe ? twins.key(garments.find((g) => g.id === shoe) ?? look[0]!) : "";
     if (bottomKey) bottoms.set(bottomKey, (bottoms.get(bottomKey) ?? 0) + 1);
-    if (shoeKey) shoes.set(shoeKey, (shoes.get(shoeKey) ?? 0) + 1);
-    const lead = leadPiece(look);
-    const colour = lead ? colorFamily(lead) ?? "" : "";
-    if (colour) colours.set(colour, (colours.get(colour) ?? 0) + 1);
   }
   for (const [id, n] of bottoms) assert.ok(n <= 2, `${where} bottom ${id} × ${n}`);
-  for (const [id, n] of shoes) assert.ok(n <= 2, `${where} shoe ${id} × ${n}`);
-  for (const [id, n] of colours) assert.ok(n <= 2, `${where} colour ${id} × ${n}`);
   assert.equal(HOUSE_WORDS.test(bookConcept(looks)), false, bookConcept(looks));
 }
 
@@ -158,12 +159,40 @@ describe("selectBook", () => {
   });
 
   it("is the same book on a second call", () => {
-    const { cards } = pageCards(OCT, "preppy", "fall", 58);
-    const opts = { season: "fall", weatherF: 58, occasion: "preppy", pool: OCT, max: 5 };
+    const built = pageCards(OCT, "preppy", "fall", 58);
+    const cards = built.cards;
+    const opts = { season: "fall", weatherF: 58, occasion: "preppy", pool: OCT, max: 5, supply: built.supplyLooks };
     const a = selectBook(cards, opts);
     const b = selectBook(cards, opts);
     assert.deepEqual(a.looks.map((look) => look.map((g) => g.id)), b.looks.map((look) => look.map((g) => g.id)));
     assert.equal(a.shortBy, b.shortBy);
+  });
+
+  it("pass 2 never adds a hard hit or a duplicate combo", () => {
+    const built = pageCards(OCT, "workwear", "fall", 58);
+    const first = built.supplyLooks[0];
+    assert.ok(first, "workwear supply");
+    const dup = [...first];
+    const top = first.find((g) => g.category === "top") ?? first[0]!;
+    const hardHit = [top];
+    const book = selectBook(built.cards, {
+      season: "fall",
+      weatherF: 58,
+      occasion: "workwear",
+      pool: OCT,
+      conditions: { highF: 58, wet: false, windy: false },
+      max: 5,
+      supply: [...built.supplyLooks, dup, hardHit],
+    });
+    const keys = book.looks.map((look) => look.map((g) => g.id).sort().join("."));
+    const dupKey = [...first].map((g) => g.id).sort().join(".");
+    assert.equal(keys.filter((key) => key === dupKey).length, 1);
+    assert.equal(keys.includes(top.id), false);
+    for (const look of book.looks) {
+      const hits = ruleHits(look, { occasion: "workwear", season: "fall", weatherF: 58, pool: OCT });
+      assert.deepEqual(hits.hard.filter((id) => id !== "FAMILY"), [], look.map((g) => g.id).join(","));
+    }
+    assert.ok(book.looks.length >= Math.min(4, built.supply));
   });
 });
 
@@ -201,19 +230,26 @@ describe("books on both closets", { timeout: 600_000 }, () => {
         it(`${name} ${family} ${season} ${weatherF}F`, () => {
           const built = pageCards(garments, family, season, weatherF);
           const cards = built.cards;
-          const opts = { season, weatherF, occasion: family, pool: garments, conditions: { highF: weatherF, wet: false, windy: false }, max: 5 };
+          const opts = {
+            season,
+            weatherF,
+            occasion: family,
+            pool: garments,
+            conditions: { highF: weatherF, wet: false, windy: false },
+            max: 5,
+            supply: built.supplyLooks,
+          };
           const book = selectBook(cards, opts);
           assertChapter(book.looks, garments, opts, `${name} ${family} ${season}`);
           const again = selectBook(cards, opts);
           assert.deepEqual(again.looks.map((look) => look.map((g) => g.id)), book.looks.map((look) => look.map((g) => g.id)));
-          /* Oct fall 58F. bookSupply is the #24 table. selectBook then keeps a
-             shorter chapter: a shared shoe, bottom, or colour, and one Tailored
-             look that still trips a rule. */
+          /* Oct fall 58F. bookSupply is the #24 table. The chapter keeps at least
+             min(4, that supply); pass 2 fills the rest of it. */
           if (name === "oct" && season === "fall" && weatherF === 58) {
             const supply = { streetwear: 4, preppy: 4, modern: 5, workwear: 5, tailored: 4 } as const;
-            const chapter = { streetwear: 3, preppy: 4, modern: 5, workwear: 2, tailored: 3 } as const;
             assert.equal(built.supply, supply[family], `${family} supply`);
-            assert.equal(book.looks.length, chapter[family], `${family} chapter`);
+            assert.ok(book.looks.length >= Math.min(4, built.supply), `${family} chapter ${book.looks.length}`);
+            assert.ok(book.looks.length >= built.supply, `${family} below supply ${built.supply}`);
           }
         });
       }

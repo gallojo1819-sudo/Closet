@@ -646,12 +646,16 @@ export function LookbookPage({ focusLook }: { focusLook?: string } = {}) {
         const next = { ways, shown: rebound, ...(result.book !== undefined ? { book: result.book } : {}) };
         heldRows.current = next;
         /* result.book is bookSupply, already run inside the ideaRows job. */
-        const supply = chapterPieces(rankedReady?.looks ?? [], rebound, result.book ?? []);
+        const supplyIds = result.book ?? [];
+        const supplyLooks = supplyIds
+          .map((ids) => ids.map((id) => byId.get(id)).filter((g): g is Garment => Boolean(g)))
+          .filter((look) => look.length >= 3);
+        const supply = chapterPieces(rankedReady?.looks ?? [], rebound, supplyIds);
         putBook(cacheKey, {
           week: rankedReady?.looks ?? [],
           ways,
           shown: rebound,
-          supply: result.book ?? [],
+          supply: supplyIds,
           book: selectBook(supply, {
             season,
             weatherF: pageWeather,
@@ -660,6 +664,7 @@ export function LookbookPage({ focusLook }: { focusLook?: string } = {}) {
             conditions: pageConditions,
             taste,
             max: 5,
+            supply: supplyLooks,
           }).looks.map((look) => look.map((g) => g.id)),
           unpairable: [...(stuckRef.current?.key === filterKey ? stuckRef.current.ids : [])],
         });
@@ -786,6 +791,9 @@ export function LookbookPage({ focusLook }: { focusLook?: string } = {}) {
   const savedBook = readBook(cacheKey);
   const chapterLooks = useMemo(() => {
     if (!countResolved) return [];
+    const supplyLooks = (idea.book ?? [])
+      .map((ids) => ids.map((id) => byId.get(id)).filter((g): g is Garment => Boolean(g)))
+      .filter((look) => look.length >= 3);
     const opts = {
       season,
       weatherF: pageWeather,
@@ -794,6 +802,7 @@ export function LookbookPage({ focusLook }: { focusLook?: string } = {}) {
       conditions: pageConditions,
       taste,
       max: 5,
+      supply: supplyLooks,
     };
     if (savedBook) {
       const rebuilt: Garment[][] = [];

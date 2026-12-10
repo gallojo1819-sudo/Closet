@@ -1,7 +1,8 @@
 /**
  * The chapter the Lookbook shows. Pure: it only chooses among looks the page
- * already has. It does not dress, rank, or relax a rule. The preference used
- * while picking stays in this function and is never returned.
+ * already has. It does not dress or rank. Pass 1 drops every rule hit. Pass 2
+ * may keep a soft hit from the supply while the chapter is still under four.
+ * The preference used while picking stays in this function and is never returned.
  */
 import { looseColor, nameLeadColor } from "./garment-color.ts";
 import { collageSlots, leadPiece } from "./look-collage.ts";
@@ -24,6 +25,8 @@ export type BookOpts = {
   pool?: readonly Garment[];
   conditions?: RuleCtx["conditions"];
   taste?: RuleCtx["taste"];
+  /** bookSupply looks, in that order. Pass 2 fills from these. */
+  supply?: readonly (readonly Garment[])[];
 };
 
 const LIGHT = new Set([
@@ -253,8 +256,8 @@ function isTailored(look: readonly Garment[]): boolean {
   return avg >= 3;
 }
 
-function hitsAny(look: Garment[], opts: BookOpts, pool: readonly Garment[]): boolean {
-  const hits = ruleHits(look, {
+function bookHits(look: Garment[], opts: BookOpts, pool: readonly Garment[]): { hard: string[]; soft: string[] } {
+  return ruleHits(look, {
     occasion: opts.occasion ?? "weekday",
     season: opts.season,
     ...(opts.weatherF !== undefined ? { weatherF: opts.weatherF } : {}),
@@ -262,6 +265,10 @@ function hitsAny(look: Garment[], opts: BookOpts, pool: readonly Garment[]): boo
     pool,
     ...(opts.taste ? { taste: opts.taste } : {}),
   });
+}
+
+function hitsAny(look: Garment[], opts: BookOpts, pool: readonly Garment[]): boolean {
+  const hits = bookHits(look, opts, pool);
   return hits.hard.length > 0 || hits.soft.length > 0;
 }
 
@@ -293,11 +300,18 @@ function alternate(middle: Garment[][], previous: Garment[]): Garment[][] {
 }
 
 /**
- * Up to five looks from `cards`, week row first. Same hero never twice.
- * At most two looks share a bottom, a pair of shoes, or a dominant colour family.
- * A new top type comes first, then a new bottom type, then the earlier card.
- * The first card leads when it was kept. The next pick closes the chapter.
- * The middle alternates light and dark, then tailored and relaxed.
+ * Up to five looks from `cards`, week row first.
+ * Pass 1 keeps the variety picks: same hero never twice, and at most two looks
+ * share a bottom, a pair of shoes, or a dominant colour family. A new top type
+ * comes first, then a new bottom type, then the earlier card. Any rule hit is left out.
+ * Pass 2, when those picks are shorter than the supply, adds the remaining supply
+ * looks in order. Shared shoes and colours are kept, a bottom is used at most twice,
+ * and a combo is never repeated. A variety pick that is not itself a supply look
+ * gives up its bottom when that is what lets a supply look in. A hard hit stays out,
+ * except the widened family gate on a supply look. A soft hit is added only while
+ * the chapter still has fewer than four looks.
+ * The first card leads when it was kept. The next pick closes the variety run.
+ * The middle alternates light and dark, then tailored and relaxed. Pass 2 follows.
  */
 export function selectBook(cards: readonly (readonly Garment[])[], opts: BookOpts): BookPick {
   const max = opts.max ?? 5;
@@ -380,6 +394,60 @@ export function selectBook(cards: readonly (readonly Garment[])[], opts: BookOpt
   }
 
   const looks = arrange(chosen.map((row) => row.look), candidates.map((row) => row.look));
+  const supply = (opts.supply ?? [])
+    .map((raw) => raw.filter((g): g is Garment => Boolean(g)))
+    .filter((look) => idKey(look));
+  const goal = supply.length ? Math.min(max, supply.length) : looks.length;
+  if (supply.length && looks.length < goal) {
+    const supplyKeys = new Set(supply.map((look) => idKey(look)));
+    const bottomKey = (look: readonly Garment[]) => {
+      const piece = slotPiece(look, "bottom");
+      return piece ? twins.key(piece) : "";
+    };
+    const bottomsNow = () => {
+      const map = new Map<string, number>();
+      for (const look of looks) {
+        const key = bottomKey(look);
+        if (key) map.set(key, (map.get(key) ?? 0) + 1);
+      }
+      return map;
+    };
+    let guard = 0;
+    while (looks.length < goal && guard < supply.length + 1) {
+      guard += 1;
+      let added = false;
+      for (const look of supply) {
+        if (looks.length >= goal) break;
+        const key = idKey(look);
+        if (looks.some((kept) => idKey(kept) === key)) continue;
+        const hits = bookHits(look, opts, pool);
+        /* FAMILY is the widened family gate. bookSupply already kept that look. */
+        if (hits.hard.some((id) => id !== "FAMILY")) continue;
+        if (hits.soft.length && looks.length >= 4) continue;
+        const bottom = bottomKey(look);
+        let counts = bottomsNow();
+        while (bottom && (counts.get(bottom) ?? 0) >= 2) {
+          let at = -1;
+          for (let i = looks.length - 1; i >= 0; i -= 1) {
+            const kept = looks[i]!;
+            if (supplyKeys.has(idKey(kept))) continue;
+            if (bottomKey(kept) === bottom) {
+              at = i;
+              break;
+            }
+          }
+          if (at < 0) break;
+          looks.splice(at, 1);
+          counts = bottomsNow();
+        }
+        if (bottom && (bottomsNow().get(bottom) ?? 0) >= 2) continue;
+        if (hits.soft.length && looks.length >= 4) continue;
+        looks.push(look);
+        added = true;
+      }
+      if (!added) break;
+    }
+  }
   return { looks, shortBy: bookShortBy(looks.length) };
 }
 
