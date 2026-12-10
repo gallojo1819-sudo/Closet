@@ -213,26 +213,28 @@ function BookSpread({
           <span className="absolute left-2.5 top-2 z-10 text-[11px] uppercase tracking-[0.12em] text-ink-soft">
             {`LOOK ${n}`}
           </span>
-          <div className="aspect-[1/1.2] overflow-hidden border border-hairline bg-paper-deep">
-            <LookCollage pieces={pieces} size="hero" thumb={false} eager={index === 0} />
+          <div className="relative aspect-[1/1.05] overflow-hidden border border-hairline bg-paper-deep md:aspect-[1/1.2]">
+            <LookCollage pieces={pieces} size="hero" thumb={false} eager={index === 0} className="absolute inset-0 h-full" />
           </div>
         </button>
       </div>
       <div className="book-caption min-w-0">
-        <p className="text-[11px] uppercase tracking-[0.14em] text-ink-soft">{`Look ${n}`}</p>
-        <h3 className="mt-1 font-editorial text-[28px] font-normal leading-tight tracking-tight md:text-[34px]">
+        <p className="hidden text-[11px] uppercase tracking-[0.14em] text-ink-soft md:block">{`Look ${n}`}</p>
+        <h3 className="font-editorial text-[24px] font-normal leading-none tracking-tight md:mt-1 md:text-[34px] md:leading-tight">
           {ideaTitle(pieces)}
         </h3>
-        <ul className="mt-4 border-t border-hairline">
+        <ul className="mt-2 border-t border-hairline md:mt-4">
           {slots.map((piece) => (
-            <li key={piece.g.id} className="flex items-baseline justify-between gap-4 border-b border-hairline py-1.5 text-[13px]">
-              <span>{pieceLabel(piece.g, pool)}</span>
-              <span className="shrink-0 text-ink-soft">{SLOT_WORD[piece.slot] ?? "piece"}</span>
+            <li key={piece.g.id} className="border-b border-hairline py-1 text-[13px] md:py-1.5">
+              <div className="grid grid-cols-[4.25rem_minmax(0,1fr)] items-baseline gap-3 pr-24">
+                <span className="text-ink-soft">{SLOT_WORD[piece.slot] ?? "piece"}</span>
+                <span>{pieceLabel(piece.g, pool)}</span>
+              </div>
             </li>
           ))}
         </ul>
         {jacket && weatherF !== undefined ? (
-          <p className="mt-3 text-[13px] text-ink-soft" data-jacket-on>
+          <p className="mt-2 text-[13px] text-ink-soft md:mt-3" data-jacket-on>
             {jacketOnLine(weatherF, conditions)}
           </p>
         ) : null}
@@ -266,7 +268,7 @@ function LazySpread({ index, children }: { index: number; children: ReactNode })
       ref={ref}
       id={`look-${n}`}
       data-book-spread={n}
-      className="scroll-mt-4 border-b border-hairline py-8 max-md:min-h-[calc(100svh-7rem)] md:py-11"
+      className="scroll-mt-4 border-b border-hairline py-5 max-md:min-h-[calc(100svh-7rem)] md:py-11"
     >
       {on ? children : (
         <div className="max-w-md" aria-hidden="true">

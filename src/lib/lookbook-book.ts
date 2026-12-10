@@ -265,22 +265,25 @@ function hitsAny(look: Garment[], opts: BookOpts, pool: readonly Garment[]): boo
   return hits.hard.length > 0 || hits.soft.length > 0;
 }
 
+/** Light change, then a tailored/relaxed change, then the earlier card. */
+function beforeAlternate(look: Garment[], other: Garment[], prev: Garment[], index: number, otherIndex: number): boolean {
+  const light = isLight(look) !== isLight(prev);
+  const otherLight = isLight(other) !== isLight(prev);
+  if (light !== otherLight) return light;
+  const cut = isTailored(look) !== isTailored(prev);
+  const otherCut = isTailored(other) !== isTailored(prev);
+  if (cut !== otherCut) return cut;
+  return index < otherIndex;
+}
+
 function alternate(middle: Garment[][], previous: Garment[]): Garment[][] {
   const left = [...middle];
   const out: Garment[][] = [];
   let prev = previous;
   while (left.length) {
     let best = 0;
-    let bestMark = -1;
-    for (let i = 0; i < left.length; i += 1) {
-      const look = left[i]!;
-      let mark = 0;
-      if (isLight(look) !== isLight(prev)) mark += 2;
-      if (isTailored(look) !== isTailored(prev)) mark += 1;
-      if (mark > bestMark) {
-        bestMark = mark;
-        best = i;
-      }
+    for (let i = 1; i < left.length; i += 1) {
+      if (beforeAlternate(left[i]!, left[best]!, prev, i, best)) best = i;
     }
     const [next] = left.splice(best, 1);
     out.push(next!);
@@ -292,7 +295,7 @@ function alternate(middle: Garment[][], previous: Garment[]): Garment[][] {
 /**
  * Up to five looks from `cards`, week row first. Same hero never twice.
  * At most two looks share a bottom, a pair of shoes, or a dominant colour family.
- * A new top type and a new bottom type win a tie; the earlier card wins the rest.
+ * A new top type comes first, then a new bottom type, then the earlier card.
  * The first card leads when it was kept. The next pick closes the chapter.
  * The middle alternates light and dark, then tailored and relaxed.
  */
@@ -322,7 +325,8 @@ export function selectBook(cards: readonly (readonly Garment[])[], opts: BookOpt
 
   while (chosen.length < max && left.length) {
     let best = -1;
-    let bestMark = -1;
+    let bestTop = false;
+    let bestBottom = false;
     let bestIndex = Number.POSITIVE_INFINITY;
     for (let i = 0; i < left.length; i += 1) {
       const row = left[i]!;
@@ -339,13 +343,16 @@ export function selectBook(cards: readonly (readonly Garment[])[], opts: BookOpt
       if (colour && (colours.get(colour) ?? 0) >= 2) continue;
       const top = topKind(slotPiece(row.look, "top"));
       const bot = bottomKind(bottomPiece);
-      let mark = 0;
-      if (top && !topTypes.has(top)) mark += 2;
-      if (bot && !bottomTypes.has(bot)) mark += 2;
-      const earlier = mark > bestMark || (mark === bestMark && row.index < bestIndex);
-      if (!earlier) continue;
+      const newTop = Boolean(top && !topTypes.has(top));
+      const newBottom = Boolean(bot && !bottomTypes.has(bot));
+      let better = best < 0;
+      if (!better && newTop !== bestTop) better = newTop;
+      else if (!better && newBottom !== bestBottom) better = newBottom;
+      else if (!better) better = row.index < bestIndex;
+      if (!better) continue;
       best = i;
-      bestMark = mark;
+      bestTop = newTop;
+      bestBottom = newBottom;
       bestIndex = row.index;
     }
     if (best < 0) break;

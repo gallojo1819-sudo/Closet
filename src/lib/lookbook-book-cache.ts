@@ -4,13 +4,14 @@
  * not post another engine job. Nothing is written to IndexedDB or the closet.
  */
 import type { Way } from "./detectors.ts";
+import { ENGINE_VERSION } from "./engine-store.ts";
 import type { Look } from "./types.ts";
 
 export type BookSnap = {
   week: Look[];
   ways: Way[];
   shown: Way[];
-  /** Piece ids of the chapter, in book order. Scores are not stored. */
+  /** Piece ids of the chapter, in book order. */
   book: string[][];
   unpairable: string[];
 };
@@ -18,9 +19,14 @@ export type BookSnap = {
 const MAX = 12;
 const entries = new Map<string, BookSnap>();
 
-/** `filterKey` plus the Re-dress salt. The page already builds `filterKey`. */
+/**
+ * Engine version, the page's `filterKey`, and the Re-dress salt.
+ * A new engine or a new reading cannot reuse a chapter dressed by the old one.
+ * `rowSalt` is one number for the whole page, so one Re-dress also misses the
+ * other families' keys. Those chapters dress again. They are not stale.
+ */
 export function bookCacheKey(filterKey: string, rowSalt: number): string {
-  return `${filterKey}:${rowSalt}`;
+  return `${ENGINE_VERSION}:${filterKey}:${rowSalt}`;
 }
 
 export function getBook(key: string): BookSnap | null {
@@ -49,8 +55,9 @@ export function putBook(key: string, snap: BookSnap): void {
 /** Drops every chapter of one family. Other families stay. */
 export function clearFamily(family: string): void {
   const prefix = `${family}:`;
+  const versioned = `:${family}:`;
   for (const key of [...entries.keys()]) {
-    if (key.startsWith(prefix)) entries.delete(key);
+    if (key.startsWith(prefix) || key.includes(versioned)) entries.delete(key);
   }
 }
 
