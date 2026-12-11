@@ -928,4 +928,30 @@
   .toast.is-leaving {
     opacity: 0;
   }
+  .book-chapter,
+  .book-chapter * {
+    animation: none;
+    transition: none;
+  }
+}
+
+/* Lookbook chapter. Phone: one spread to a screen, plate on top.
+   From 768px the plate alternates sides. */
+.book-spread {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.5rem;
+  align-items: center;
+}
+@media (min-width: 768px) {
+  .book-spread {
+    grid-template-columns: 1.25fr 1fr;
+    gap: 2.25rem;
+  }
+  .book-spread.is-flip {
+    grid-template-columns: 1fr 1.25fr;
+  }
+  .book-spread.is-flip .book-plate {
+    order: 2;
+  }
 }
