@@ -861,17 +861,19 @@ export function LookbookPage({ focusLook }: { focusLook?: string } = {}) {
   }, [family, season, color, heroId, screenKey, pageWeather, pageConditions, pageJacket.measured, onScreenLookIds, screenLooks]);
 
   return (
-    <div className="mx-auto max-w-6xl px-4 md:px-6 py-8 md:py-12 rise">
-      <p className="micro text-ink-soft">Lookbook</p>
-      <div className="mt-2 flex items-center justify-between gap-4">
-        <h1 className="font-editorial text-4xl md:text-6xl tracking-tight">
-          Lookbook
-        </h1>
+    <div className="mx-auto max-w-6xl px-4 md:px-6 py-5 md:py-3 rise">
+      <div className="flex items-center justify-between gap-4">
+        <div className="flex min-w-0 flex-col md:flex-row md:items-baseline md:gap-3">
+          <p className="micro text-ink-soft">Lookbook</p>
+          <h1 className="mt-1 font-editorial text-4xl leading-none tracking-tight md:mt-0 md:text-[32px]">
+            Lookbook
+          </h1>
+        </div>
         <button
           type="button"
           data-redress
           onClick={redress}
-          className="inline-flex shrink-0 items-center gap-2 rounded-full border border-ink bg-ink px-4 py-2 text-[12px] font-medium text-paper md:px-5 md:py-3 md:text-[13px]"
+          className="inline-flex shrink-0 items-center gap-2 rounded-full border border-ink bg-ink px-4 py-1.5 text-[12px] font-medium text-paper md:px-5 md:text-[13px]"
         >
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
             <path
@@ -885,29 +887,30 @@ export function LookbookPage({ focusLook }: { focusLook?: string } = {}) {
           Re-dress
         </button>
       </div>
-      {hydrated && (
-        <>
-          <p className="mt-3 text-ink-soft max-w-xl" data-look-count data-resolved={countResolved ? "1" : "0"}>
-            {lookbookCountLine({
-              resolved: countResolved,
-              count: shownCount,
-              chapter: chapterLabel,
-              season: seasonLabel.replace(/^Auto · /, ""),
-            })}
-          </p>
-          <p className="mt-1 text-sm text-ink-soft" data-saved-count>
-            {looksSavedLine(looksAll.length)}
-          </p>
-        </>
+      {(hydrated || gap) && (
+        <div className="mt-1.5 flex flex-wrap items-baseline gap-x-4 gap-y-1">
+          {hydrated ? (
+            <p className="text-sm text-ink-soft" data-look-count data-resolved={countResolved ? "1" : "0"}>
+              {lookbookCountLine({
+                resolved: countResolved,
+                count: shownCount,
+                chapter: chapterLabel,
+                season: seasonLabel.replace(/^Auto · /, ""),
+              })}
+            </p>
+          ) : null}
+          {hydrated ? (
+            <p className="text-sm text-ink-soft" data-saved-count>
+              {looksSavedLine(looksAll.length)}
+            </p>
+          ) : null}
+          {gap ? <p className="text-sm text-ink-soft">{gap}</p> : null}
+        </div>
       )}
-      {gap && (
-        <p className="mt-3 text-sm text-ink-soft max-w-xl">{gap}</p>
-      )}
-      <div className="z-20 -mx-4 mt-6 space-y-4 bg-paper px-4 py-3 md:sticky md:top-0 md:-mx-6 md:px-6">
-        <div>
-          <p className="micro text-ink-soft">Context</p>
-          <div className="mt-2 space-y-2">
-        <div className="flex flex-wrap items-center gap-2" data-chapter-row>
+      <div className="z-20 -mx-4 mt-2 bg-paper px-4 py-1 md:sticky md:top-16 md:-mx-6 md:px-6">
+        <p className="micro text-ink-soft md:sr-only">Context</p>
+        <div className="mt-1 flex flex-col gap-2 md:mt-0 md:flex-row md:flex-wrap md:items-center">
+        <div className="flex flex-wrap items-center gap-2 md:contents" data-chapter-row>
           {OCCASIONS.map((o) => (
             <button
               key={o.id}
@@ -917,7 +920,7 @@ export function LookbookPage({ focusLook }: { focusLook?: string } = {}) {
                 startTransition(() => setFamily(o.id));
               }}
               className={cn(
-                "micro border px-3 py-2",
+                "micro border px-3 py-1.5",
                 family === o.id
                   ? "border-ink bg-ink text-paper"
                   : "border-hairline text-ink-soft",
@@ -927,13 +930,13 @@ export function LookbookPage({ focusLook }: { focusLook?: string } = {}) {
             </button>
           ))}
         </div>
-        <div className="flex flex-wrap items-center gap-2" data-season-control>
+        <div className="flex flex-wrap items-center gap-2 md:contents" data-season-control>
           <button
             type="button"
             aria-pressed={seasonChip === "auto"}
             onClick={() => setSeasonChip("auto")}
             className={cn(
-              "micro whitespace-nowrap border px-3 py-2",
+              "micro whitespace-nowrap border px-3 py-1.5",
               seasonChip === "auto" ? "border-ink bg-ink text-paper" : "border-hairline text-ink-soft",
             )}
           >
@@ -946,7 +949,7 @@ export function LookbookPage({ focusLook }: { focusLook?: string } = {}) {
               aria-pressed={seasonChip === s.id}
               onClick={() => setSeasonChip(s.id)}
               className={cn(
-                "micro border px-3 py-2",
+                "micro border px-3 py-1.5",
                 seasonChip === s.id ? "border-ink bg-ink text-paper" : "border-hairline text-ink-soft",
               )}
             >
@@ -959,7 +962,7 @@ export function LookbookPage({ focusLook }: { focusLook?: string } = {}) {
             type="button"
             onClick={() => setColorOpen((v) => !v)}
             className={cn(
-              "micro border px-3 py-2",
+              "micro border px-3 py-1.5",
               color
                 ? "border-ink bg-ink text-paper"
                 : "border-hairline text-ink-soft",
@@ -999,7 +1002,6 @@ export function LookbookPage({ focusLook }: { focusLook?: string } = {}) {
             </div>
           )}
         </div>
-          </div>
         </div>
       </div>
       {hydrated && garments.length > 0 && canBuild ? (
