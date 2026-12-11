@@ -7,6 +7,9 @@
 import { colorHardFails } from "../color.ts";
 import { ruleKinds } from "../detectors/behavior.ts";
 import { blob, hasText, plateMemo, sig, slotOfPlate, type Plate } from "../house-profiles/evaluate.ts";
+import { isJeans, isSneaker, isStreetwearTop } from "../style-family.ts";
+import type { Garment } from "../types.ts";
+import { fitOf } from "./oversized.ts";
 import cmap from "./data/color-value-map.json" with { type: "json" };
 import rules from "./data/2026-09-30-proposed-stylist-rules.json" with { type: "json" };
 
@@ -336,6 +339,24 @@ export function stylistHits(
       ((top.warmth ?? 0) >= 4 || hasText(blob(top), ["cable", "fleece", "hoodie"]));
     if (chunky && (bot.fit ?? "") === "relaxed" && hasText(blob(bot), ["pleated"])) {
       hit("XC-PROP-2", "soft", -10, `relaxed chunky ${top.name} over relaxed pleats`);
+    }
+  }
+  /* Fit from the photo. Preferences, not fails (PREFERENCE_IDS). An oversized top with a
+     wide bottom, not a relaxed one: relaxed is a common old tag on ordinary shirts.
+     Jeans may be wide. Streetwear is the piece: a streetwear top or a sneaker.
+     An oversized top under a regular jacket is JKT-LAY-9, so there is no FIT-3. */
+  if (top && bot) {
+    const topFit = fitOf(top);
+    const botFit = fitOf(bot);
+    const wideBottom =
+      !isJeans(bot as Garment) &&
+      (botFit === "oversized" || hasText(blob(bot), ["wide", "baggy", "oversized", "barrel"]));
+    if (topFit === "oversized" && wideBottom) {
+      hit("FIT-1", "soft", -10, `oversized ${top.name ?? ""} with a wide ${bot.name ?? ""}`);
+    }
+    const streetwear = isStreetwearTop(top as Garment) || (shoe ? isSneaker(shoe as Garment) : false);
+    if (topFit === "oversized" && botFit === "oversized" && !streetwear) {
+      hit("FIT-2", "soft", -10, `oversized ${top.name ?? ""} with an oversized ${bot.name ?? ""}`);
     }
   }
 

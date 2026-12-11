@@ -22,6 +22,22 @@ describe("oversizedOf", () => {
     for (const id of DEFAULT_OVERSIZED_IDS) expect(seen.has(id), id).toBe(true);
   });
 
+  it("a fit of oversized counts when the flag is missing, and an explicit false still wins", () => {
+    expect(oversizedOf({ id: "g_new", fit: "oversized" })).toBe(true);
+    expect(oversizedOf({ id: "g_new", fit: "oversized", oversized: false })).toBe(false);
+    expect(oversizedOf({ id: "g_new", fit: "oversized", oversized: true })).toBe(true);
+    expect(oversizedOf({ id: "g_new", fit: "relaxed" })).toBe(false);
+    const chore = liveSnapshot.find((g) => g.id === "g_8qqqzpwxuwti");
+    expect(chore).toBeTruthy();
+    expect(chore?.fit).not.toBe("oversized");
+    expect(chore?.oversized).toBeUndefined();
+    expect(oversizedOf(chore!)).toBe(false);
+    for (const id of DEFAULT_OVERSIZED_IDS) {
+      expect(oversizedOf({ id }), id).toBe(true);
+      expect(oversizedOf({ id, fit: "regular" }), id).toBe(true);
+    }
+  });
+
   it("an explicit false beats the list, and an explicit true makes a regular jacket a legal outer", () => {
     const navy = liveSnapshot.find((g) => g.id === "g_d1awqw83gd3c")!;
     const blazer = liveSnapshot.find((g) => g.id === "g_5josnvyoi4z9")!;

@@ -87,8 +87,11 @@ export const JACKET_COVER_IDS: readonly string[] = ["JKT-COV-1", "XC-TEX-8", "XC
  * resort shirt or unrated top under a sport coat) pass in underHit (jackets.ts), which fails a
  * chunky or cable knit, the graphic or collegiate cases, and a plain tee or henley under a
  * structured sport coat.
+ *  - FIT-1 and FIT-2 (rules.ts). A note that an oversized top is paired with a wide bottom.
+ *    They do not fail a look. A relaxed shirt under a sport coat is not one of these, and an
+ *    oversized top under a regular jacket stays the hard rule JKT-LAY-9.
  */
-export const PREFERENCE_IDS: ReadonlySet<string> = new Set(["JKT-COV-1", "JKT-LAY-3"]);
+export const PREFERENCE_IDS: ReadonlySet<string> = new Set(["JKT-COV-1", "JKT-LAY-3", "FIT-1", "FIT-2"]);
 
 /**
  * The relax ladder: tiers of rule ids a surface with no passing look may waive, in this order.

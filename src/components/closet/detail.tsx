@@ -56,6 +56,7 @@ import {
 import { CATEGORIES, SEASONS, type Category, type Garment } from "@/lib/types";
 import { seasonsOf } from "@/lib/season";
 import { findThisHref } from "@/lib/scan";
+import { FIT_CHIP_CATEGORIES, FIT_CHIPS, shownFit } from "@/lib/fit-tag";
 import { oversizedOf } from "@/lib/stylist/oversized";
 import { guessTuck } from "@/lib/tuck";
 import { fetchCloudBlob } from "@/lib/cloud/blobs";
@@ -941,10 +942,41 @@ export function GarmentDetailSheet({
                 )}
               </dd>
             </div>
-            <div>
-              <dt className="micro text-ink-soft">Fit</dt>
-              <dd>{garment.fit || "regular"}</dd>
-            </div>
+            {FIT_CHIP_CATEGORIES.has(garment.category) && (
+              <div className="col-span-2" data-fit-row>
+                <dt className="micro text-ink-soft">Fit</dt>
+                <dd className="mt-1">
+                  <div className="flex flex-wrap gap-1">
+                    {FIT_CHIPS.map(({ value, label }) => {
+                      const on = shownFit(garment) === value;
+                      return (
+                        <button
+                          key={value}
+                          type="button"
+                          data-fit-value={value}
+                          aria-pressed={on}
+                          onClick={() =>
+                            write({
+                              fit: value,
+                              fitSource: "manual",
+                              ...(garment.category === "top" || garment.category === "outerwear"
+                                ? { oversized: value === "oversized" }
+                                : {}),
+                            })
+                          }
+                          className={cn(
+                            "micro min-h-11 border px-3 py-2",
+                            on ? "border-ink bg-ink text-paper" : "border-hairline text-ink-soft",
+                          )}
+                        >
+                          {label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </dd>
+              </div>
+            )}
             <div>
               <dt className="micro text-ink-soft">Worn</dt>
               <dd>

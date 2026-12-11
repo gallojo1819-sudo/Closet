@@ -406,4 +406,46 @@ describe("enqueueTag", () => {
       useCloset.setState({ garments: prev });
     }
   });
+
+  it("saves the tag fit, and a manual fit is not overwritten", async () => {
+    const prev = useCloset.getState().garments;
+    const row = unnamed();
+    const tag = {
+      ok: true as const,
+      name: "Navy oxford",
+      category: "top" as const,
+      subtype: "oxford",
+      colors: ["navy"],
+      fit: "oversized",
+      formality: 3,
+      warmth: 2,
+    };
+    useCloset.setState({ garments: [row] });
+    try {
+      await enqueueTag(row.id, "data:image/jpeg;base64,aa", {
+        timeoutMs: 20,
+        tag: () => Promise.resolve(tag),
+      });
+      const saved = useCloset.getState().garments.find((g) => g.id === row.id);
+      assert.equal(saved?.fit, "oversized");
+      assert.equal(saved?.fitSource, "tag");
+      assert.equal(saved?.oversized, undefined);
+      assert.equal(saved?.name, "Navy oxford");
+
+      useCloset.setState({
+        garments: [{ ...unnamed(), fit: "slim", fitSource: "manual" }],
+      });
+      await enqueueTag(row.id, "data:image/jpeg;base64,aa", {
+        timeoutMs: 20,
+        tag: () => Promise.resolve({ ...tag, fit: "relaxed" }),
+      });
+      const kept = useCloset.getState().garments.find((g) => g.id === row.id);
+      assert.equal(kept?.fit, "slim");
+      assert.equal(kept?.fitSource, "manual");
+      assert.equal(getSupabase(), null);
+      assert.equal(persistGate.open, false);
+    } finally {
+      useCloset.setState({ garments: prev });
+    }
+  });
 });

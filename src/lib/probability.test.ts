@@ -467,8 +467,9 @@ describe("5. the rules hold on every surface", () => {
     }
   });
 
-  it("the pass-list names the Joe-kept soft hits, and only soft hits", () => {
-    expect([...PREFERENCE_IDS]).toEqual(["JKT-COV-1", "JKT-LAY-3"]);
+  it("the pass-list names the Joe-kept soft hits and the fit preferences, and only soft hits", () => {
+    /* FIT-1 and FIT-2 are notes. They do not fail a look. FIT-3 is not a rule: JKT-LAY-9 is the hard case. */
+    expect([...PREFERENCE_IDS]).toEqual(["JKT-COV-1", "JKT-LAY-3", "FIT-1", "FIT-2"]);
   });
 });
 

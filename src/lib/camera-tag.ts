@@ -1,5 +1,6 @@
+import { parseFit } from "./fit-tag.ts";
 import { isFakeName } from "./rack.ts";
-import type { Category } from "./types.ts";
+import type { Category, GarmentFit } from "./types.ts";
 
 /** First naming wait. A miss retries once for twice this long, then asks for a name. */
 export const CAMERA_TAG_MS = 12_000;
@@ -33,6 +34,8 @@ export type CameraPatch = {
   colors: string[];
   material: string;
   brand: string;
+  /** Present when the tag named a fit. Absent on a tag that did not. */
+  fit?: GarmentFit;
 };
 
 export type CameraTag = {
@@ -43,6 +46,10 @@ export type CameraTag = {
   colors?: string[];
   material?: string;
   brand?: string;
+  fit?: string;
+  formality?: number;
+  warmth?: number;
+  tuck?: string;
   count?: number;
   /** A person in the frame is not one top. */
   person?: boolean;
@@ -153,6 +160,7 @@ function patchFrom(tag: {
   colors?: string[];
   material?: string;
   brand?: string;
+  fit?: string;
 }): CameraPatch {
   const name = tag.name.trim().slice(0, 48);
   const subtype = (tag.subtype ?? "").trim().slice(0, 40);
@@ -163,6 +171,7 @@ function patchFrom(tag: {
     colors: (tag.colors ?? []).filter((c) => typeof c === "string").slice(0, 4),
     material: (tag.material ?? "").trim().slice(0, 32),
     brand: legibleBrand(tag.brand ?? ""),
+    ...(tag.fit !== undefined ? { fit: parseFit(tag.fit) } : {}),
   };
 }
 
