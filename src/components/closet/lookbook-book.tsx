@@ -220,12 +220,12 @@ function BookSpread({
       </div>
       <div className="book-caption min-w-0">
         <p className="hidden text-[11px] uppercase tracking-[0.14em] text-ink-soft md:block">{`Look ${n}`}</p>
-        <h3 className="font-editorial text-[24px] font-normal leading-none tracking-tight md:mt-1 md:text-[34px] md:leading-tight">
+        <h3 className="font-editorial text-[24px] font-normal leading-none tracking-tight max-md:line-clamp-3 md:mt-1 md:text-[34px] md:leading-tight">
           {ideaTitle(pieces)}
         </h3>
         <ul className="mt-2 border-t border-hairline md:mt-4">
           {slots.map((piece) => (
-            <li key={piece.g.id} className="border-b border-hairline py-1 text-[13px] md:py-1.5">
+            <li key={piece.g.id} className="border-b border-hairline py-0.5 text-[13px] md:py-1.5">
               <div className="grid grid-cols-[4.25rem_minmax(0,1fr)] items-baseline gap-3 pr-24">
                 <span className="text-ink-soft">{SLOT_WORD[piece.slot] ?? "piece"}</span>
                 <span>{pieceLabel(piece.g, pool)}</span>
@@ -271,7 +271,7 @@ function LazySpread({ index, children }: { index: number; children: ReactNode })
       className="scroll-mt-4 border-b border-hairline py-5 max-md:min-h-[calc(100svh-7rem)] md:py-11"
     >
       {on ? children : (
-        <div className="max-w-md" aria-hidden="true">
+        <div className="max-w-md max-md:h-[calc(100svh-7rem-2.5rem)] max-md:overflow-hidden" aria-hidden="true">
           <LookSkeleton />
         </div>
       )}
