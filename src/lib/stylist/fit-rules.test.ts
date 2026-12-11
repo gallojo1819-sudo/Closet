@@ -6,7 +6,11 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { decideCameraTag } from "../camera-tag.ts";
 import { fitFromTag, parseFit } from "../fit-tag.ts";
+import { liveSnapshot } from "../__fixtures__/snapshot.ts";
+import { lookbookPool } from "../lookbook.ts";
+import { pickLook } from "../style.ts";
 import type { Garment } from "../types.ts";
+import { passesRules, ruleHits } from "./legal.ts";
 import { fitOf } from "./oversized.ts";
 import { stylistHits } from "./rules.ts";
 
@@ -134,15 +138,23 @@ describe("fit rules", () => {
     fit: "regular",
   });
 
-  it("FIT-1 fires for an oversized top with a loose bottom, and jeans are fine", () => {
-    const hit = ids(stylistHits({ top, bottom: relaxedTrousers, shoe: loafers }, "weekend", "fall"), "FIT-1");
-    expect(hit).toHaveLength(1);
-    expect(hit[0]).toMatchObject({ severity: "soft", delta: -10 });
+  it("FIT-1 notes an oversized top with a wide bottom, not a relaxed one, and does not fail the look", () => {
+    const wide = ids(stylistHits({ top, bottom: oversizedTrousers, shoe: loafers }, "weekend", "fall"), "FIT-1");
+    expect(wide).toHaveLength(1);
+    expect(wide[0]).toMatchObject({ severity: "soft", delta: -10 });
+    const relaxed = stylistHits({ top, bottom: relaxedTrousers, shoe: loafers }, "weekend", "fall");
+    expect(ids(relaxed, "FIT-1")).toHaveLength(0);
     expect(ids(stylistHits({ top, bottom: jeans, shoe: loafers }, "weekend", "fall"), "FIT-1")).toHaveLength(0);
-    expect(ids(stylistHits({ top: regularTop, bottom: relaxedTrousers, shoe: loafers }, "weekend", "fall"), "FIT-1")).toHaveLength(0);
+    const ruled = ruleHits([top, oversizedTrousers, loafers], { occasion: "weekend", season: "fall" });
+    expect(ruled.soft).not.toContain("FIT-1");
+    expect(ruled.hard).not.toContain("FIT-1");
+    expect(passesRules([top, relaxedTrousers, loafers], { occasion: "weekend", season: "fall" }).failed).not.toContain("FIT-1");
     expect(fitOf(top)).toBe("oversized");
     expect(fitOf(relaxedTrousers)).toBe("relaxed");
-    expect(fitOf(plate({ id: "g_plain", name: "navy shirt", category: "top", subtype: "shirt" }))).toBe("regular");
+    const edited = plate({ id: "g_plain", name: "navy shirt", category: "top", subtype: "shirt", fit: "regular" });
+    expect(fitOf(edited)).toBe("regular");
+    edited.fit = "slim";
+    expect(fitOf(edited)).toBe("slim");
   });
 
   it("FIT-2 fires for oversized top and bottom, and not for a streetwear piece", () => {
@@ -154,21 +166,68 @@ describe("fit rules", () => {
     expect(ids(stylistHits({ top, bottom: relaxedTrousers, shoe: loafers }, "weekend", "fall"), "FIT-2")).toHaveLength(0);
   });
 
-  it("FIT-3 fires for a slim or regular blazer over a relaxed top, and not for an oversized top", () => {
-    const hit = ids(stylistHits({ outer: blazer, top: regularTop, bottom: relaxedTrousers, shoe: loafers }, "weekday", "fall"), "FIT-3");
-    expect(hit).toHaveLength(1);
-    expect(hit[0]).toMatchObject({ severity: "soft", delta: -10 });
-    const slim = { ...blazer, fit: "slim" as const };
-    expect(ids(stylistHits({ outer: slim, top: regularTop, bottom: relaxedTrousers, shoe: loafers }, "weekday", "fall"), "FIT-3")).toHaveLength(1);
-    expect(ids(stylistHits({ outer: blazer, top, bottom: relaxedTrousers, shoe: loafers }, "weekday", "fall"), "FIT-3")).toHaveLength(0);
-    const roomy = { ...blazer, fit: "oversized" as const, oversized: undefined };
-    expect(fitOf(roomy)).toBe("oversized");
-    expect(ids(stylistHits({ outer: roomy, top: regularTop, bottom: relaxedTrousers, shoe: loafers }, "weekday", "fall"), "FIT-3")).toHaveLength(0);
-    const chore = plate({ id: "g_chore", name: "brown chore jacket", category: "outerwear", subtype: "chore", fit: "regular" });
-    expect(ids(stylistHits({ outer: chore, top: regularTop, bottom: relaxedTrousers, shoe: loafers }, "weekday", "fall"), "FIT-3")).toHaveLength(0);
-    const hard = stylistHits({ outer: blazer, top: regularTop, bottom: relaxedTrousers, shoe: loafers }, "weekday", "fall").filter(
-      (row) => row.id.startsWith("FIT-") && row.severity === "hard",
+  it("a regular blazer over a relaxed shirt stays legal, and an oversized top under it is still JKT-LAY-9", () => {
+    const ivory = liveSnapshot.find((g) => g.id === "g_98p2sivflrxg");
+    const shirt = liveSnapshot.find((g) => g.id === "g_u0f8e90jp3ez");
+    const navy = liveSnapshot.find((g) => g.id === "g_d1awqw83gd3c");
+    const trousers = liveSnapshot.find((g) => g.id === "g_k75fdfdsnak0");
+    const loafersOwned = liveSnapshot.find((g) => g.id === "g_8ukg5mi9r3fc");
+    expect(ivory && shirt && navy && trousers && loafersOwned).toBeTruthy();
+    expect(ivory!.fit).toBe("regular");
+    expect(shirt!.fit).toBe("relaxed");
+    const relaxedLook = [shirt!, trousers!, loafersOwned!, ivory!];
+    const relaxedHits = stylistHits(
+      { top: shirt!, bottom: trousers!, shoe: loafersOwned!, outer: ivory! },
+      "weekend",
+      "fall",
     );
-    expect(hard).toHaveLength(0);
+    expect(ids(relaxedHits, "FIT-3")).toHaveLength(0);
+    expect(ids(relaxedHits, "FIT-1")).toHaveLength(0);
+    const relaxedRules = passesRules(relaxedLook, { occasion: "weekend", season: "fall", weatherF: 58, pool: liveSnapshot });
+    expect(relaxedRules.failed).not.toContain("FIT-1");
+    expect(relaxedRules.failed).not.toContain("FIT-2");
+    expect(relaxedRules.failed).not.toContain("FIT-3");
+    expect(relaxedRules.failed).not.toContain("JKT-LAY-9");
+    expect(relaxedRules.pass, relaxedRules.failed.join(",")).toBe(true);
+    const hardFit = stylistHits(
+      { outer: blazer, top: regularTop, bottom: relaxedTrousers, shoe: loafers },
+      "weekday",
+      "fall",
+    ).filter((row) => row.id.startsWith("FIT-") && row.severity === "hard");
+    expect(hardFit).toHaveLength(0);
+    const blocked = passesRules([navy!, trousers!, loafersOwned!, ivory!], {
+      occasion: "weekend",
+      season: "fall",
+      weatherF: 58,
+      pool: liveSnapshot,
+    });
+    expect(blocked.failed).toContain("JKT-LAY-9");
+  });
+
+  it("the ivory blazer is drawn on a weekend in fall, and the navy polo on a weekday", () => {
+    const pool = lookbookPool(liveSnapshot);
+    const weather = { f: 58, label: "Mild", code: 2, measured: true as const };
+    const blazerIds = pickLook(pool, {
+      occasion: "weekend",
+      season: "fall",
+      weather,
+      lockedIds: ["g_98p2sivflrxg"],
+      today: "2026-10-14",
+      salt: 1,
+    });
+    expect(blazerIds).toContain("g_98p2sivflrxg");
+    const blazerLook = blazerIds.map((id) => pool.find((g) => g.id === id)).filter((g): g is Garment => Boolean(g));
+    expect(passesRules(blazerLook, { occasion: "weekend", season: "fall", weatherF: 58, pool }).pass).toBe(true);
+    const poloIds = pickLook(pool, {
+      occasion: "weekday",
+      season: "fall",
+      weather,
+      lockedIds: ["g_reesb6nbrmm4"],
+      today: "2026-10-14",
+      salt: 2,
+    });
+    expect(poloIds).toContain("g_reesb6nbrmm4");
+    const poloLook = poloIds.map((id) => pool.find((g) => g.id === id)).filter((g): g is Garment => Boolean(g));
+    expect(passesRules(poloLook, { occasion: "weekday", season: "fall", weatherF: 58, pool }).pass).toBe(true);
   });
 });

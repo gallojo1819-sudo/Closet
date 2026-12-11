@@ -7,7 +7,7 @@
 import { colorHardFails } from "../color.ts";
 import { ruleKinds } from "../detectors/behavior.ts";
 import { blob, hasText, plateMemo, sig, slotOfPlate, type Plate } from "../house-profiles/evaluate.ts";
-import { isBlazer, isJeans, isSneaker, isStreetwearTop } from "../style-family.ts";
+import { isJeans, isSneaker, isStreetwearTop } from "../style-family.ts";
 import type { Garment } from "../types.ts";
 import { fitOf } from "./oversized.ts";
 import cmap from "./data/color-value-map.json" with { type: "json" };
@@ -341,22 +341,23 @@ export function stylistHits(
       hit("XC-PROP-2", "soft", -10, `relaxed chunky ${top.name} over relaxed pleats`);
     }
   }
-  /* Fit from the photo. Soft only, same shape as XC-PROP-2. Jeans may be relaxed.
-     An oversized top under a regular jacket is already JKT-LAY-9, so FIT-3 stops at relaxed.
-     Streetwear is the piece, not a family on the context: a streetwear top or a sneaker. */
+  /* Fit from the photo. Preferences, not fails (PREFERENCE_IDS). An oversized top with a
+     wide bottom, not a relaxed one: relaxed is a common old tag on ordinary shirts.
+     Jeans may be wide. Streetwear is the piece: a streetwear top or a sneaker.
+     An oversized top under a regular jacket is JKT-LAY-9, so there is no FIT-3. */
   if (top && bot) {
     const topFit = fitOf(top);
     const botFit = fitOf(bot);
-    if (topFit === "oversized" && (botFit === "relaxed" || botFit === "oversized") && !isJeans(bot as Garment)) {
-      hit("FIT-1", "soft", -10, `oversized ${top.name ?? ""} with a loose ${bot.name ?? ""}`);
+    const wideBottom =
+      !isJeans(bot as Garment) &&
+      (botFit === "oversized" || hasText(blob(bot), ["wide", "baggy", "oversized", "barrel"]));
+    if (topFit === "oversized" && wideBottom) {
+      hit("FIT-1", "soft", -10, `oversized ${top.name ?? ""} with a wide ${bot.name ?? ""}`);
     }
     const streetwear = isStreetwearTop(top as Garment) || (shoe ? isSneaker(shoe as Garment) : false);
     if (topFit === "oversized" && botFit === "oversized" && !streetwear) {
       hit("FIT-2", "soft", -10, `oversized ${top.name ?? ""} with an oversized ${bot.name ?? ""}`);
     }
-  }
-  if (outer && top && (fitOf(outer) === "slim" || fitOf(outer) === "regular") && isBlazer(outer as Garment) && fitOf(top) === "relaxed") {
-    hit("FIT-3", "soft", -10, `tailored ${outer.name ?? ""} over a relaxed ${top.name ?? ""}`);
   }
 
   const cold = (g: Plate) => sig(g, "cold_fabric_piece", SIG) || (g.warmth ?? 0) >= 4;

@@ -50,12 +50,45 @@ export function oversizedOf(g: { id: string; oversized?: boolean; fit?: string }
 
 export type FitName = "slim" | "regular" | "relaxed" | "oversized";
 
+type FitMemo = { id: string; fit?: string; oversized?: boolean; category?: string; name?: string; subtype?: string; material?: string; value: FitName };
+
+const FIT_OF = new WeakMap<Plate, FitMemo>();
+
 /**
  * The fit the pairing rules read. A top or an outer that `oversizedOf` calls oversized
  * is oversized here, so the seed list and Joe's On/Off stay the one source. A bottom
  * or a shoe reads the stored fit, and a missing fit is regular.
+ * Memoized on the plate for the fields it reads. An in-place edit of those fields is read again.
  */
 export function fitOf(g: Plate): FitName {
+  const hit = FIT_OF.get(g);
+  if (
+    hit &&
+    hit.id === g.id &&
+    hit.fit === g.fit &&
+    hit.oversized === g.oversized &&
+    hit.category === g.category &&
+    hit.name === g.name &&
+    hit.subtype === g.subtype &&
+    hit.material === g.material
+  ) {
+    return hit.value;
+  }
+  const value = fitOfUncached(g);
+  FIT_OF.set(g, {
+    id: g.id,
+    fit: g.fit,
+    oversized: g.oversized,
+    category: g.category,
+    name: g.name,
+    subtype: g.subtype,
+    material: g.material,
+    value,
+  });
+  return value;
+}
+
+function fitOfUncached(g: Plate): FitName {
   const slot = slotOfPlate(g);
   const upper = slot === "top" || slot === "outer" || g.category === "top" || g.category === "outerwear";
   if (upper && oversizedOf(g)) return "oversized";

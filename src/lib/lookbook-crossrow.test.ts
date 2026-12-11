@@ -121,7 +121,7 @@ beforeAll(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(NOW);
   RUNS = ALL.map(simulate);
-}, 600_000);
+});
 
 afterAll(() => {
   vi.useRealTimers();
@@ -201,10 +201,7 @@ describe("six pages per chapter on the snapshot closet", () => {
     for (const run of RUNS) {
       const allowed = run.eligible.filter((id) => !run.unpairable.includes(id));
       const missing = allowed.filter((id) => !run.shownBy5.has(KEY.get(id)!));
-      /* The navy long-sleeve polo is oversized. FIT-1 (that top with a relaxed bottom) keeps it off the
-         first five weekday pages; a look can still hold it, jeans included, since jeans are not that fail. */
-      const late = missing.filter((id) => !(run.occasion === "weekday" && id === "g_reesb6nbrmm4"));
-      expect(names(late), `${run.occasion}: pairable pieces never shown in 5 pages`).toEqual([]);
+      expect(names(missing), `${run.occasion}: pairable pieces never shown in 5 pages`).toEqual([]);
       for (const id of run.unpairable) expect(run.eligible, `${run.occasion}: unpairable ${id} is eligible`).toContain(id);
       expect(allowed.length, `${run.occasion}: nothing pairs`).toBeGreaterThan(0);
     }
