@@ -14,7 +14,7 @@ import {
   nextChapter,
   shortBookLine,
 } from "@/lib/lookbook-book";
-import { pieceLabel } from "@/lib/piece-label";
+import { displayName } from "@/lib/piece-label";
 import { countsAsOuter } from "@/lib/stylist/jackets";
 import { occasionLabel, type Garment, type StyleFamily } from "@/lib/types";
 
@@ -205,7 +205,6 @@ export function BookView({
 function BookSpread({
   index,
   pieces,
-  pool,
   weatherF,
   measured,
   conditions,
@@ -222,12 +221,11 @@ function BookSpread({
   const n = lookNumber(index);
   const jacket =
     measured && weatherF !== undefined && pieces.some((g) => countsAsOuter(g));
-  const order = ["outer", "top", "top2", "bottom", "shoes"];
-  const slots = collageSlots(pieces)
-    .filter((piece) => piece.slot !== "extra")
-    .sort((a, b) => order.indexOf(a.slot) - order.indexOf(b.slot));
-  const names = slots
-    .map((piece) => pieceLabel(piece.g, pool))
+  const order = ["outer", "top", "top2", "bottom", "shoes", "extra"];
+  const names = collageSlots(pieces)
+    .slice()
+    .sort((a, b) => order.indexOf(a.slot) - order.indexOf(b.slot))
+    .map((piece) => displayName(piece.g))
     .filter((name) => name.length > 0)
     .join(" · ");
   return (
@@ -242,7 +240,7 @@ function BookSpread({
           <span className="absolute left-2.5 top-2 z-10 text-[11px] uppercase tracking-[0.12em] text-ink-soft">
             {`LOOK ${n}`}
           </span>
-          <div className="relative aspect-square overflow-hidden border border-hairline bg-paper-deep">
+          <div className="relative aspect-[5/4] overflow-hidden border border-hairline bg-paper-deep">
             <LookCollage
               pieces={pieces}
               size="card"
@@ -257,13 +255,13 @@ function BookSpread({
           {ideaTitle(pieces)}
         </h3>
         {names ? (
-          <p className="mt-1 text-[12px] leading-none line-clamp-2 break-words max-md:pr-24">
+          <p className="mt-1 text-[12px] leading-tight break-words max-md:pr-24">
             {names}
           </p>
         ) : null}
         {jacket && weatherF !== undefined ? (
           <p
-            className="mt-1 text-[11px] leading-none text-ink-soft"
+            className="mt-1 text-[11px] leading-tight text-ink-soft"
             data-jacket-on
           >
             {jacketOnLine(weatherF, conditions)}
@@ -274,17 +272,17 @@ function BookSpread({
   );
 }
 
-/** Same square plate and two caption lines as a mounted card, so a later spread does not jump. */
+/** Same plate and caption block as a mounted card, so a later spread does not jump. */
 function SpreadSkeleton() {
   return (
     <div aria-hidden="true">
-      <div className="relative aspect-square overflow-hidden border border-hairline bg-paper-deep">
+      <div className="relative aspect-[5/4] overflow-hidden border border-hairline bg-paper-deep">
         <div className="absolute inset-0">
           <LookSkeleton caption={false} />
         </div>
       </div>
       <div className="skeleton-block mt-1 h-[45px] w-11/12" />
-      <div className="skeleton-block mt-1 h-6 w-full" />
+      <div className="skeleton-block mt-1 h-9 w-full" />
       <div className="skeleton-block mt-1 h-[11px] w-2/5" />
     </div>
   );
