@@ -17,7 +17,8 @@ const PIN = "2026-11-04";
 /* R11: thin tops, cardigans, lounge and frayed bottoms, the colour anchor and the out-shirt gate change which looks are legal.
    FIX-2's near-shade gate drops a look that pairs maroon/brown with another near shade. */
 /* Re-pinned Dec 9 2026: read-side label corrections change which hero looks are legal. */
-const PARITY_HASH = "a42b1967e074519888671a412cc45c683e369a61291cb07e698006248a6692e1";
+/* Re-pinned Dec 11 2026: FIT-1..3 move the hero looks. */
+const PARITY_HASH = "79c96e4c191ab54e67721abe278e691c5575848dfbc0b8a9761f45ddc34fd5cd";
 
 function pinDay(day: string) {
   vi.useFakeTimers({ toFake: ["Date"] });

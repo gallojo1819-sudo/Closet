@@ -21,6 +21,12 @@ export type ImageSource = (typeof IMAGE_SOURCES)[number];
 
 export type Tuck = "in" | "out" | "either";
 
+/** How the piece sits. Missing on an old row means regular, unless the oversized list says otherwise. */
+export type GarmentFit = "slim" | "regular" | "relaxed" | "oversized";
+
+/** Who set the fit. Missing means the tag, or that nobody has chosen. A manual tap is never overwritten. */
+export type FitSource = "tag" | "manual";
+
 /** The single-garment check's answer: does the cut-out show exactly one piece? */
 export type SingleVerdict = "yes" | "no" | "unclear";
 
@@ -66,7 +72,9 @@ export type Garment = {
   demo: boolean;
   wornOn: string[];
   paid?: number;
-  fit?: "slim" | "regular" | "relaxed";
+  fit?: GarmentFit;
+  /** Who chose `fit`. Missing on old rows: a later tag may still fill it. */
+  fitSource?: FitSource;
   /** How the shirt is worn. Missing on old closet.v6 garments → guessTuck. */
   tuck?: Tuck;
   /** Missing → default list (stylist/oversized.ts). */

@@ -103,7 +103,7 @@ export const RELAX_TIERS: readonly { id: string; rules: readonly string[] }[] = 
     id: "texture",
     rules: ["PATTERN-SCALE", "XC-PAT-1", "XC-TEX-7", "XC-TEX-9", "XC-TEX-6", "XC-TEX-5", "XC-TEX-3", "JKT-LAY-7", "JKT-FORM-2", "JKT-LAY-3", "JKT-LAY-4", "JKT-WET-2", "JKT-FORM-1", "TREND-BLAZER-CASUAL", "VETO-PAIR"],
   },
-  { id: "proportion", rules: ["XC-PROP-2", "XC-PROP-1"] },
+  { id: "proportion", rules: ["XC-PROP-2", "XC-PROP-1", "FIT-1", "FIT-2", "FIT-3"] },
 ];
 
 export function deletedSneaker(ids: string[]): boolean {

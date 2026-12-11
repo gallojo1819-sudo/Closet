@@ -45,7 +45,7 @@ function spyStore(answer?: (key: string) => unknown) {
 }
 
 describe("engine speed: same outputs", () => {
-  it("A) matrix, reshuffle rows, week, drop and ways match the recorded snapshot (re-recorded for the probability round, Oct 15 2026, on Oct 21 2026 when a plain tee or henley under a structured sport coat became a JKT-LAY-2 fail again, and on Dec 9 2026 when photo-checked id corrections changed the type generation reads)", (t) => {
+  it("A) matrix, reshuffle rows, week, drop and ways match the recorded snapshot (re-recorded for the probability round, Oct 15 2026, on Oct 21 2026 when a plain tee or henley under a structured sport coat became a JKT-LAY-2 fail again, on Dec 9 2026 when photo-checked id corrections changed the type generation reads, and on Dec 11 2026 when FIT-1..3 made a relaxed top under a regular blazer a soft fail)", (t) => {
     setEngineStore(null);
     clearMatrixCache();
     sameAsSnapshot(t, runEngine(), "fresh");

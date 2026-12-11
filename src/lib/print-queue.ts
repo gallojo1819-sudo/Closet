@@ -1,4 +1,5 @@
 import { printGarment, tagGarment, type TagResult } from "./ai.ts";
+import { fitFromTag, parseFit } from "./fit-tag.ts";
 import { CAMERA_TAG_MS, decideCameraTag, type CameraPatch, type CameraTag, type CameraTagDecision } from "./camera-tag.ts";
 import { getAccount } from "./cloud/account.ts";
 import { getSupabase } from "./cloud/client.ts";
@@ -91,11 +92,14 @@ async function readTag(tag: TagFn, image: string, ms: number): Promise<CameraTag
   }
 }
 
-function tagExtras(tag: CameraTag, patch: CameraPatch): Partial<Garment> {
-  if (!tag || tag.ok !== true || !("formality" in tag)) return {};
+function tagExtras(id: string, tag: CameraTag, patch: CameraPatch): Partial<Garment> {
+  if (!tag || tag.ok !== true) return {};
+  const row = useCloset.getState().garments.find((item) => item.id === id);
+  const fit = "fit" in tag && tag.fit !== undefined ? fitFromTag(row, parseFit(tag.fit)) : {};
+  if (!("formality" in tag)) return fit;
   const full = tag as Extract<TagResult, { ok: true }>;
   return {
-    fit: full.fit,
+    ...fit,
     formality: full.formality,
     warmth: full.warmth,
     tuck: full.tuck ?? guessTuck({ name: patch.name, subtype: patch.subtype, notes: "" }),
@@ -142,7 +146,7 @@ function applyTag(id: string, patch: CameraPatch, tag: CameraTag, mirror?: () =>
     material: patch.material,
     needsCategory: false,
     ...(patch.brand ? { brand: patch.brand } : {}),
-    ...tagExtras(tag, patch),
+    ...tagExtras(id, tag, patch),
   });
   if (mirror) {
     mirror();

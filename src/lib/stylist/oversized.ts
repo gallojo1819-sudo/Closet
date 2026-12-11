@@ -1,9 +1,10 @@
 /**
  * Oversized tops and the one oversized jacket. One flag: the slot decides whether
- * the piece is the top or the outer. An explicit `oversized` on the piece wins;
- * otherwise these ids are the seed when the field is missing.
- * brown chore g_8qqqzpwxuwti: regular (Joe, Nov 6)
+ * the piece is the top or the outer. An explicit `oversized` on the piece wins.
+ * When the flag is missing, a fit of oversized counts, then these ids are the seed.
+ * brown chore g_8qqqzpwxuwti: regular (Joe, Nov 6). A tag never writes the flag.
  */
+import { slotOfPlate, type Plate } from "../house-profiles/evaluate.ts";
 
 /** Short names for the assistant. No house names. The jacket is not in the top list. */
 export const OVERSIZED_LABELS: Readonly<Record<string, string>> = {
@@ -41,6 +42,23 @@ export const OVERSIZED_TOP_LABELS: readonly string[] = [...DEFAULT_OVERSIZED_IDS
   .filter((id) => id !== OVERSIZED_JACKET)
   .map((id) => OVERSIZED_LABELS[id] ?? id);
 
-export function oversizedOf(g: { id: string; oversized?: boolean }): boolean {
-  return g.oversized ?? DEFAULT_OVERSIZED_IDS.has(g.id);
+export function oversizedOf(g: { id: string; oversized?: boolean; fit?: string }): boolean {
+  if (g.oversized !== undefined) return g.oversized;
+  if (g.fit === "oversized") return true;
+  return DEFAULT_OVERSIZED_IDS.has(g.id);
+}
+
+export type FitName = "slim" | "regular" | "relaxed" | "oversized";
+
+/**
+ * The fit the pairing rules read. A top or an outer that `oversizedOf` calls oversized
+ * is oversized here, so the seed list and Joe's On/Off stay the one source. A bottom
+ * or a shoe reads the stored fit, and a missing fit is regular.
+ */
+export function fitOf(g: Plate): FitName {
+  const slot = slotOfPlate(g);
+  const upper = slot === "top" || slot === "outer" || g.category === "top" || g.category === "outerwear";
+  if (upper && oversizedOf(g)) return "oversized";
+  if (g.fit === "slim" || g.fit === "relaxed" || g.fit === "oversized") return g.fit;
+  return "regular";
 }

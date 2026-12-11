@@ -5,9 +5,9 @@
  * fails and is not a listed known engine gap fails the test with its problems; so does a listed
  * gap whose pass condition now holds.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { LIVE_SNAPSHOT_COUNT } from "../__fixtures__/snapshot.ts";
-import { reportTable, runBench, SCENARIOS, SKIPPED, summaryLine } from "./bench.ts";
+import { BENCH_DATE, reportTable, runBench, SCENARIOS, SKIPPED, summaryLine } from "./bench.ts";
 
 const PLAN_RUN = [...Array.from({ length: 21 }, (_, i) => i + 1), 28, 29];
 
@@ -25,7 +25,15 @@ describe("closet-bench (scripted)", () => {
   });
 
   it("passes every run scenario on the snapshot, apart from the listed known engine gaps", async () => {
-    const report = await runBench();
+    /* seasonFromWeather reads the clock when a 58F day is not summer or winter. The bench's date is October. */
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(`${BENCH_DATE}T16:00:00Z`));
+    let report: Awaited<ReturnType<typeof runBench>>;
+    try {
+      report = await runBench();
+    } finally {
+      vi.useRealTimers();
+    }
     console.log(summaryLine(report));
     for (const line of reportTable(report)) console.log(`  ${line}`);
     for (const r of report.failed) console.log(`  #${r.n}${r.part ? ` (${r.part})` : ""} ${r.title}: ${[...r.problems, ...r.rowProblems].join("; ")}\n    ${r.run.text}`);

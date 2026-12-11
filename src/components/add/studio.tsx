@@ -78,7 +78,8 @@ import {
 import { REPRINT_CAPTION } from "@/lib/plate";
 import { savedFlashCopy } from "@/lib/cloud/copy";
 import { useCloset } from "@/lib/store";
-import type { Category, ImageSource, Tuck } from "@/lib/types";
+import { fitFromTag } from "@/lib/fit-tag";
+import type { Category, GarmentFit, ImageSource, Tuck } from "@/lib/types";
 import { uid } from "@/lib/utils";
 import { guessTuck } from "@/lib/tuck";
 import {
@@ -205,7 +206,8 @@ export function Studio() {
       colors?: string[];
       material?: string;
       brand?: string;
-      fit?: "slim" | "regular" | "relaxed";
+      fit?: GarmentFit;
+      fitSource?: "tag" | "manual";
       formality?: 1 | 2 | 3 | 4 | 5;
       warmth?: 1 | 2 | 3 | 4 | 5;
       notes?: string;
@@ -242,6 +244,7 @@ export function Studio() {
           formality: opts.formality ?? 3,
           warmth: opts.warmth ?? 3,
           fit: opts.fit ?? "regular",
+          ...(opts.fitSource ? { fitSource: opts.fitSource } : {}),
           seasons: [],
           imageSrc: photoKey,
           cutoutSrc: clean ? plateKey : "",
@@ -361,7 +364,8 @@ export function Studio() {
   );
 
   const applyCameraPatch = useCallback((pieceId: string, patch: CameraPatch) => {
-    if (!useCloset.getState().garments.some((g) => g.id === pieceId)) return;
+    const row = useCloset.getState().garments.find((g) => g.id === pieceId);
+    if (!row) return;
     useCloset.getState().updateGarment(pieceId, {
       name: patch.name,
       category: patch.category,
@@ -370,6 +374,7 @@ export function Studio() {
       material: patch.material,
       needsCategory: false,
       ...(patch.brand ? { brand: patch.brand } : {}),
+      ...fitFromTag(row, patch.fit),
     });
     setSaved((cur) =>
       cur.map((s) =>
@@ -1068,16 +1073,20 @@ export function Studio() {
       let brand = listing.brand;
       let subtype = "";
       let colors: string[] = [];
+      let taggedFit: ReturnType<typeof fitFromTag> = {};
       try {
         const tag = await tagGarment({
           data: { image: await shrinkDataUrl(matte.cutoutSrc, 768) },
         });
-        if (tag.ok && !badName(tag.name)) {
-          name = tag.name;
-          category = tag.category;
-          subtype = tag.subtype;
-          colors = tag.colors;
-          brand = tag.brand || brand;
+        if (tag.ok) {
+          taggedFit = fitFromTag(undefined, tag.fit);
+          if (!badName(tag.name)) {
+            name = tag.name;
+            category = tag.category;
+            subtype = tag.subtype;
+            colors = tag.colors;
+            brand = tag.brand || brand;
+          }
         }
       } catch {
         /* listing title stays */
@@ -1099,6 +1108,7 @@ export function Studio() {
         brand,
         notes: `Official plate · ${listing.source}`,
         productUrl: listing.pageUrl,
+        ...taggedFit,
       });
       setSaved((cur) => [piece, ...cur]);
       setSavedFlash(

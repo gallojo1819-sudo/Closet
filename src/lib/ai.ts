@@ -14,7 +14,8 @@ import { parseScanClass, type ScanClass, type ScanSlot } from "./scan";
 import type { StylistPageContext } from "./stylist-page";
 import { askStylistCore, phasesLine, type ChatFn, type StylistAskResult } from "./stylist-ask";
 import type { TasteMemory } from "./taste";
-import type { Category, Garment } from "./types";
+import { parseFit } from "./fit-tag";
+import type { Category, Garment, GarmentFit } from "./types";
 import { ONME_TIMEOUT_MS, SERVER_DEADLINE_MS, onMeDownloadMs, onMeRetryMs } from "./ai-budget";
 
 export type TagResult = {
@@ -25,7 +26,7 @@ export type TagResult = {
   colors: string[];
   material: string;
   brand: string;
-  fit: "slim" | "regular" | "relaxed";
+  fit: GarmentFit;
   formality: 1 | 2 | 3 | 4 | 5;
   warmth: 1 | 2 | 3 | 4 | 5;
   tuck?: "in" | "out" | "either";
@@ -141,7 +142,7 @@ export const tagGarment = createServerFn({ method: "POST" })
     userContent.push({
       type: "text",
       text:
-        'Return ONLY JSON: {"name":"Brown suede mules","category":"top|bottom|outerwear|dress|footwear|accessory|other","subtype":"mules","colors":["brown"],"material":"suede","brand":"Giuseppe Zanotti","fit":"slim|regular|relaxed","formality":3,"warmth":2,"tuck":"in|out|either","count":1,"person":false}. Name the FIRST image like a closet label: color + garment (Navy oxford, Grey merino, Brown suede mules, Brown jacket). A pair of shoes is footwear. Two trouser legs joined at a crotch is bottom. Fit from how it lies. If unsure, regular. tuck: oxford/shirttail/point collar = in; camp collar/straight hem/resort = out; polo/rugby/overshirt = either; omit if not a shirt. Name the GARMENT fabric color as worn, not the background. Navy is navy, not olive, not black, not charcoal. Maroon/burgundy is not brown. Light blue denim is light blue, not white. Loafers: the leather, not the sole. Brand only when a label is legible, else "". Return colors[] from this list only: navy, light blue, cream, white, ivory, khaki, beige, tan, camel, brown, chocolate, olive, forest, maroon, burgundy, wine, pink, blush, grey, charcoal, black, rust, gold. ' +
+        'Return ONLY JSON: {"name":"Brown suede mules","category":"top|bottom|outerwear|dress|footwear|accessory|other","subtype":"mules","colors":["brown"],"material":"suede","brand":"Giuseppe Zanotti","fit":"slim|regular|relaxed|oversized","formality":3,"warmth":2,"tuck":"in|out|either","count":1,"person":false}. Name the FIRST image like a closet label: color + garment (Navy oxford, Grey merino, Brown suede mules, Brown jacket). A pair of shoes is footwear. Two trouser legs joined at a crotch is bottom. Fit from how it lies. oversized = clearly loose, dropped shoulder, or much wider than the body; relaxed = a little loose; regular if unsure. tuck: oxford/shirttail/point collar = in; camp collar/straight hem/resort = out; polo/rugby/overshirt = either; omit if not a shirt. Name the GARMENT fabric color as worn, not the background. Navy is navy, not olive, not black, not charcoal. Maroon/burgundy is not brown. Light blue denim is light blue, not white. Loafers: the leather, not the sole. Brand only when a label is legible, else "". Return colors[] from this list only: navy, light blue, cream, white, ivory, khaki, beige, tan, camel, brown, chocolate, olive, forest, maroon, burgundy, wine, pink, blush, grey, charcoal, black, rust, gold. ' +
         CAMERA_TAG_RULES +
         " " +
         (data.context
@@ -193,9 +194,7 @@ export const tagGarment = createServerFn({ method: "POST" })
       const person = parsed.person === true;
       const formality = Number(parsed.formality);
       const warmth = Number(parsed.warmth);
-      const fitRaw = String(parsed.fit ?? "regular");
-      const fit =
-        fitRaw === "slim" || fitRaw === "relaxed" ? fitRaw : "regular";
+      const fit = parseFit(parsed.fit);
       const tuckRaw = String(parsed.tuck ?? "");
       const tuck =
         tuckRaw === "in" || tuckRaw === "out" || tuckRaw === "either"
