@@ -1,3 +1,4 @@
+import { unionManualFields, type ManualField } from "../manual-fields.ts";
 import { isCloudSrc } from "./src.ts";
 import { clearSkipCounts, mergeTaste, type TasteMemory } from "../taste.ts";
 
@@ -115,18 +116,28 @@ export function mergeGarmentFields<T extends CloudGarment>(base: T | undefined, 
       : srcs.cutoutSrc;
   if (!base) return srcs;
   const out: Record<string, unknown> = { ...cloud };
+  const manual = unionManualFields(local, cloud);
+  const localManual = new Set<ManualField>(unionManualFields(local, undefined));
   const keys = new Set([
     ...Object.keys(base),
     ...Object.keys(local),
     ...Object.keys(cloud),
   ]);
   for (const key of keys) {
-    if (key === "imageSrc" || key === "cutoutSrc") continue;
+    if (key === "imageSrc" || key === "cutoutSrc" || key === "manualFields") continue;
     const b = (base as Record<string, unknown>)[key];
     const l = (local as Record<string, unknown>)[key];
     const c = (cloud as Record<string, unknown>)[key];
+    if (manual.includes(key as ManualField)) {
+      out[key] = localManual.has(key as ManualField) ? l : c;
+      continue;
+    }
     if (!sameJson(l, b) && sameJson(c, b)) out[key] = l;
     else out[key] = c;
+  }
+  if (manual.length > 0) {
+    out.manualFields = manual;
+    if (manual.includes("fit")) out.fitSource = "manual";
   }
   out.imageSrc = srcs.imageSrc;
   out.cutoutSrc = cutoutSrc;

@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { GarmentDetailSheet } from "@/components/closet/detail";
 import { liveSnapshot } from "./__fixtures__/snapshot.ts";
+import { shownFit } from "./fit-tag.ts";
 import { oversizedOf } from "./stylist/oversized.ts";
 import { derivedCategory } from "./garment-category.ts";
 import { NEW_PIECE_NAME } from "./ingest.ts";
@@ -31,11 +32,8 @@ function piece(partial: Partial<Garment> & Pick<Garment, "id" | "name" | "catego
 }
 
 function selectedCategory(markup: string): string {
-  const options = markup.match(/<option\b[^>]*>/g) ?? [];
-  const selected = options.filter((tag) => /\sselected(?:=|"|\s|>)/.test(tag) || tag.includes("selected"));
-  expect(selected.length).toBeGreaterThan(0);
-  const value = selected[0]?.match(/value="([^"]*)"/);
-  return value?.[1] ?? "";
+  const current = markup.match(/data-type-current="([^"]*)"/);
+  return current?.[1] ?? "";
 }
 
 describe("piece sheet markup", () => {
@@ -74,12 +72,12 @@ describe("piece sheet markup", () => {
     const g = piece({ id: "g_named", name: "Navy oxford", category: "top", subtype: "oxford" });
     const markup = renderToStaticMarkup(<GarmentDetailSheet garment={g} onClose={() => {}} />);
     expect(markup).toContain('value="Navy oxford"');
-    expect(markup).toContain('value="oxford"');
+    expect(markup).toMatch(/data-type-subtype="oxford"[^>]*aria-pressed="true"/);
     expect(markup).not.toContain("autofocus");
     const renamed = { ...g, name: "Blue oxford", subtype: "shirt" };
     const next = renderToStaticMarkup(<GarmentDetailSheet garment={renamed} onClose={() => {}} />);
     expect(next).toContain('value="Blue oxford"');
-    expect(next).toContain('value="shirt"');
+    expect(next).toMatch(/data-type-subtype="shirt"[^>]*aria-pressed="true"/);
   });
 
   it("the sheet wires category, notes, and remove through the shared helpers", () => {
@@ -92,29 +90,33 @@ describe("piece sheet markup", () => {
     expect(src).not.toContain("value={derivedCategory(garment)}");
   });
 
-  it("shows Oversized on for a default oversized top, off for the chore and a new piece, and hides it on a bottom", () => {
+  it("shows the fit chip for a default oversized top and has no separate Oversized on/off row", () => {
     const navy = liveSnapshot.find((g) => g.id === "g_d1awqw83gd3c");
     const chore = liveSnapshot.find((g) => g.id === "g_8qqqzpwxuwti");
     const bottom = liveSnapshot.find((g) => g.category === "bottom");
     expect(navy && chore && bottom).toBeTruthy();
-    const selected = (markup: string, value: "on" | "off") => {
-      const tag = markup.match(new RegExp(`<button[^>]*data-oversized-value="${value}"[^>]*>`));
+    const pressed = (markup: string, value: string) => {
+      const tag = markup.match(new RegExp(`<button[^>]*data-fit-value="${value}"[^>]*>`));
       expect(tag, value).toBeTruthy();
       return tag![0]!.includes('aria-pressed="true"');
     };
     const navyMarkup = renderToStaticMarkup(<GarmentDetailSheet garment={navy!} onClose={() => {}} />);
-    expect(navyMarkup).toContain("data-oversized-row");
+    expect(navyMarkup).not.toContain("data-oversized-row");
     expect(navyMarkup).toContain(">Oversized<");
-    expect(selected(navyMarkup, "on")).toBe(oversizedOf(navy!));
-    expect(selected(navyMarkup, "off")).toBe(false);
+    expect(pressed(navyMarkup, shownFit(navy!))).toBe(true);
+    const seeded = piece({ id: "g_d1awqw83gd3c", name: "navy sweater", category: "top", subtype: "sweater" });
+    const seededMarkup = renderToStaticMarkup(<GarmentDetailSheet garment={seeded} onClose={() => {}} />);
+    expect(oversizedOf(seeded)).toBe(true);
+    expect(pressed(seededMarkup, "oversized")).toBe(true);
     const choreMarkup = renderToStaticMarkup(<GarmentDetailSheet garment={chore!} onClose={() => {}} />);
-    expect(selected(choreMarkup, "off")).toBe(true);
-    expect(selected(choreMarkup, "on")).toBe(false);
+    expect(choreMarkup).not.toContain("data-oversized-row");
+    expect(pressed(choreMarkup, shownFit(chore!))).toBe(true);
     const fresh = piece({ id: "g_new", name: "New piece", category: "top", subtype: "shirt" });
     const freshMarkup = renderToStaticMarkup(<GarmentDetailSheet garment={fresh} onClose={() => {}} />);
     expect(oversizedOf(fresh)).toBe(false);
-    expect(selected(freshMarkup, "off")).toBe(true);
+    expect(pressed(freshMarkup, "regular")).toBe(true);
     const bottomMarkup = renderToStaticMarkup(<GarmentDetailSheet garment={bottom!} onClose={() => {}} />);
     expect(bottomMarkup).not.toContain("data-oversized-row");
+    expect(bottomMarkup).toContain("data-fit-row");
   });
 });

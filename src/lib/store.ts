@@ -33,12 +33,14 @@ import { scrubRack } from "./rack";
 import { pickDropIds, type DailyPick, type PickResult } from "./drop-pick";
 import { runInEngine } from "./engine-client";
 import {
+  bindPersistWriter,
   mergeClosetPersist,
   openPersistGate,
   packPersist,
   persistGate,
   persistHasGarments,
   readClosetSeed,
+  schedulePersistStorage,
   unpackPersist,
   type PersistedCloset,
   type SeenLooks,
@@ -187,18 +189,7 @@ const guardedStorage: StateStorage = {
     return raw;
   },
   setItem: (name, value) => {
-    if (!persistGate.open) return;
-    if (typeof localStorage !== "undefined") {
-      try {
-        localStorage.setItem(name, value);
-      } catch {
-        /* quota / private mode */
-      }
-    }
-    const state = unpackPersist(value);
-    if (state && state.garments.length > 0) {
-      void putClosetMeta(state).catch(() => {});
-    }
+    schedulePersistStorage(name, value);
   },
   removeItem: (name) => {
     if (typeof localStorage === "undefined") return;
@@ -209,6 +200,22 @@ const guardedStorage: StateStorage = {
     }
   },
 };
+
+bindPersistWriter((name, value) => {
+  if (!persistGate.open) return;
+  if (typeof localStorage !== "undefined") {
+    try {
+      localStorage.setItem(name, value);
+    } catch {
+      /* quota / private mode */
+    }
+  }
+  const state = unpackPersist(value);
+  /* An empty rack is not written to IndexedDB. The gate already blocked the empty first tick. */
+  if (state && state.garments.length > 0) {
+    void putClosetMeta(state).catch(() => {});
+  }
+});
 
 /**
  * Synchronous closet.v6 read for the first client paint. Applied by AppShell in a layout
