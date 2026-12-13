@@ -11,8 +11,11 @@ import type { Garment } from "./types.ts";
 import {
   PAPER,
   SCALE_PAD,
+  displayFrameSize,
+  groundFringeShare,
   isBoxNeutral,
   opaqueBounds,
+  peelPiece,
   renderUniform,
   uniformScale,
 } from "./uniform-photo.ts";
@@ -336,5 +339,144 @@ describe("uniform photo", () => {
       Object.defineProperty(globalThis, "localStorage", { configurable: true, value: prior });
       persistGate.open = false;
     }
+  });
+
+  it("downscales a diagonal with blends the old nearest pick never makes", () => {
+    const w = 160;
+    const h = 200;
+    const navy: [number, number, number] = [20, 40, 120];
+    const red: [number, number, number] = [160, 40, 36];
+    const src = paint(w, h, (x, y) => {
+      if (x < 8 || y < 8 || x > w - 9 || y > h - 9) return [PAPER.r, PAPER.g, PAPER.b];
+      return y * w > x * h ? navy : red;
+    });
+    const outW = 40;
+    const outH = 50;
+    const out = renderUniform(src, w, h, "top", outW, outH);
+    const blend = (r: number, g: number, b: number) =>
+      !isPaper({ r, g, b }) && !near({ r, g, b }, navy[0], navy[1], navy[2], 10) && !near({ r, g, b }, red[0], red[1], red[2], 10);
+    let blends = 0;
+    for (let y = 0; y < outH; y++) {
+      for (let x = 0; x < outW; x++) {
+        const p = pixel(out.pixels, outW, x, y);
+        if (blend(p.r, p.g, p.b)) blends++;
+      }
+    }
+    let nearestMid = 0;
+    for (let y = 0; y < outH; y++) {
+      for (let x = 0; x < outW; x++) {
+        const sx = Math.min(w - 1, Math.round((x + 0.5) * (w / outW)));
+        const sy = Math.min(h - 1, Math.round((y + 0.5) * (h / outH)));
+        const p = pixel(src, w, sx, sy);
+        const exact =
+          (p.r === navy[0] && p.g === navy[1] && p.b === navy[2]) || (p.r === red[0] && p.g === red[1] && p.b === red[2]);
+        const paper = p.r === PAPER.r && p.g === PAPER.g && p.b === PAPER.b;
+        if (!exact && !paper) nearestMid++;
+      }
+    }
+    expect(nearestMid).toBe(0);
+    expect(blends).toBeGreaterThan(nearestMid);
+    expect(blends).toBeGreaterThan(8);
+  });
+
+  it("clears a near-white rectangle around a cream shirt and keeps a white garment", () => {
+    const w = 120;
+    const h = 150;
+    const cream: [number, number, number] = [232, 228, 227];
+    const src = paint(w, h, (x, y) => {
+      if (rect(28, 32, 92, 118, x, y)) return cream;
+      if (rect(16, 18, 104, 132, x, y)) return [252, 252, 252];
+      return [PAPER.r, PAPER.g, PAPER.b];
+    });
+    const out = renderUniform(src, w, h, "top", w, h);
+    const white = inkBox(out.pixels, out.width, out.height, (r, g, b) => r >= 248 && g >= 248 && b >= 248);
+    expect(white.n).toBe(0);
+    const shirt = inkBox(out.pixels, out.width, out.height, (r, g, b) => near({ r, g, b }, cream[0], cream[1], cream[2], 8));
+    expect(shirt.n).toBeGreaterThan(400);
+    expect(isPaper(pixel(out.pixels, out.width, 2, 2))).toBe(true);
+
+    const whiteShirt = paint(w, h, (x, y) => {
+      if (rect(30, 36, 90, 116, x, y)) {
+        const s = (x + y) % 3;
+        return [248 - s, 248 - s, 246 - s];
+      }
+      if (rect(16, 18, 104, 132, x, y)) return [252, 252, 252];
+      return [PAPER.r, PAPER.g, PAPER.b];
+    });
+    const kept = renderUniform(whiteShirt, w, h, "top", w, h);
+    const body = inkBox(kept.pixels, kept.width, kept.height, (r, g, b) => r > 236 && !isPaper({ r, g, b }));
+    expect(body.n).toBeGreaterThan(400);
+    const center = pixel(kept.pixels, kept.width, Math.round(kept.width / 2), Math.round(kept.height / 2));
+    expect(isPaper(center)).toBe(false);
+    expect(center.r).toBeGreaterThan(236);
+  });
+
+  it("reduces ground-coloured pixels within 2px of the piece edge", () => {
+    const w = 100;
+    const h = 120;
+    const halo: [number, number, number] = [206, 190, 160];
+    const src = paint(w, h, (x, y) => {
+      if (rect(22, 20, 78, 100, x, y)) return [22, 36, 92];
+      if (rect(20, 18, 80, 102, x, y)) return halo;
+      return [PAPER.r, PAPER.g, PAPER.b];
+    });
+    const before = peelPiece(src, w, h, { decontaminate: false });
+    const after = peelPiece(src, w, h);
+    const beforeShare = groundFringeShare(before, w, h);
+    const afterShare = groundFringeShare(after, w, h);
+    expect(beforeShare).toBeGreaterThan(0.5);
+    expect(afterShare).toBeLessThan(beforeShare);
+    expect(afterShare).toBeLessThan(0.35);
+  });
+
+  it("separates a light piece from the paper and leaves a dark piece alone", () => {
+    const w = 80;
+    const h = 100;
+    const cream = paint(w, h, (x, y) => {
+      if (rect(18, 16, 62, 84, x, y)) return [232, 224, 206];
+      return [PAPER.r, PAPER.g, PAPER.b];
+    });
+    const lifted = renderUniform(cream, w, h, "top", w, h, { separate: true });
+    const plain = renderUniform(cream, w, h, "top", w, h);
+    const piece = inkBox(plain.pixels, w, h, (r, g, b) => !isPaper({ r, g, b }));
+    const beside = pixel(lifted.pixels, w, Math.max(0, piece.minX - 1), Math.round((piece.minY + piece.maxY) / 2));
+    expect(beside.r).toBeLessThan(PAPER.r - 4);
+    expect(isPaper(pixel(lifted.pixels, w, 1, 1))).toBe(true);
+
+    const navy = paint(w, h, (x, y) => {
+      if (rect(18, 16, 62, 84, x, y)) return [22, 36, 92];
+      return [PAPER.r, PAPER.g, PAPER.b];
+    });
+    const dark = renderUniform(navy, w, h, "top", w, h, { separate: true });
+    const darkPiece = inkBox(dark.pixels, w, h, (r, g, b) => near({ r, g, b }, 22, 36, 92, 8));
+    const outside = pixel(dark.pixels, w, Math.max(0, darkPiece.minX - 1), Math.round((darkPiece.minY + darkPiece.maxY) / 2));
+    expect(isPaper(outside)).toBe(true);
+
+    const white = paint(w, h, (x, y) => {
+      if (!rect(18, 16, 62, 84, x, y)) return [PAPER.r, PAPER.g, PAPER.b];
+      const fold = x > 40 && x < 44 ? 12 : 0;
+      return [248 - fold, 248 - fold, 246 - fold];
+    });
+    const tee = renderUniform(white, w, h, "top", w, h, { separate: true });
+    const body = pixel(tee.pixels, w, 30, 50);
+    expect(body.r).toBeGreaterThan(236);
+    expect(pixel(tee.pixels, w, 42, 50).r).toBeGreaterThan(220);
+  });
+
+  it("sizes the frame to CSS times DPR and never past the source", () => {
+    const tile = displayFrameSize(170, 212, 3, 720, 900);
+    expect(tile.width).toBeGreaterThanOrEqual(500);
+    expect(tile.width).toBeLessThanOrEqual(720);
+    expect(tile.height).toBeLessThanOrEqual(900);
+    const detail = displayFrameSize(390, 488, 3, 720, 900);
+    expect(Math.max(detail.width, detail.height)).toBeLessThanOrEqual(900);
+    expect(detail.width).toBeLessThanOrEqual(720);
+    const thumb = displayFrameSize(170, 213, 3, 480, 600);
+    expect(thumb.width).toBeLessThanOrEqual(480);
+    expect(thumb.height).toBeLessThanOrEqual(600);
+    expect(Math.max(thumb.width, thumb.height)).toBeLessThanOrEqual(600);
+    const capped = displayFrameSize(100, 125, 4, 2000, 2500);
+    expect(capped.width).toBe(300);
+    expect(capped.height).toBe(375);
   });
 });

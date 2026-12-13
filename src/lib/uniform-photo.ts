@@ -7,7 +7,9 @@
  *
  * Background is only what sits outside the piece: the frame, and a flat
  * white, off-white, tan, or grey box that surrounds the piece. A cream or
- * white garment is the piece, so it stays.
+ * white garment is the piece, so it stays. A near-white rectangle around a
+ * cream or tinted light garment is ground, and is cleared. A white garment
+ * is not.
  */
 
 import type { Category } from "./types.ts";
@@ -50,8 +52,54 @@ export const SCALE_PAD: Record<UniformScale, number> = {
   other: 0.1,
 };
 
-const OUT_W = 560;
-const OUT_H = 700;
+export const OUT_W = 560;
+export const OUT_H = 700;
+
+/** Display frames stop at 3x. A 4x screen still gets a 3x bitmap. */
+export const DPR_CAP = 3;
+
+/**
+ * Largest input long edge. The display path passes the frame's long edge, so a
+ * tile peels at about the size it paints. Nothing is enlarged, and nothing is
+ * encoded until the frame is done.
+ */
+export const INPUT_MAX_EDGE = 1600;
+
+export function fittedInputSize(
+  srcW: number,
+  srcH: number,
+  frameLong = INPUT_MAX_EDGE,
+): { width: number; height: number } {
+  const long = Math.max(srcW, srcH, 1);
+  const budget = Math.min(INPUT_MAX_EDGE, Math.max(2, frameLong));
+  const fit = Math.min(1, budget / long);
+  return {
+    width: Math.max(2, Math.round(srcW * fit)),
+    height: Math.max(2, Math.round(srcH * fit)),
+  };
+}
+
+/**
+ * CSS box times device pixel ratio, capped at {@link DPR_CAP}, and never
+ * larger than the source bitmap. A 480px thumb is not stretched to 560.
+ */
+export function displayFrameSize(
+  cssW: number,
+  cssH: number,
+  dpr: number,
+  srcW: number,
+  srcH: number,
+): { width: number; height: number } {
+  const ratio = Math.min(DPR_CAP, Math.max(1, dpr > 0 && Number.isFinite(dpr) ? dpr : 1));
+  let width = Math.max(2, Math.round(Math.max(cssW, 1) * ratio));
+  let height = Math.max(2, Math.round(Math.max(cssH, 1) * ratio));
+  if (srcW >= 2 && srcH >= 2) {
+    const scale = Math.min(1, srcW / width, srcH / height);
+    width = Math.max(2, Math.round(width * scale));
+    height = Math.max(2, Math.round(height * scale));
+  }
+  return { width, height };
+}
 
 type RGB = { r: number; g: number; b: number };
 
@@ -316,11 +364,70 @@ function peelOuter(data: Uint8ClampedArray, w: number, h: number, bridge: Uint8A
   });
 }
 
+function channelSpread(c: RGB): number {
+  return Math.max(c.r, c.g, c.b) - Math.min(c.r, c.g, c.b);
+}
+
+function meanLum(c: RGB): number {
+  return (c.r + c.g + c.b) / 3;
+}
+
+function nearWhitePixel(r: number, g: number, b: number): boolean {
+  return (r + g + b) / 3 >= 245 && Math.max(r, g, b) - Math.min(r, g, b) <= 14;
+}
+
+/** Four straight sides of the opaque box, each mostly near-white. */
+function sidesMostlyWhite(data: Uint8ClampedArray, w: number, box: InkBox, band: number): boolean {
+  const side = (xs: number, xe: number, ys: number, ye: number) => {
+    let n = 0;
+    let hit = 0;
+    for (let y = ys; y <= ye; y++) {
+      for (let x = xs; x <= xe; x++) {
+        const i = (y * w + x) * 4;
+        if (data[i + 3]! < 16) continue;
+        n++;
+        if (nearWhitePixel(data[i]!, data[i + 1]!, data[i + 2]!)) hit++;
+      }
+    }
+    return n >= 8 && hit >= n * 0.7;
+  };
+  const top = side(box.minX, box.maxX, box.minY, Math.min(box.maxY, box.minY + band - 1));
+  const bottom = side(box.minX, box.maxX, Math.max(box.minY, box.maxY - band + 1), box.maxY);
+  const left = side(box.minX, Math.min(box.maxX, box.minX + band - 1), box.minY, box.maxY);
+  const right = side(Math.max(box.minX, box.maxX - band + 1), box.maxX, box.minY, box.maxY);
+  return top && bottom && left && right;
+}
+
+/**
+ * A near-white rectangle around a garment that is cream (about 236 or less)
+ * or tinted. The garment is a different light tone from the box. A white
+ * garment is the same tone, so this returns false and the box is kept.
+ */
+function whiteRectangleAroundLightPiece(
+  data: Uint8ClampedArray,
+  w: number,
+  box: InkBox,
+  band: number,
+  boxColor: RGB,
+  fg: RGB,
+): boolean {
+  if (!nearWhitePixel(boxColor.r, boxColor.g, boxColor.b)) return false;
+  const fgLum = meanLum(fg);
+  const fgSpread = channelSpread(fg);
+  if (fgLum >= 242 && fgSpread <= 10) return false;
+  const tinted = fgSpread >= 8;
+  const creamOrBelow = fgLum <= 236;
+  if (!tinted && !creamOrBelow) return false;
+  if (dist(fg.r, fg.g, fg.b, boxColor) < 8) return false;
+  return sidesMostlyWhite(data, w, box, band);
+}
+
 /**
  * A flat box that the frame flood could not reach (a white or grey rectangle
  * inside a cream margin). The box is the band around the piece. When that
  * band is the piece itself — a cream knit, a white sneaker — there is no
- * separate garment color and nothing is cleared.
+ * separate garment color and nothing is cleared. A near-white rectangle
+ * around a cream or tinted light garment is the exception: the box is ground.
  */
 function peelInner(data: Uint8ClampedArray, w: number, h: number, bridge: Uint8Array): boolean {
   const box = opaqueBounds(data, w, h);
@@ -376,12 +483,17 @@ function peelInner(data: Uint8ClampedArray, w: number, h: number, bridge: Uint8A
       nb.push(b);
     }
   }
-  if (bandCount < 16 || neutralCount < bandCount * 0.5 || gr.length < 12 || cr.length < 12) return false;
+  if (bandCount < 16 || neutralCount < bandCount * 0.5 || cr.length < 12) return false;
   const boxColor = medianRGB(nr, ng, nb);
   // The middle of the piece, not a dark stitch. A cream knit and a white
   // sneaker are the same color in the middle as on the rim, so they are not a box.
+  // A cream shirt is itself neutral, so it never fills `gr`. The white rectangle
+  // around it is still ground when the four sides are white and the shirt is not.
   const fg = medianRGB(cr, cg, cb);
-  if (dist(fg.r, fg.g, fg.b, boxColor) < 26) return false;
+  const lightBox = whiteRectangleAroundLightPiece(data, w, box, band, boxColor, fg);
+  if (!lightBox && gr.length < 12) return false;
+  const close = dist(fg.r, fg.g, fg.b, boxColor) < 26;
+  if (close && !lightBox) return false;
   const boxTol = 18;
   return restoring(data, w, h, () => {
     floodClear(
@@ -470,8 +582,135 @@ function nibbleFringe(data: Uint8ClampedArray, w: number, h: number, bridge: Uin
   }
 }
 
+/**
+ * After the peel, the 1–2px ring still holds ground colour from the JPEG.
+ * Blend that ring toward the garment's own edge colour. Soft alpha is fine:
+ * the frame paints paper behind it. A pixel that is already the garment stays.
+ */
+function decontaminateEdges(data: Uint8ClampedArray, w: number, h: number): void {
+  const n = w * h;
+  const distToClear = new Uint8Array(n);
+  distToClear.fill(255);
+  const queue: number[] = [];
+  for (let p = 0; p < n; p++) {
+    if (data[p * 4 + 3]! < 16) {
+      distToClear[p] = 0;
+      queue.push(p);
+    }
+  }
+  for (let qi = 0; qi < queue.length; qi++) {
+    const p = queue[qi]!;
+    const d = distToClear[p]!;
+    if (d >= 2) continue;
+    const x = p % w;
+    const y = (p / w) | 0;
+    const step = (nx: number, ny: number) => {
+      if (nx < 0 || ny < 0 || nx >= w || ny >= h) return;
+      const np = ny * w + nx;
+      if (distToClear[np]! <= d + 1) return;
+      distToClear[np] = d + 1;
+      queue.push(np);
+    };
+    step(x - 1, y);
+    step(x + 1, y);
+    step(x, y - 1);
+    step(x, y + 1);
+  }
+  const reach = 5;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const d = distToClear[y * w + x]!;
+      if (d < 1 || d > 2) continue;
+      const i = (y * w + x) * 4;
+      const r = data[i]!;
+      const g = data[i + 1]!;
+      const b = data[i + 2]!;
+      if (!isBoxNeutral(r, g, b)) continue;
+      const rs: number[] = [];
+      const gs: number[] = [];
+      const bs: number[] = [];
+      const y0 = Math.max(0, y - reach);
+      const y1 = Math.min(h - 1, y + reach);
+      const x0 = Math.max(0, x - reach);
+      const x1 = Math.min(w - 1, x + reach);
+      for (let yy = y0; yy <= y1; yy++) {
+        for (let xx = x0; xx <= x1; xx++) {
+          if (distToClear[yy * w + xx]! < 3) continue;
+          const j = (yy * w + xx) * 4;
+          if (data[j + 3]! < 16) continue;
+          rs.push(data[j]!);
+          gs.push(data[j + 1]!);
+          bs.push(data[j + 2]!);
+        }
+      }
+      if (rs.length < 4) continue;
+      const ink = medianRGB(rs, gs, bs);
+      if (dist(r, g, b, ink) < 10) continue;
+      const mix = d === 1 ? 0.85 : 0.6;
+      data[i] = Math.round(r + (ink.r - r) * mix);
+      data[i + 1] = Math.round(g + (ink.g - g) * mix);
+      data[i + 2] = Math.round(b + (ink.b - b) * mix);
+      data[i + 3] = d === 1 ? 170 : 220;
+    }
+  }
+}
+
+/**
+ * Share of the 1–2px edge that is still a light neutral ground colour.
+ * Zero when the piece has no edge.
+ */
+export function groundFringeShare(data: Uint8ClampedArray, w: number, h: number): number {
+  const n = w * h;
+  const distToClear = new Uint8Array(n);
+  distToClear.fill(255);
+  const queue: number[] = [];
+  for (let p = 0; p < n; p++) {
+    if (data[p * 4 + 3]! < 16) {
+      distToClear[p] = 0;
+      queue.push(p);
+    }
+  }
+  for (let qi = 0; qi < queue.length; qi++) {
+    const p = queue[qi]!;
+    const d = distToClear[p]!;
+    if (d >= 2) continue;
+    const x = p % w;
+    const y = (p / w) | 0;
+    const step = (nx: number, ny: number) => {
+      if (nx < 0 || ny < 0 || nx >= w || ny >= h) return;
+      const np = ny * w + nx;
+      if (distToClear[np]! <= d + 1) return;
+      distToClear[np] = d + 1;
+      queue.push(np);
+    };
+    step(x - 1, y);
+    step(x + 1, y);
+    step(x, y - 1);
+    step(x, y + 1);
+  }
+  let fringe = 0;
+  let ground = 0;
+  for (let p = 0; p < n; p++) {
+    const d = distToClear[p]!;
+    if (d < 1 || d > 2) continue;
+    const i = p * 4;
+    if (data[i + 3]! < 16) continue;
+    fringe++;
+    const r = data[i]!;
+    const g = data[i + 1]!;
+    const b = data[i + 2]!;
+    if (isBoxNeutral(r, g, b) && (r + g + b) / 3 >= 170) ground++;
+  }
+  return fringe === 0 ? 0 : ground / fringe;
+}
+
 /** Copy with the outside ground, including an inner catalog box, cleared to alpha 0. */
-export function peelPiece(src: Uint8ClampedArray, w: number, h: number): Uint8ClampedArray {
+export function peelPiece(
+  src: Uint8ClampedArray,
+  w: number,
+  h: number,
+  opts?: { decontaminate?: boolean },
+): Uint8ClampedArray {
   const data = src.slice();
   const bridge = bridgeMask(data, w, h);
   peelOuter(data, w, h, bridge);
@@ -479,6 +718,7 @@ export function peelPiece(src: Uint8ClampedArray, w: number, h: number): Uint8Cl
     if (!peelInner(data, w, h, bridge)) break;
   }
   nibbleFringe(data, w, h, bridge);
+  if (opts?.decontaminate !== false) decontaminateEdges(data, w, h);
   return data;
 }
 
@@ -491,15 +731,237 @@ function paintPaper(out: Uint8ClampedArray): void {
   }
 }
 
+type Sample = { r: number; g: number; b: number; a: number };
+
+function texel(data: Uint8ClampedArray, w: number, h: number, x: number, y: number): Sample {
+  if (x < 0 || y < 0 || x >= w || y >= h) return { r: 0, g: 0, b: 0, a: 0 };
+  const i = (y * w + x) * 4;
+  const a = data[i + 3]! / 255;
+  if (a < 16 / 255) return { r: 0, g: 0, b: 0, a: 0 };
+  return { r: data[i]!, g: data[i + 1]!, b: data[i + 2]!, a };
+}
+
+/** Upscale and 1:1. Transparent texels drop out so the edge does not darken. */
+function sampleBilinear(data: Uint8ClampedArray, w: number, h: number, x: number, y: number): Sample | null {
+  if (x < -0.5 || y < -0.5 || x > w - 0.5 || y > h - 0.5) return null;
+  const x0 = Math.floor(x);
+  const y0 = Math.floor(y);
+  const tx = x - x0;
+  const ty = y - y0;
+  const s00 = texel(data, w, h, x0, y0);
+  const s10 = texel(data, w, h, x0 + 1, y0);
+  const s01 = texel(data, w, h, x0, y0 + 1);
+  const s11 = texel(data, w, h, x0 + 1, y0 + 1);
+  const w00 = s00.a * (1 - tx) * (1 - ty);
+  const w10 = s10.a * tx * (1 - ty);
+  const w01 = s01.a * (1 - tx) * ty;
+  const w11 = s11.a * tx * ty;
+  const a = w00 + w10 + w01 + w11;
+  if (a < 0.35) return null;
+  return {
+    r: (s00.r * w00 + s10.r * w10 + s01.r * w01 + s11.r * w11) / a,
+    g: (s00.g * w00 + s10.g * w10 + s01.g * w01 + s11.g * w11) / a,
+    b: (s00.b * w00 + s10.b * w10 + s01.b * w01 + s11.b * w11) / a,
+    a,
+  };
+}
+
+/** Downscale. Each output pixel averages the source rectangle it covers. */
+function sampleArea(
+  data: Uint8ClampedArray,
+  w: number,
+  h: number,
+  cx: number,
+  cy: number,
+  rw: number,
+  rh: number,
+): Sample | null {
+  const x0 = Math.max(0, Math.floor(cx - rw / 2));
+  const x1 = Math.min(w - 1, Math.ceil(cx + rw / 2));
+  const y0 = Math.max(0, Math.floor(cy - rh / 2));
+  const y1 = Math.min(h - 1, Math.ceil(cy + rh / 2));
+  if (x1 < x0 || y1 < y0) return null;
+  const span = Math.max(x1 - x0, y1 - y0, 1);
+  const step = span > 8 ? Math.ceil(span / 8) : 1;
+  let r = 0;
+  let g = 0;
+  let b = 0;
+  let a = 0;
+  let n = 0;
+  for (let y = y0; y <= y1; y += step) {
+    for (let x = x0; x <= x1; x += step) {
+      const s = texel(data, w, h, x, y);
+      n++;
+      r += s.r * s.a;
+      g += s.g * s.a;
+      b += s.b * s.a;
+      a += s.a;
+    }
+  }
+  if (n === 0 || a / n < 0.35) return null;
+  return { r: r / a, g: g / a, b: b / a, a: a / n };
+}
+
+function compositeOnPaper(sample: Sample): { r: number; g: number; b: number } {
+  const a = sample.a;
+  return {
+    r: sample.r * a + PAPER.r * (1 - a),
+    g: sample.g * a + PAPER.g * (1 - a),
+    b: sample.b * a + PAPER.b * (1 - a),
+  };
+}
+
+const LIGHT_PIECE_LUM = 190;
+
+function awayFromPaper(r: number, g: number, b: number): boolean {
+  return Math.max(Math.abs(r - PAPER.r), Math.abs(g - PAPER.g), Math.abs(b - PAPER.b)) > 8;
+}
+
+/** Drop specks and one-pixel jags so the hairline follows the garment, not JPEG dust. */
+function solidGarment(raw: Uint8Array, w: number, h: number): Uint8Array {
+  const kept = new Uint8Array(raw.length);
+  for (let y = 1; y < h - 1; y++) {
+    for (let x = 1; x < w - 1; x++) {
+      const p = y * w + x;
+      if (!raw[p]) continue;
+      let n = 0;
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          if (raw[(y + dy) * w + (x + dx)]) n++;
+        }
+      }
+      if (n >= 6) kept[p] = 1;
+    }
+  }
+  return kept;
+}
+
+/**
+ * Highlights on a cream or white piece are close to the paper and would
+ * otherwise get a line through the cloth. Fill those holes so the hairline
+ * sits only on the outside edge.
+ */
+function fillGarmentHoles(mask: Uint8Array, w: number, h: number): Uint8Array {
+  const outside = new Uint8Array(w * h);
+  const stack: number[] = [];
+  const push = (p: number) => {
+    if (outside[p] || mask[p]) return;
+    outside[p] = 1;
+    stack.push(p);
+  };
+  for (let x = 0; x < w; x++) {
+    push(x);
+    push((h - 1) * w + x);
+  }
+  for (let y = 0; y < h; y++) {
+    push(y * w);
+    push(y * w + (w - 1));
+  }
+  while (stack.length) {
+    const p = stack.pop()!;
+    const x = p % w;
+    const y = (p / w) | 0;
+    if (x > 0) push(p - 1);
+    if (x + 1 < w) push(p + 1);
+    if (y > 0) push(p - w);
+    if (y + 1 < h) push(p + w);
+  }
+  const filled = mask.slice();
+  for (let p = 0; p < filled.length; p++) {
+    if (!outside[p]) filled[p] = 1;
+  }
+  return filled;
+}
+
+/**
+ * Grid and detail only. A light piece gets a 1px hairline and a short contact
+ * shadow so it separates from the paper. A dark piece is already separate.
+ * Near-paper leftovers are not outlined. The paper colour itself is unchanged.
+ */
+function paintSeparation(pixels: Uint8ClampedArray, outW: number, outH: number): void {
+  const raw = new Uint8Array(outW * outH);
+  let lumSum = 0;
+  let n = 0;
+  for (let i = 0; i < outW * outH; i++) {
+    const o = i * 4;
+    const r = pixels[o]!;
+    const g = pixels[o + 1]!;
+    const b = pixels[o + 2]!;
+    if (!awayFromPaper(r, g, b)) continue;
+    raw[i] = 1;
+    lumSum += (r + g + b) / 3;
+    n++;
+  }
+  if (n < 8 || lumSum / n < LIGHT_PIECE_LUM) return;
+  // A white cloth sits a few points from the paper. Tracing that edge draws the
+  // peel noise. The CSS lift on the photo still separates the tile.
+  let spreadSum = 0;
+  for (let i = 0; i < outW * outH; i++) {
+    if (!raw[i]) continue;
+    const o = i * 4;
+    const r = pixels[o]!;
+    const g = pixels[o + 1]!;
+    const b = pixels[o + 2]!;
+    spreadSum += Math.max(r, g, b) - Math.min(r, g, b);
+  }
+  if (lumSum / n >= 228 && spreadSum / n < 16) return;
+  const piece = fillGarmentHoles(solidGarment(raw, outW, outH), outW, outH);
+  const shadow = new Float32Array(outW * outH);
+  for (let y = 0; y < outH; y++) {
+    for (let x = 0; x < outW; x++) {
+      if (!piece[y * outW + x]) continue;
+      for (let dy = 0; dy <= 2; dy++) {
+        for (let dx = -2; dx <= 2; dx++) {
+          const xx = x + dx;
+          const yy = y + 1 + dy;
+          if (xx < 0 || yy < 0 || xx >= outW || yy >= outH) continue;
+          const weight = dx === 0 && dy === 0 ? 1 : Math.abs(dx) + dy === 1 ? 0.65 : 0.35;
+          const at = yy * outW + xx;
+          if (weight > shadow[at]!) shadow[at] = weight;
+        }
+      }
+    }
+  }
+  for (let y = 0; y < outH; y++) {
+    for (let x = 0; x < outW; x++) {
+      const p = y * outW + x;
+      if (piece[p]) continue;
+      const o = p * 4;
+      let hair = false;
+      if (x > 0 && piece[p - 1]) hair = true;
+      else if (x + 1 < outW && piece[p + 1]) hair = true;
+      else if (y > 0 && piece[p - outW]) hair = true;
+      else if (y + 1 < outH && piece[p + outW]) hair = true;
+      if (hair) {
+        const mix = 0.1;
+        pixels[o] = Math.round(pixels[o]! * (1 - mix) + 23 * mix);
+        pixels[o + 1] = Math.round(pixels[o + 1]! * (1 - mix) + 20 * mix);
+        pixels[o + 2] = Math.round(pixels[o + 2]! * (1 - mix) + 15 * mix);
+      }
+      const k = shadow[p]!;
+      if (k > 0) {
+        const mix = 0.1 * k;
+        pixels[o] = Math.round(pixels[o]! * (1 - mix));
+        pixels[o + 1] = Math.round(pixels[o + 1]! * (1 - mix));
+        pixels[o + 2] = Math.round(pixels[o + 2]! * (1 - mix));
+      }
+    }
+  }
+}
+
 export type UniformFrame = {
   pixels: Uint8ClampedArray;
   width: number;
   height: number;
 };
 
+export type UniformRenderOpts = { separate?: boolean };
+
 /**
  * Crop to the piece and place it on paper. The scale is the type's padding:
  * the whole piece stays inside the frame (a shoe is not cropped to look bigger).
+ * Downscales area-average. Everything else is bilinear. `separate` draws a
+ * hairline and contact shadow behind a light piece.
  */
 export function renderUniform(
   src: Uint8ClampedArray,
@@ -508,6 +970,7 @@ export function renderUniform(
   scale: UniformScale,
   outW = OUT_W,
   outH = OUT_H,
+  opts?: UniformRenderOpts,
 ): UniformFrame {
   const peeled = peelPiece(src, w, h);
   const box = opaqueBounds(peeled, w, h);
@@ -524,22 +987,25 @@ export function renderUniform(
   const dh = sh * fit;
   const x0 = (outW - dw) / 2;
   const y0 = (outH - dh) / 2;
+  const down = fit < 0.999;
+  const rw = down ? 1 / fit : 1;
+  const rh = rw;
   for (let y = 0; y < outH; y++) {
     const sy = box.minY + ((y + 0.5 - y0) / fit - 0.5);
-    if (sy < box.minY || sy > box.maxY) continue;
-    const iy = Math.max(0, Math.min(h - 1, Math.round(sy)));
+    if (sy < box.minY - 0.5 || sy > box.maxY + 0.5) continue;
     for (let x = 0; x < outW; x++) {
       const sx = box.minX + ((x + 0.5 - x0) / fit - 0.5);
-      if (sx < box.minX || sx > box.maxX) continue;
-      const ix = Math.max(0, Math.min(w - 1, Math.round(sx)));
-      const si = (iy * w + ix) * 4;
-      if (peeled[si + 3]! < 16) continue;
+      if (sx < box.minX - 0.5 || sx > box.maxX + 0.5) continue;
+      const sample = down ? sampleArea(peeled, w, h, sx, sy, rw, rh) : sampleBilinear(peeled, w, h, sx, sy);
+      if (!sample) continue;
+      const color = compositeOnPaper(sample);
       const di = (y * outW + x) * 4;
-      pixels[di] = peeled[si]!;
-      pixels[di + 1] = peeled[si + 1]!;
-      pixels[di + 2] = peeled[si + 2]!;
+      pixels[di] = Math.round(color.r);
+      pixels[di + 1] = Math.round(color.g);
+      pixels[di + 2] = Math.round(color.b);
       pixels[di + 3] = 255;
     }
   }
+  if (opts?.separate) paintSeparation(pixels, outW, outH);
   return { pixels, width: outW, height: outH };
 }

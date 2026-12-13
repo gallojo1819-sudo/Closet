@@ -7,8 +7,8 @@ import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { coverHashOf, noteBlobHash, resetBlobHashes } from "./plate.ts";
 import { awaitPhotoReply, uniformPlateKey } from "./use-uniform-photo.ts";
-import { frameUniform } from "./uniform-frame.ts";
-import { renderUniform, uniformScale } from "./uniform-photo.ts";
+import { DISPLAY_JPEG_QUALITY, DISPLAY_WEBP_QUALITY, frameUniform } from "./uniform-frame.ts";
+import { displayFrameSize, fittedInputSize, renderUniform, uniformScale } from "./uniform-photo.ts";
 import type { Category } from "./types.ts";
 
 function photo(w: number, h: number, seed: number): Uint8ClampedArray {
@@ -56,11 +56,50 @@ describe("worker photo pixels", () => {
     }
   });
 
-  it("the worker calls that path and encodes jpeg at 0.9", () => {
+  it("the worker encodes the display frame once, webp 0.9 or jpeg 0.92", () => {
     const src = readFileSync(new URL("./uniform-photo.worker.ts", import.meta.url), "utf8");
+    const qualities = readFileSync(new URL("./uniform-frame.ts", import.meta.url), "utf8");
     assert.match(src, /frameUniform/);
-    assert.match(src, /quality: 0\.9/);
+    assert.match(src, /encodeFrame/);
+    assert.match(src, /DISPLAY_WEBP_QUALITY/);
+    assert.match(src, /DISPLAY_JPEG_QUALITY/);
     assert.equal(src.includes("peelPiece"), false);
+    assert.equal(src.includes("quality: 0.9"), false);
+    assert.equal(src.includes("0.85"), false);
+    assert.equal(DISPLAY_WEBP_QUALITY, 0.9);
+    assert.equal(DISPLAY_JPEG_QUALITY, 0.92);
+    assert.match(qualities, /DISPLAY_WEBP_QUALITY = 0\.9/);
+    assert.match(qualities, /DISPLAY_JPEG_QUALITY = 0\.92/);
+    const main = readFileSync(new URL("./use-uniform-photo.ts", import.meta.url), "utf8");
+    assert.match(main, /encodeDisplayUrl/);
+    assert.equal(main.includes('toDataURL("image/jpeg", 0.9)'), false);
+    assert.equal(main.includes("max = 720"), false);
+  });
+
+  it("a 480 thumb is not upscaled into the tile frame", () => {
+    const tile = displayFrameSize(170, 213, 3, 480, 600);
+    assert.ok(tile.width <= 480);
+    assert.ok(tile.height <= 600);
+    const plate = displayFrameSize(170, 212, 3, 720, 900);
+    assert.ok(plate.width >= 500);
+    assert.ok(plate.width <= 720);
+  });
+});
+
+describe("input fit", () => {
+  it("a tile peels near the frame, not the whole plate", () => {
+    const tile = displayFrameSize(170, 212, 3, 1408, 1408);
+    const fitted = fittedInputSize(1408, 1408, Math.max(tile.width, tile.height));
+    assert.ok(fitted.width <= 1408);
+    assert.ok(Math.max(fitted.width, fitted.height) <= Math.max(tile.width, tile.height) + 1);
+    assert.ok(Math.max(fitted.width, fitted.height) >= 500);
+  });
+});
+
+describe("stored thumbs stay 480", () => {
+  it("putThumb still writes JPEG long edge 480 at q 0.7", () => {
+    const src = readFileSync(new URL("./images.ts", import.meta.url), "utf8");
+    assert.match(src, /jpegDataUrl\(src, 480, 0\.7\)/);
   });
 });
 

@@ -50,6 +50,7 @@ export function GarmentTile({
           <GarmentImg
             garment={garment}
             eager={eager}
+            separate
             className="absolute inset-0 h-full w-full object-contain p-[4%]"
           />
         )}
