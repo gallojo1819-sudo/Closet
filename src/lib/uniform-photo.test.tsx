@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import { GarmentTile } from "@/components/closet/tile";
 import { persistGate } from "./store-persist.ts";
 import type { Garment } from "./types.ts";
+import { contentBoxSize, RENDER_REV, uniformFrameKey, wantsFullPlate } from "./use-uniform-photo.ts";
 import {
   PAPER,
   SCALE_PAD,
@@ -461,6 +462,13 @@ describe("uniform photo", () => {
     const body = pixel(tee.pixels, w, 30, 50);
     expect(body.r).toBeGreaterThan(236);
     expect(pixel(tee.pixels, w, 42, 50).r).toBeGreaterThan(220);
+    const whiteInk = inkBox(tee.pixels, w, h, (r, g, b) => r > 240 && g > 240 && !isPaper({ r, g, b }));
+    const midY = Math.round((whiteInk.minY + whiteInk.maxY) / 2);
+    let edged = false;
+    for (let x = whiteInk.minX; x >= Math.max(0, whiteInk.minX - 6); x--) {
+      if (pixel(tee.pixels, w, x, midY).r < PAPER.r) edged = true;
+    }
+    expect(edged).toBe(true);
   });
 
   it("sizes the frame to CSS times DPR and never past the source", () => {
@@ -478,5 +486,29 @@ describe("uniform photo", () => {
     const capped = displayFrameSize(100, 125, 4, 2000, 2500);
     expect(capped.width).toBe(300);
     expect(capped.height).toBe(375);
+  });
+
+  it("sizes the frame to the image box, with padding taken off", () => {
+    expect(contentBoxSize(200, 250, 8, 8, 10, 10)).toEqual({ width: 184, height: 230 });
+    const tile = contentBoxSize(169, 211.75, 6.76, 6.76, 8.47, 8.47);
+    expect(tile.width).toBe(155);
+    expect(tile.height).toBe(195);
+    expect(tile.width).toBeLessThan(169);
+  });
+
+  it("fetches the full plate only for a large tile", () => {
+    expect(wantsFullPlate({ show: true, thumb: true, eager: false, near: true, separate: false, cssWidth: 40 })).toBe(false);
+    expect(wantsFullPlate({ show: true, thumb: true, eager: false, near: true, separate: false, cssWidth: 169 })).toBe(true);
+    expect(wantsFullPlate({ show: true, thumb: true, eager: false, near: true, separate: true, cssWidth: 40 })).toBe(true);
+    expect(wantsFullPlate({ show: true, thumb: false, eager: false, near: false, separate: true, cssWidth: 40 })).toBe(true);
+    expect(wantsFullPlate({ show: false, thumb: false, eager: true, near: true, separate: true, cssWidth: 400 })).toBe(false);
+  });
+
+  it("changes the cache key when the render revision changes", () => {
+    const current = uniformFrameKey("g_1:top:h", 507, 636, true);
+    const previous = uniformFrameKey("g_1:top:h", 507, 636, true, RENDER_REV - 1);
+    expect(current).not.toBe(previous);
+    expect(current.startsWith("uniform:v1:")).toBe(true);
+    expect(current).toContain(`:r${RENDER_REV}:sep`);
   });
 });

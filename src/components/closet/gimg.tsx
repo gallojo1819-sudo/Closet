@@ -8,7 +8,7 @@ import { coverBytesKnown, coverHashOf, hasCleanCover } from "@/lib/plate";
 import { noteGarmentCoverBytes } from "@/lib/plate-pass";
 import { useCoverByteRev } from "@/lib/use-clean-cover";
 import { useImageSrc } from "@/lib/use-image";
-import { uniformPlateKey, useElementBox, useNearViewport, useUniformPhoto } from "@/lib/use-uniform-photo";
+import { uniformPlateKey, useElementBox, useNearViewport, useUniformPhoto, wantsFullPlate } from "@/lib/use-uniform-photo";
 import type { Category, Garment } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -112,7 +112,7 @@ export function GarmentImg({
       : imageKey(garment.id, "t");
   const { near, ref: nearRef } = useNearViewport(eager);
   const { width: cssWidth, height: cssHeight, ref: boxRef } = useElementBox();
-  const wantPlate = show && (!thumb || near || eager);
+  const wantPlate = wantsFullPlate({ show, thumb, eager, near, separate, cssWidth });
   const plateKey = wantPlate ? fullKey : "";
   const thumbOnlyKey = show && thumbKey !== plateKey ? thumbKey : "";
   const plateSrc = useImageSrc(plateKey);
@@ -149,7 +149,7 @@ export function GarmentImg({
 
   useEffect(() => {
     if (!show) return;
-    if (!thumb || near || eager) requestCutout(garment.id, garment.cutoutSrc);
+    if (wantPlate) requestCutout(garment.id, garment.cutoutSrc);
     if (!thumb || plateSrc) return;
     if (eager || thumbSrc) {
       if (!thumbSrc) requestThumb(garment.id);
@@ -165,7 +165,7 @@ export function GarmentImg({
     );
     io.observe(el);
     return () => io.disconnect();
-  }, [show, garment.id, garment.cutoutSrc, thumb, eager, thumbSrc, plateSrc, near]);
+  }, [show, garment.id, garment.cutoutSrc, thumb, eager, thumbSrc, plateSrc, wantPlate]);
 
   return (
     <div
@@ -177,7 +177,7 @@ export function GarmentImg({
         <img
           src={uniform}
           alt={alt ?? garment.name}
-          className={cn("h-full w-full object-contain", separate && "piece-separate")}
+          className="h-full w-full object-contain"
           loading={eager ? "eager" : "lazy"}
           decoding="async"
         />

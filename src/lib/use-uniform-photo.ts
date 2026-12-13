@@ -93,6 +93,53 @@ export function uniformCacheKey(stable: string): string {
   return `uniform:v1:${stable}`;
 }
 
+/**
+ * Bump when the pixels change and the frame size does not. The `uniform:v1:`
+ * prefix stays, so a new revision misses the previous bitmap.
+ */
+export const RENDER_REV = 2;
+
+export function uniformFrameKey(
+  stable: string,
+  reqW: number,
+  reqH: number,
+  separate: boolean,
+  rev = RENDER_REV,
+): string {
+  return `${uniformCacheKey(stable)}:${reqW}x${reqH}:r${rev}${separate ? ":sep" : ""}`;
+}
+
+/** Full plate only for a real tile or the detail page. A 40px chip stays on the thumb. */
+export const PLATE_MIN_CSS = 120;
+
+export function wantsFullPlate(opts: {
+  show: boolean;
+  thumb: boolean;
+  eager: boolean;
+  near: boolean;
+  separate: boolean;
+  cssWidth: number;
+}): boolean {
+  if (!opts.show) return false;
+  if (!opts.thumb || opts.eager) return true;
+  return opts.near && (opts.separate || opts.cssWidth >= PLATE_MIN_CSS);
+}
+
+/** The image box, with padding taken off the client size. */
+export function contentBoxSize(
+  clientWidth: number,
+  clientHeight: number,
+  paddingLeft: number,
+  paddingRight: number,
+  paddingTop: number,
+  paddingBottom: number,
+): { width: number; height: number } {
+  return {
+    width: Math.max(0, Math.round(clientWidth - paddingLeft - paddingRight)),
+    height: Math.max(0, Math.round(clientHeight - paddingTop - paddingBottom)),
+  };
+}
+
 function shortHash(text: string): string {
   let h = 2166136261;
   for (let i = 0; i < text.length; i += 1) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
@@ -296,9 +343,20 @@ export function useElementBox(): { width: number; height: number; ref: (el: HTML
   useEffect(() => {
     if (!el) return;
     const read = () => {
-      const width = Math.round(el.clientWidth);
-      const height = Math.round(el.clientHeight);
-      setBox((prev) => (prev.width === width && prev.height === height ? prev : { width, height }));
+      const style = typeof getComputedStyle === "function" ? getComputedStyle(el) : null;
+      const pad = (value: string | undefined) => {
+        const n = Number.parseFloat(value ?? "");
+        return Number.isFinite(n) ? n : 0;
+      };
+      const next = contentBoxSize(
+        el.clientWidth,
+        el.clientHeight,
+        pad(style?.paddingLeft),
+        pad(style?.paddingRight),
+        pad(style?.paddingTop),
+        pad(style?.paddingBottom),
+      );
+      setBox((prev) => (prev.width === next.width && prev.height === next.height ? prev : next));
     };
     read();
     if (typeof ResizeObserver === "undefined") return;
@@ -333,7 +391,7 @@ export function useUniformPhoto(
   const reqH = sized ? Math.round(cssH * ratio) : 0;
   const key =
     src && sized && !stable.includes("blob:")
-      ? `${uniformCacheKey(stable)}:${reqW}x${reqH}${separate ? ":sep" : ""}`
+      ? uniformFrameKey(stable, reqW, reqH, separate)
       : "";
   const [url, setUrl] = useState(() => (key ? cache.get(key) ?? "" : ""));
   useEffect(() => {

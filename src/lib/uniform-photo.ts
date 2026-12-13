@@ -874,9 +874,47 @@ function fillGarmentHoles(mask: Uint8Array, w: number, h: number): Uint8Array {
 }
 
 /**
+ * A near-white edge is ragged after the peel. Keep the solid core and grow it
+ * back so the hairline is one smooth contour, not the noise.
+ */
+function smoothOutline(mask: Uint8Array, w: number, h: number): Uint8Array {
+  const core = new Uint8Array(mask.length);
+  for (let y = 2; y < h - 2; y++) {
+    for (let x = 2; x < w - 2; x++) {
+      let n = 0;
+      for (let dy = -2; dy <= 2; dy++) {
+        for (let dx = -2; dx <= 2; dx++) {
+          if (mask[(y + dy) * w + (x + dx)]) n++;
+        }
+      }
+      if (n >= 18) core[y * w + x] = 1;
+    }
+  }
+  const grown = core.slice();
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const p = y * w + x;
+      if (core[p]) continue;
+      let touch = false;
+      for (let dy = -2; dy <= 2 && !touch; dy++) {
+        for (let dx = -2; dx <= 2; dx++) {
+          const yy = y + dy;
+          const xx = x + dx;
+          if (yy < 0 || xx < 0 || yy >= h || xx >= w) continue;
+          if (core[yy * w + xx]) touch = true;
+        }
+      }
+      if (touch) grown[p] = 1;
+    }
+  }
+  return grown;
+}
+
+/**
  * Grid and detail only. A light piece gets a 1px hairline and a short contact
  * shadow so it separates from the paper. A dark piece is already separate.
- * Near-paper leftovers are not outlined. The paper colour itself is unchanged.
+ * A near-white piece uses the same edge, drawn lighter. The paper colour
+ * itself is unchanged.
  */
 function paintSeparation(pixels: Uint8ClampedArray, outW: number, outH: number): void {
   const raw = new Uint8Array(outW * outH);
@@ -893,8 +931,6 @@ function paintSeparation(pixels: Uint8ClampedArray, outW: number, outH: number):
     n++;
   }
   if (n < 8 || lumSum / n < LIGHT_PIECE_LUM) return;
-  // A white cloth sits a few points from the paper. Tracing that edge draws the
-  // peel noise. The CSS lift on the photo still separates the tile.
   let spreadSum = 0;
   for (let i = 0; i < outW * outH; i++) {
     if (!raw[i]) continue;
@@ -904,8 +940,12 @@ function paintSeparation(pixels: Uint8ClampedArray, outW: number, outH: number):
     const b = pixels[o + 2]!;
     spreadSum += Math.max(r, g, b) - Math.min(r, g, b);
   }
-  if (lumSum / n >= 228 && spreadSum / n < 16) return;
-  const piece = fillGarmentHoles(solidGarment(raw, outW, outH), outW, outH);
+  // A near-white cloth is only a few points from the paper, so the line stays faint.
+  const nearWhite = lumSum / n >= 228 && spreadSum / n < 16;
+  const hairMix = nearWhite ? 0.06 : 0.1;
+  const shadowStrength = nearWhite ? 0.06 : 0.1;
+  const filled = fillGarmentHoles(solidGarment(raw, outW, outH), outW, outH);
+  const piece = nearWhite ? smoothOutline(filled, outW, outH) : filled;
   const shadow = new Float32Array(outW * outH);
   for (let y = 0; y < outH; y++) {
     for (let x = 0; x < outW; x++) {
@@ -933,14 +973,13 @@ function paintSeparation(pixels: Uint8ClampedArray, outW: number, outH: number):
       else if (y > 0 && piece[p - outW]) hair = true;
       else if (y + 1 < outH && piece[p + outW]) hair = true;
       if (hair) {
-        const mix = 0.1;
-        pixels[o] = Math.round(pixels[o]! * (1 - mix) + 23 * mix);
-        pixels[o + 1] = Math.round(pixels[o + 1]! * (1 - mix) + 20 * mix);
-        pixels[o + 2] = Math.round(pixels[o + 2]! * (1 - mix) + 15 * mix);
+        pixels[o] = Math.round(pixels[o]! * (1 - hairMix) + 23 * hairMix);
+        pixels[o + 1] = Math.round(pixels[o + 1]! * (1 - hairMix) + 20 * hairMix);
+        pixels[o + 2] = Math.round(pixels[o + 2]! * (1 - hairMix) + 15 * hairMix);
       }
       const k = shadow[p]!;
       if (k > 0) {
-        const mix = 0.1 * k;
+        const mix = shadowStrength * k;
         pixels[o] = Math.round(pixels[o]! * (1 - mix));
         pixels[o + 1] = Math.round(pixels[o + 1]! * (1 - mix));
         pixels[o + 2] = Math.round(pixels[o + 2]! * (1 - mix));
