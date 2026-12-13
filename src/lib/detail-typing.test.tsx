@@ -206,4 +206,37 @@ describe("piece sheet typing", () => {
     });
     expect(calls.length).toBe(1);
   });
+
+  it("stored synonyms light a tile and do not write the garment", async () => {
+    const cases: { category: "top" | "outerwear"; stored: string; tile: string }[] = [
+      { category: "top", stored: "oxford shirt", tile: "oxford" },
+      { category: "top", stored: "t-shirt", tile: "tee" },
+      { category: "top", stored: "flannel shirt", tile: "flannel" },
+      { category: "top", stored: "half-zip sweater", tile: "half-zip sweater" },
+      { category: "top", stored: "button-up", tile: "shirt" },
+      { category: "outerwear", stored: "bomber jacket", tile: "bomber" },
+    ];
+    for (const item of cases) {
+      const shirt = { ...piece(), category: item.category, subtype: item.stored };
+      const calls: unknown[][] = [];
+      useCloset.setState({
+        garments: [shirt],
+        updateGarment: ((...args: unknown[]) => {
+          calls.push(args);
+          return prevUpdate(...(args as Parameters<typeof prevUpdate>));
+        }) as typeof prevUpdate,
+      });
+      const host = document.createElement("div");
+      document.body.appendChild(host);
+      const local = createRoot(host);
+      await act(async () => {
+        local.render(<GarmentDetailSheet garment={shirt} onClose={() => {}} />);
+      });
+      expect(calls, item.stored).toEqual([]);
+      expect(document.querySelector(`[data-type-subtype="${item.tile}"]`)?.getAttribute("aria-pressed")).toBe("true");
+      await act(async () => {
+        local.unmount();
+      });
+    }
+  });
 });

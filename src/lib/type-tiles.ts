@@ -24,9 +24,10 @@ export const TYPE_TILES: Record<Exclude<Category, "other">, readonly TypeTile[]>
     { value: "polo", label: "Polo" },
     { value: "tee", label: "Tee" },
     { value: "sweater", label: "Sweater" },
-    { value: "cardigan", label: "Knit" },
+    { value: "knit", label: "Knit" },
+    { value: "cardigan", label: "Cardigan" },
     { value: "zip sweater", label: "Zip sweater" },
-    { value: "half-zip", label: "Half-zip" },
+    { value: "half-zip sweater", label: "Half-zip" },
     { value: "hoodie", label: "Hoodie" },
     { value: "sweatshirt", label: "Sweatshirt" },
     { value: "flannel", label: "Flannel" },
@@ -69,6 +70,28 @@ export function tilesFor(category: string): readonly TypeTile[] {
   return [];
 }
 
+/**
+ * Stored wording that should light a tile. Display only: nothing here is written back.
+ * The Half-zip tile's value is already `half-zip sweater`, so that stored subtype matches exactly.
+ */
+const TILE_SYNONYMS: Record<string, string> = {
+  "top|oxford shirt": "oxford",
+  "top|t-shirt": "tee",
+  "top|flannel shirt": "flannel",
+  "top|button-up": "shirt",
+  "outerwear|bomber jacket": "bomber",
+};
+
+/** The tile value to light for a stored subtype, or null when Other… should open. */
+export function tileFor(category: string, subtype: string): string | null {
+  const tiles = tilesFor(category);
+  const raw = subtype.trim().toLowerCase();
+  if (tiles.some((tile) => tile.value === raw)) return raw;
+  const mapped = TILE_SYNONYMS[`${category}|${raw}`];
+  if (mapped && tiles.some((tile) => tile.value === mapped)) return mapped;
+  return null;
+}
+
 export function subtypeIsTile(category: string, subtype: string): boolean {
-  return tilesFor(category).some((tile) => tile.value === subtype);
+  return tileFor(category, subtype) !== null;
 }

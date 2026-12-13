@@ -118,6 +118,7 @@ export function mergeGarmentFields<T extends CloudGarment>(base: T | undefined, 
   const out: Record<string, unknown> = { ...cloud };
   const manual = unionManualFields(local, cloud);
   const localManual = new Set<ManualField>(unionManualFields(local, undefined));
+  const cloudManual = new Set<ManualField>(unionManualFields(undefined, cloud));
   const keys = new Set([
     ...Object.keys(base),
     ...Object.keys(local),
@@ -129,7 +130,15 @@ export function mergeGarmentFields<T extends CloudGarment>(base: T | undefined, 
     const l = (local as Record<string, unknown>)[key];
     const c = (cloud as Record<string, unknown>)[key];
     if (manual.includes(key as ManualField)) {
-      out[key] = localManual.has(key as ManualField) ? l : c;
+      const onLocal = localManual.has(key as ManualField);
+      const onCloud = cloudManual.has(key as ManualField);
+      if (onLocal && onCloud) {
+        /* Both phones set it by hand. A side that still matches base did not edit.
+           If both changed, this phone's value stays. */
+        if (sameJson(l, b)) out[key] = c;
+        else out[key] = l;
+      } else if (onLocal) out[key] = l;
+      else out[key] = c;
       continue;
     }
     if (!sameJson(l, b) && sameJson(c, b)) out[key] = l;

@@ -1,13 +1,14 @@
 /**
- * Every type tile is a string the rules already recognise. No closet write.
+ * Every type tile hits a specific classifier. No closet write.
  */
+import { readFileSync } from "node:fs";
+import { register } from "node:module";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { register } from "node:module";
 
 register(new URL("../../scripts/ts-ext.mjs", import.meta.url), { parentURL: import.meta.url });
 
-const { TYPE_TILES, TYPE_CATEGORIES } = await import("./type-tiles.ts");
+const { TYPE_TILES, TYPE_CATEGORIES, tileFor } = await import("./type-tiles.ts");
 const { notesWantGurkha } = await import("./describe.ts");
 const {
   defaultFamilySlot,
@@ -29,7 +30,7 @@ const {
   isWorkwearTop,
   isZipLayer,
 } = await import("./style-family.ts");
-const { isKnitTop, isShirtLike } = await import("./tuck.ts");
+const { isKnitTop } = await import("./tuck.ts");
 import type { Category, Garment } from "./types.ts";
 
 function piece(category: Category, subtype: string): Garment {
@@ -56,47 +57,96 @@ function piece(category: Category, subtype: string): Garment {
   };
 }
 
-function recognised(g: Garment): boolean {
-  return Boolean(
-    isHoodie(g) ||
-      isSweatshirt(g) ||
-      isPlainTee(g) ||
-      isCollaredShirt(g) ||
-      isFineKnit(g) ||
-      isZipLayer(g) ||
-      isFlannel(g) ||
-      isWorkwearTop(g) ||
-      isBlazer(g) ||
-      isColdDressJacket(g) ||
-      isJeans(g) ||
-      isChinos(g) ||
-      isCords(g) ||
-      isCleanTrouser(g) ||
-      isTrackPant(g) ||
-      isLoafer(g) ||
-      isSneaker(g) ||
-      isKnitTop(g) ||
-      isShirtLike(g) ||
-      defaultFamilySlot(g) ||
-      notesWantGurkha(g.subtype) ||
-      notesWantGurkha(g.name),
-  );
+/** A word the engine already routes, checked with the category cleared so the fallback cannot pass it. */
+function wordSlot(g: Garment, slot: string) {
+  assert.equal(defaultFamilySlot({ ...g, category: "other" }), slot, g.subtype);
 }
+
+const HITS: Record<string, (g: Garment) => void> = {
+  "top|shirt": (g) => assert.equal(isCollaredShirt(g), true),
+  "top|oxford": (g) => assert.equal(isCollaredShirt(g), true),
+  "top|dress shirt": (g) => assert.equal(isCollaredShirt(g), true),
+  "top|polo": (g) => assert.equal(isCollaredShirt(g), true),
+  "top|tee": (g) => assert.equal(isPlainTee(g), true),
+  "top|sweater": (g) => assert.equal(isFineKnit(g), true),
+  "top|knit": (g) => assert.equal(isFineKnit(g), true),
+  "top|cardigan": (g) => assert.equal(isKnitTop(g), true),
+  "top|zip sweater": (g) => assert.equal(isZipLayer(g), true),
+  "top|half-zip sweater": (g) => {
+    assert.equal(isFineKnit(g), true);
+    assert.equal(isZipLayer(g), true);
+  },
+  "top|hoodie": (g) => assert.equal(isHoodie(g), true),
+  "top|sweatshirt": (g) => assert.equal(isSweatshirt(g), true),
+  "top|flannel": (g) => assert.equal(isFlannel(g), true),
+  "top|denim shirt": (g) => assert.equal(isWorkwearTop(g), true),
+  "top|camp shirt": (g) => assert.equal(isCollaredShirt(g), true),
+  "outerwear|blazer": (g) => assert.equal(isBlazer(g), true),
+  "outerwear|jacket": (g) => wordSlot(g, "outerwear"),
+  "outerwear|field jacket": (g) => assert.equal(isColdDressJacket(g), true),
+  "outerwear|chore jacket": (g) => wordSlot(g, "outerwear"),
+  "outerwear|bomber": (g) => wordSlot(g, "outerwear"),
+  "outerwear|overcoat": (g) => assert.equal(defaultFamilySlot(g), "outerwear"),
+  "outerwear|vest": (g) => wordSlot(g, "top"),
+  "outerwear|cardigan": (g) => assert.equal(isKnitTop(g), true),
+  "bottom|trousers": (g) => assert.equal(isCleanTrouser(g), true),
+  "bottom|chinos": (g) => assert.equal(isChinos(g), true),
+  "bottom|jeans": (g) => assert.equal(isJeans(g), true),
+  "bottom|cords": (g) => assert.equal(isCords(g), true),
+  "bottom|shorts": (g) => wordSlot(g, "bottom"),
+  "bottom|track pants": (g) => assert.equal(isTrackPant(g), true),
+  "bottom|gurkha": (g) => assert.equal(notesWantGurkha(g.subtype), true),
+  "footwear|loafers": (g) => assert.equal(isLoafer(g), true),
+  "footwear|sneakers": (g) => assert.equal(isSneaker(g), true),
+  "footwear|boots": (g) => wordSlot(g, "footwear"),
+  "footwear|mules": (g) => wordSlot(g, "footwear"),
+};
 
 describe("TYPE_TILES", () => {
   it("Top then Sweater is category top and subtype sweater", () => {
     const top = TYPE_CATEGORIES.find((item) => item.label === "Top");
     const sweater = TYPE_TILES.top.find((item) => item.label === "Sweater");
+    const knit = TYPE_TILES.top.find((item) => item.label === "Knit");
+    const cardigan = TYPE_TILES.top.find((item) => item.label === "Cardigan");
+    const half = TYPE_TILES.top.find((item) => item.label === "Half-zip");
     assert.equal(top?.value, "top");
     assert.equal(sweater?.value, "sweater");
+    assert.equal(knit?.value, "knit");
+    assert.equal(cardigan?.value, "cardigan");
+    assert.equal(half?.value, "half-zip sweater");
   });
 
-  it("every subtype tile is recognised by an existing classifier", () => {
+  it("each subtype tile hits its classifier", () => {
     for (const category of TYPE_CATEGORIES) {
       for (const tile of TYPE_TILES[category.value]) {
-        const g = piece(category.value, tile.value);
-        assert.equal(recognised(g), true, `${category.value} ${tile.value}`);
+        const key = `${category.value}|${tile.value}`;
+        const hit = HITS[key];
+        assert.ok(hit, `missing classifier for ${key}`);
+        hit(piece(category.value, tile.value));
       }
     }
+  });
+
+  it("a stored half-zip sweater keeps fine knit and zip layer on the Half-zip tile", () => {
+    const stored = piece("top", "half-zip sweater");
+    const tile = TYPE_TILES.top.find((item) => item.label === "Half-zip");
+    assert.equal(tile?.value, stored.subtype);
+    const tapped = piece("top", tile?.value ?? "");
+    assert.equal(isFineKnit(stored), true);
+    assert.equal(isZipLayer(stored), true);
+    assert.equal(isFineKnit(tapped), isFineKnit(stored));
+    assert.equal(isZipLayer(tapped), isZipLayer(stored));
+  });
+
+  it("synonyms light a tile and this module never calls updateGarment", () => {
+    assert.equal(tileFor("top", "oxford shirt"), "oxford");
+    assert.equal(tileFor("top", "t-shirt"), "tee");
+    assert.equal(tileFor("top", "flannel shirt"), "flannel");
+    assert.equal(tileFor("top", "half-zip sweater"), "half-zip sweater");
+    assert.equal(tileFor("top", "button-up"), "shirt");
+    assert.equal(tileFor("outerwear", "bomber jacket"), "bomber");
+    assert.equal(tileFor("top", "gurkha trousers"), null);
+    const src = readFileSync(new URL("./type-tiles.ts", import.meta.url), "utf8");
+    assert.equal(src.includes("updateGarment"), false);
   });
 });

@@ -8,7 +8,7 @@ import { displayName } from "@/lib/piece-label";
 import { shownField } from "@/lib/piece-sheet";
 import { needsReprintTile, REPRINT_CAPTION } from "@/lib/plate";
 import { noteSheetRender } from "@/lib/sheet-profile";
-import { subtypeIsTile, tilesFor, TYPE_CATEGORIES } from "@/lib/type-tiles";
+import { subtypeIsTile, tileFor, tilesFor, TYPE_CATEGORIES } from "@/lib/type-tiles";
 import type { Category, Garment } from "@/lib/types";
 import { useDebouncedCommit } from "@/lib/use-debounced-commit";
 import { cn } from "@/lib/utils";
@@ -378,7 +378,7 @@ export const TypeTiles = memo(function TypeTiles({
           <p className="text-xs text-ink-soft">Subtype</p>
           <div className="mt-1 flex flex-wrap gap-1">
             {tiles.map((tile) => {
-              const on = !otherOpen && subtype === tile.value;
+              const on = !otherOpen && tileFor(category, subtype) === tile.value;
               return (
                 <button
                   key={tile.value}

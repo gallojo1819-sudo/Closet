@@ -6,6 +6,7 @@ import {
   mergeAccount,
   mergeAvoid,
   mergeDrop,
+  mergeGarmentFields,
   mergeGarments,
   shouldApplyCloud,
   unionById,
@@ -225,6 +226,40 @@ describe("mergeGarments", () => {
     const next = mergeGarments({ local, cloud, lastCloudIds: ["g1", "g2"], base });
     assert.equal(next.find((g) => g.id === "g1")?.name, "alpha");
     assert.equal(next.find((g) => g.id === "g2")?.name, "beta");
+  });
+});
+
+describe("mergeGarmentFields manual fields", () => {
+  type Row = { id: string; subtype: string; manualFields?: string[] };
+  const base: Row = { id: "g", subtype: "oxford" };
+
+  it("both manual and the local value still equals base keeps the cloud edit", () => {
+    const local = { id: "g", subtype: "oxford", manualFields: ["subtype"] };
+    const cloud = { id: "g", subtype: "dress shirt", manualFields: ["subtype"] };
+    const next = mergeGarmentFields(base, local, cloud);
+    assert.equal(next.subtype, "dress shirt");
+  });
+
+  it("local-only manual keeps the local value against a cloud tag", () => {
+    const local = { id: "g", subtype: "polo", manualFields: ["subtype"] };
+    const cloud = { id: "g", subtype: "dress shirt" };
+    const next = mergeGarmentFields(base, local, cloud);
+    assert.equal(next.subtype, "polo");
+  });
+
+  it("cloud-only manual wins when the local value is unchanged", () => {
+    const local = { id: "g", subtype: "oxford" };
+    const cloud = { id: "g", subtype: "dress shirt", manualFields: ["subtype"] };
+    const next = mergeGarmentFields(base, local, cloud);
+    assert.equal(next.subtype, "dress shirt");
+  });
+
+  it("both manual and both changed keeps the local value", () => {
+    const local = { id: "g", subtype: "hoodie", manualFields: ["subtype"] };
+    const cloud = { id: "g", subtype: "dress shirt", manualFields: ["subtype"] };
+    const next = mergeGarmentFields(base, local, cloud);
+    assert.equal(next.subtype, "hoodie");
+    assert.deepEqual(next.manualFields, ["subtype"]);
   });
 });
 
