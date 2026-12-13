@@ -26,6 +26,61 @@ export type ClosetSnapshot = PersistedCloset & { hydrated: boolean };
 /** No localStorage writes until rehydrate finishes — empty first tick must not clobber closet.v6. */
 export const persistGate = { open: false };
 
+/** Trailing delay before closet.v6 and closet_meta are written. The key and shape stay the same. */
+export const PERSIST_DEBOUNCE_MS = 300;
+
+type PersistWriter = (name: string, value: string) => void;
+
+let persistWriter: PersistWriter = () => {};
+let persistPending: { name: string; value: string } | null = null;
+let persistTimer: ReturnType<typeof setTimeout> | null = null;
+let persistFlushBound = false;
+
+/** The store registers the real localStorage / IndexedDB write. Tests can replace it. */
+export function bindPersistWriter(write: PersistWriter) {
+  persistWriter = write;
+}
+
+function bindPersistFlush() {
+  if (persistFlushBound || typeof window === "undefined") return;
+  persistFlushBound = true;
+  window.addEventListener("visibilitychange", () => {
+    if (typeof document !== "undefined" && document.visibilityState === "hidden") flushPersistStorage();
+  });
+  window.addEventListener("pagehide", () => {
+    flushPersistStorage();
+  });
+}
+
+/** Write the latest queued closet now. A closed gate or an empty queue writes nothing. */
+export function flushPersistStorage() {
+  if (persistTimer !== null) {
+    clearTimeout(persistTimer);
+    persistTimer = null;
+  }
+  const job = persistPending;
+  persistPending = null;
+  if (!job || !persistGate.open) return;
+  persistWriter(job.name, job.value);
+}
+
+/**
+ * Queue one closet.v6 write. Five edits inside the delay become one write of the last value.
+ * A closed gate drops the value so the empty first tick cannot replace a real closet.
+ */
+export function schedulePersistStorage(name: string, value: string) {
+  if (!persistGate.open) return;
+  bindPersistFlush();
+  persistPending = { name, value };
+  if (persistTimer !== null) clearTimeout(persistTimer);
+  persistTimer = setTimeout(() => {
+    persistTimer = null;
+    flushPersistStorage();
+  }, PERSIST_DEBOUNCE_MS);
+  const handle = persistTimer as { unref?: () => void };
+  handle.unref?.();
+}
+
 export function openPersistGate() {
   persistGate.open = true;
 }

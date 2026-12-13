@@ -37,6 +37,7 @@ import {
   type SingleGarmentAsk,
   type SingleGarmentCheck,
 } from "./single-garment.ts";
+import { applyAiTag } from "./manual-fields.ts";
 import { useCloset } from "./store.ts";
 
 export type PlateOpts = {
@@ -268,7 +269,8 @@ export async function recolorFromPlate(
     const g = useCloset.getState().garments.find((item) => item.id === id);
     if (!g || !colors.length) return [];
     const same = colors.length === g.colors.length && colors.every((c, i) => c === g.colors[i]);
-    if (!same) useCloset.getState().updateGarment(id, { colors });
+    const patch = applyAiTag(g, { colors });
+    if (!same && Array.isArray(patch.colors)) useCloset.getState().updateGarment(id, { colors: patch.colors });
     return colors;
   } catch {
     return [];
