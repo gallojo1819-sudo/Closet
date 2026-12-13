@@ -467,6 +467,7 @@ function PhotoBody({
         garment={garment}
         thumb={false}
         eager
+        separate
         className="h-full w-full object-contain p-[8%]"
       />
     );

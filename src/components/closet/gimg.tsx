@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { requestCutout, requestThumb } from "@/lib/cloud/blobs";
 import { isCloudSrc } from "@/lib/cloud/src";
 import { backupPhotos } from "@/lib/cloud/sync";
@@ -8,7 +8,7 @@ import { coverBytesKnown, coverHashOf, hasCleanCover } from "@/lib/plate";
 import { noteGarmentCoverBytes } from "@/lib/plate-pass";
 import { useCoverByteRev } from "@/lib/use-clean-cover";
 import { useImageSrc } from "@/lib/use-image";
-import { uniformPlateKey, useNearViewport, useUniformPhoto } from "@/lib/use-uniform-photo";
+import { uniformPlateKey, useElementBox, useNearViewport, useUniformPhoto, wantsFullPlate } from "@/lib/use-uniform-photo";
 import type { Category, Garment } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -41,10 +41,23 @@ export function UniformPhoto({
   className?: string;
   eager?: boolean;
 }) {
-  const near = useNearViewport(eager);
-  const shown = useUniformPhoto(src, category, { eager, near: near.near });
+  const { near, ref: nearRef } = useNearViewport(eager);
+  const { width: cssWidth, height: cssHeight, ref: boxRef } = useElementBox();
+  const bind = useCallback(
+    (el: HTMLElement | null) => {
+      nearRef(el);
+      boxRef(el);
+    },
+    [nearRef, boxRef],
+  );
+  const shown = useUniformPhoto(src, category, {
+    eager,
+    near,
+    cssWidth,
+    cssHeight,
+  });
   return (
-    <div ref={near.ref} className={cn("relative", className)}>
+    <div ref={bind} className={cn("relative", className)}>
       {shown ? (
         <img
           src={shown}
@@ -60,7 +73,11 @@ export function UniformPhoto({
   );
 }
 
-/** Grid uses :t only. Drawer / Look kit / On you pass thumb={false} for :c. */
+/**
+ * Tiles paint the full plate (:c) when it is already local or in the cloud
+ * cache. :t is only the placeholder while :c loads. Drawer / Look kit / On you
+ * pass thumb={false} and wait for :c. `separate` is the grid and the detail page.
+ */
 export function GarmentImg({
   garment,
   className,
@@ -68,6 +85,7 @@ export function GarmentImg({
   thumb = true,
   eager = false,
   nudge = true,
+  separate = false,
 }: {
   garment: Garment;
   className?: string;
@@ -75,6 +93,7 @@ export function GarmentImg({
   thumb?: boolean;
   eager?: boolean;
   nudge?: boolean;
+  separate?: boolean;
 }) {
   const byteRev = useCoverByteRev();
   const clean = hasCleanCover(garment);
@@ -91,30 +110,47 @@ export function GarmentImg({
     : cloudSrc && !cloudSrc.endsWith("/o.jpg")
       ? cloudSrc
       : imageKey(garment.id, "t");
-  const thumbSrc = useImageSrc(thumbKey);
-  const fullSrc = useImageSrc(thumb ? "" : fullKey);
+  const { near, ref: nearRef } = useNearViewport(eager);
+  const { width: cssWidth, height: cssHeight, ref: boxRef } = useElementBox();
+  const wantPlate = wantsFullPlate({ show, thumb, eager, near, separate, cssWidth });
+  const plateKey = wantPlate ? fullKey : "";
+  const thumbOnlyKey = show && thumbKey !== plateKey ? thumbKey : "";
+  const plateSrc = useImageSrc(plateKey);
+  const thumbSrc = useImageSrc(thumbOnlyKey);
   const direct =
     directPhoto(garment.cutoutSrc) || directPhoto(garment.imageSrc);
-  const src = !show ? "" : thumb ? thumbSrc || direct : fullSrc || thumbSrc || direct;
+  const src = !show ? "" : plateSrc || thumbSrc || direct;
   const stableKey = uniformPlateKey(
     garment.id,
     derivedCategory(garment),
     garment.cutoutSrc || thumbKey || fullKey || "",
     coverHashOf(garment.cutoutSrc),
   );
-  const near = useNearViewport(eager);
-  const uniform = useUniformPhoto(src, derivedCategory(garment), { eager, near: near.near, cacheKey: stableKey });
+  const uniform = useUniformPhoto(src, derivedCategory(garment), {
+    eager,
+    near,
+    cacheKey: plateSrc ? stableKey : undefined,
+    cssWidth,
+    cssHeight,
+    separate,
+  });
   const node = useRef<HTMLElement | null>(null);
+  const bind = useCallback(
+    (el: HTMLElement | null) => {
+      node.current = el;
+      nearRef(el);
+      boxRef(el);
+    },
+    [nearRef, boxRef],
+  );
   const phoneOnly = isIdbKey(garment.cutoutSrc) || isIdbKey(garment.imageSrc);
   const showChip =
     show && nudge && phoneOnly && !isCloudSrc(garment.cutoutSrc) && !isCloudSrc(garment.imageSrc);
 
   useEffect(() => {
     if (!show) return;
-    if (!thumb) {
-      requestCutout(garment.id, garment.cutoutSrc);
-      return;
-    }
+    if (wantPlate) requestCutout(garment.id, garment.cutoutSrc);
+    if (!thumb || plateSrc) return;
     if (eager || thumbSrc) {
       if (!thumbSrc) requestThumb(garment.id);
       return;
@@ -129,14 +165,11 @@ export function GarmentImg({
     );
     io.observe(el);
     return () => io.disconnect();
-  }, [show, garment.id, garment.cutoutSrc, thumb, eager, thumbSrc]);
+  }, [show, garment.id, garment.cutoutSrc, thumb, eager, thumbSrc, plateSrc, wantPlate]);
 
   return (
     <div
-      ref={(el) => {
-        node.current = el;
-        near.ref(el);
-      }}
+      ref={bind}
       data-garment-img=""
       className={cn("relative", className)}
     >
