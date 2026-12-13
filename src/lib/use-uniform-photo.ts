@@ -109,7 +109,7 @@ export function uniformFrameKey(
   return `${uniformCacheKey(stable)}:${reqW}x${reqH}:r${rev}${separate ? ":sep" : ""}`;
 }
 
-/** Full plate only for a real tile or the detail page. A 40px chip stays on the thumb. */
+/** Full plate for the detail page, or a thumb at least this wide. A smaller chip stays on :t. */
 export const PLATE_MIN_CSS = 120;
 
 export function wantsFullPlate(opts: {
@@ -121,7 +121,11 @@ export function wantsFullPlate(opts: {
   cssWidth: number;
 }): boolean {
   if (!opts.show) return false;
-  if (!opts.thumb || opts.eager) return true;
+  if (!opts.thumb) return true;
+  // Width 0 has not been measured yet, so it counts as under the minimum.
+  // Eager does not override this for a thumb that is not the grid or detail lift.
+  if (!opts.separate && opts.cssWidth < PLATE_MIN_CSS) return false;
+  if (opts.eager) return true;
   return opts.near && (opts.separate || opts.cssWidth >= PLATE_MIN_CSS);
 }
 

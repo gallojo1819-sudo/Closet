@@ -498,6 +498,9 @@ describe("uniform photo", () => {
 
   it("fetches the full plate only for a large tile", () => {
     expect(wantsFullPlate({ show: true, thumb: true, eager: false, near: true, separate: false, cssWidth: 40 })).toBe(false);
+    expect(wantsFullPlate({ show: true, thumb: true, eager: true, near: true, separate: false, cssWidth: 20 })).toBe(false);
+    expect(wantsFullPlate({ show: true, thumb: true, eager: true, near: true, separate: false, cssWidth: 0 })).toBe(false);
+    expect(wantsFullPlate({ show: true, thumb: true, eager: true, near: true, separate: false, cssWidth: 169 })).toBe(true);
     expect(wantsFullPlate({ show: true, thumb: true, eager: false, near: true, separate: false, cssWidth: 169 })).toBe(true);
     expect(wantsFullPlate({ show: true, thumb: true, eager: false, near: true, separate: true, cssWidth: 40 })).toBe(true);
     expect(wantsFullPlate({ show: true, thumb: false, eager: false, near: false, separate: true, cssWidth: 40 })).toBe(true);

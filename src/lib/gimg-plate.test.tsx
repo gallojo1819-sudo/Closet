@@ -73,19 +73,39 @@ describe("small garment images", () => {
     cutout.mockClear();
   });
 
-  async function mount(width: number) {
+  async function mount(width: number, eager = false) {
     (globalThis as { __cssWidth?: number }).__cssWidth = width;
     const host = document.createElement("div");
     document.body.appendChild(host);
     root = createRoot(host);
     await act(async () => {
-      root?.render(<GarmentImg garment={piece()} className="size-10" />);
+      root?.render(<GarmentImg garment={piece()} className="size-10" eager={eager} />);
     });
   }
 
   it("a size-10 image does not fetch the full plate", async () => {
     await mount(40);
     expect(cutout).not.toHaveBeenCalled();
+  });
+
+  it("an eager 20px image does not fetch the full plate", async () => {
+    await mount(20, true);
+    expect(cutout).not.toHaveBeenCalled();
+  });
+
+  it("an eager 40px image does not fetch the full plate", async () => {
+    await mount(40, true);
+    expect(cutout).not.toHaveBeenCalled();
+  });
+
+  it("an unmeasured image does not fetch the full plate", async () => {
+    await mount(0, true);
+    expect(cutout).not.toHaveBeenCalled();
+  });
+
+  it("an eager closet tile fetches the full plate", async () => {
+    await mount(169, true);
+    expect(cutout).toHaveBeenCalledWith("g_tiny", "/garments/white-tee.jpg");
   });
 
   it("a closet tile fetches the full plate", async () => {
