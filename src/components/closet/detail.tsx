@@ -1,20 +1,12 @@
-import { useEffect, useRef, useState } from "react";
-import { Loader2, Pencil } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { BodyPortal } from "@/components/closet/body-portal";
-import { GarmentImg } from "@/components/closet/gimg";
-import { OnMePanel } from "@/components/closet/on-me";
+import { ColorField, MakeField, NameField, PiecePhoto, TypeTiles } from "@/components/closet/detail-fields";
 import { OutlineJacket } from "@/components/closet/outline";
 import { Button } from "@/components/ui/button";
 import { describeCover, readAiStatus, recolorCover } from "@/lib/ai";
 import { findRealPhoto, makePlate } from "@/lib/plate-pass";
 import { maySearchOfficial } from "@/lib/packshot";
-import {
-  coverIsOriginal,
-  cutoutCheckCaption,
-  hasCutout,
-  needsReprintTile,
-  REPRINT_CAPTION,
-} from "@/lib/plate";
+import { coverIsOriginal, cutoutCheckCaption, hasCutout, REPRINT_CAPTION } from "@/lib/plate";
 import { useCoverByteRev } from "@/lib/use-clean-cover";
 import {
   coversSameSilhouette,
@@ -35,8 +27,7 @@ import {
 import { costPerWear, money } from "@/lib/look";
 import { NOT_NAMED_YET, NO_OUTFIT_NOTE, PICK_CATEGORY_NUDGE } from "@/lib/dress";
 import { looksWithLabel } from "@/lib/lookbook";
-import { displayName } from "@/lib/piece-label";
-import { PALETTE, nameWithColor } from "@/lib/color";
+import { nameWithColor } from "@/lib/color";
 import { derivedCategory } from "@/lib/garment-category";
 import { colorsForName, shownColors } from "@/lib/garment-color";
 import { styleNotes } from "@/lib/garment-notes";
@@ -53,19 +44,19 @@ import {
   shownField,
   type NameOffer,
 } from "@/lib/piece-sheet";
-import { CATEGORIES, SEASONS, type Category, type Garment } from "@/lib/types";
+import { stampUserPatch } from "@/lib/manual-fields";
+import { subtypeIsTile } from "@/lib/type-tiles";
+import { SEASONS, type Category, type Garment } from "@/lib/types";
 import { seasonsOf } from "@/lib/season";
 import { findThisHref } from "@/lib/scan";
 import { FIT_CHIP_CATEGORIES, FIT_CHIPS, shownFit } from "@/lib/fit-tag";
-import { oversizedOf } from "@/lib/stylist/oversized";
 import { guessTuck } from "@/lib/tuck";
 import { fetchCloudBlob } from "@/lib/cloud/blobs";
+import { noteSheetRender } from "@/lib/sheet-profile";
 import { useCloset } from "@/lib/store";
 import { bindClosetPiece } from "@/lib/stylist-page";
 import { useImageSrc } from "@/lib/use-image";
 import { cn, todayISO } from "@/lib/utils";
-
-const COLOR_CHIPS = PALETTE;
 
 async function coverDataUrl(src: string): Promise<string | null> {
   try {
@@ -178,29 +169,22 @@ export function GarmentDetailSheet({
   onOutfit?: () => boolean;
   closeOnEscape?: boolean;
 }) {
+  noteSheetRender("sheet");
   const [noOutfit, setNoOutfit] = useState(false);
   const wearToday = useCloset((s) => s.wearToday);
   const removeGarment = useCloset((s) => s.removeGarment);
-  const updateGarment = useCloset((s) => s.updateGarment);
+  const updateStored = useCloset((s) => s.updateGarment);
+  const garmentRef = useRef(garment);
+  garmentRef.current = garment;
   const worn = garment.wornOn.includes(todayISO());
   const [paid, setPaid] = useState(
     garment.paid != null ? String(garment.paid) : "",
   );
   const refPhoto = useCloset((s) => s.refPhoto);
   const [view, setView] = useState<"print" | "original" | "me">("print");
-  const [name, setName] = useState(garment.name);
-  const [nameFocused, setNameFocused] = useState(false);
-  const [subtype, setSubtype] = useState(garment.subtype ?? "");
-  const [subtypeFocused, setSubtypeFocused] = useState(false);
-  /* A capture marker ("camera", "held") is not a style: the field starts blank instead. */
-  const [notes, setNotes] = useState(styleNotes(garment.notes));
-  const [notesFocused, setNotesFocused] = useState(false);
   const [nameOffer, setNameOffer] = useState<NameOffer | null>(() =>
     nameOfferFromNotes(garment, styleNotes(garment.notes)),
   );
-  /* The name's colour leads: "Navy trousers" shows navy even when the pixels said light blue. */
-  const [color, setColor] = useState(shownColors(garment)[0] ?? "");
-  const [colorFocused, setColorFocused] = useState(false);
   const [saveMsg, setSaveMsg] = useState<string | null>(null);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const waitingSave = useRef(false);
@@ -244,22 +228,14 @@ export function GarmentDetailSheet({
   }, []);
 
   useEffect(() => {
-    setName(garment.name);
-    setNameFocused(false);
-    setSubtype(garment.subtype ?? "");
-    setSubtypeFocused(false);
-    setNotes(styleNotes(garment.notes));
-    setNotesFocused(false);
-    setColor(shownColors(garment)[0] ?? "");
-    setColorFocused(false);
-    setNameOffer(nameOfferFromNotes(garment, styleNotes(garment.notes)));
+    const current = garmentRef.current;
+    setNameOffer(nameOfferFromNotes(current, styleNotes(current.notes)));
     setConfirmRemove(false);
     setSaveMsg(null);
     waitingSave.current = false;
     setCoverNote(null);
     setCoverError(null);
-    // Reset only when a different piece opens. Field updates while it stays open go through shownField.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    setPaid(current.paid != null ? String(current.paid) : "");
   }, [garment.id]);
 
   useEffect(
@@ -282,15 +258,17 @@ export function GarmentDetailSheet({
     setSaveMsg(null);
   };
 
+  const updateGarment = (id: string, patch: Partial<Garment>, opts?: { quiet?: boolean }) => {
+    const row = useCloset.getState().garments.find((item) => item.id === id) ?? garmentRef.current;
+    updateStored(id, row.id === id ? stampUserPatch(row, patch) : patch, opts);
+  };
+
   const write = (patch: Partial<Garment>) => {
     updateGarment(garment.id, patch);
     noteSaved();
   };
-
-  const shownName = shownField(garment.name, name, nameFocused);
-  const shownSubtype = shownField(garment.subtype ?? "", subtype, subtypeFocused);
-  const shownNotes = shownField(styleNotes(garment.notes), notes, notesFocused);
-  const shownColor = shownField(shownColors(garment)[0] ?? "", color, colorFocused);
+  const writeRef = useRef(write);
+  writeRef.current = write;
 
   const commitPaid = () => {
     const n = parseFloat(paid);
@@ -299,50 +277,65 @@ export function GarmentDetailSheet({
     setPaid(next != null ? String(next) : "");
   };
 
-  const commitName = () => {
-    const next = name.trim();
-    if (next && next !== garment.name) {
-      /* A renamed colour ("Navy trousers") carries its colour tag along. */
-      const colors = colorsForName(next, garment.colors);
-      const sameColors = colors.length === garment.colors.length && colors.every((c, i) => c === garment.colors[i]);
-      write({
-        name: next,
-        ...(sameColors ? {} : { colors }),
-        ...(garment.needsCategory && next !== NEW_PIECE_NAME ? { needsCategory: false } : {}),
-      });
-      if (!sameColors) setColor(colors[0] ?? "");
-    } else setName(garment.name);
-  };
+  const commitName = useCallback((raw: string) => {
+    const current = garmentRef.current;
+    const next = raw.trim();
+    if (!next || next === current.name) return;
+    /* A renamed colour ("Navy trousers") carries its colour tag along. */
+    const colors = colorsForName(next, current.colors);
+    const sameColors = colors.length === current.colors.length && colors.every((c, i) => c === current.colors[i]);
+    writeRef.current({
+      name: next,
+      ...(sameColors ? {} : { colors }),
+      ...(current.needsCategory && next !== NEW_PIECE_NAME ? { needsCategory: false } : {}),
+    });
+  }, []);
 
-  const commitSubtype = () => {
-    const next = subtype.trim();
-    if (next !== (garment.subtype ?? "")) {
-      write({
-        subtype: next,
-        ...(garment.needsCategory && garment.name.trim() !== NEW_PIECE_NAME ? { needsCategory: false } : {}),
-      });
-    }
-  };
+  const commitSubtype = useCallback((raw: string) => {
+    const current = garmentRef.current;
+    const next = raw.trim();
+    if (next === (current.subtype ?? "")) return;
+    writeRef.current({
+      subtype: next,
+      ...(current.needsCategory && current.name.trim() !== NEW_PIECE_NAME ? { needsCategory: false } : {}),
+    });
+  }, []);
 
-  const commitNotes = () => {
-    const patch = patchFromNotes(garment, notes);
-    if (patch.subtype != null) setSubtype(patch.subtype);
-    if (patch.name) setName(patch.name);
-    const sameNotes = (patch.notes ?? "") === styleNotes(garment.notes);
-    const sameSub = (patch.subtype ?? garment.subtype) === garment.subtype;
-    const sameName = !patch.name || patch.name === garment.name;
-    const sameCat = !patch.category || patch.category === garment.category;
+  const onCategory = useCallback((category: Category) => {
+    const current = garmentRef.current;
+    const patch = categoryWrite(category, current.needsCategory);
+    const keep = subtypeIsTile(category, current.subtype ?? "");
+    writeRef.current(keep ? patch : { ...patch, subtype: "" });
+  }, []);
+
+  const onSubtype = useCallback((subtype: string) => {
+    const current = garmentRef.current;
+    writeRef.current({
+      ...categoryWrite(current.category, current.needsCategory),
+      subtype,
+    });
+  }, []);
+
+  const matchCoverRef = useRef<(notes: string) => void>(() => {});
+
+  const commitNotes = useCallback((notes: string) => {
+    const current = garmentRef.current;
+    const patch = patchFromNotes(current, notes);
+    const sameNotes = (patch.notes ?? "") === styleNotes(current.notes);
+    const sameSub = (patch.subtype ?? current.subtype) === current.subtype;
+    const sameName = !patch.name || patch.name === current.name;
+    const sameCat = !patch.category || patch.category === current.category;
     if (/untuck|\btucked\b|\btuck in\b/.test(notes.toLowerCase())) {
       patch.tuck = guessTuck({
-        name: garment.name,
-        subtype: patch.subtype ?? garment.subtype,
+        name: current.name,
+        subtype: patch.subtype ?? current.subtype,
         notes,
       });
     }
-    const offer = nameOfferFromNotes(garment, notes);
+    const offer = nameOfferFromNotes(current, notes);
     const unchanged = sameNotes && sameSub && sameName && sameCat && !patch.tuck;
     const plan = notesBlurPlan({
-      fresh: isFreshPiece(garment),
+      fresh: isFreshPiece(current),
       canPrint,
       notes,
       unchanged,
@@ -354,49 +347,41 @@ export function GarmentDetailSheet({
     }
     if (plan === "match") {
       setNameOffer(null);
-      void matchCover();
+      matchCoverRef.current(notes);
       return;
     }
-    if (!unchanged) write(patch);
+    if (!unchanged) writeRef.current(patch);
     setNameOffer(offer);
-  };
+  }, [canPrint]);
 
-  const commitColor = (raw: string) => {
+  const commitColor = useCallback((raw: string) => {
+    const current = garmentRef.current;
     const next = raw.trim().toLowerCase();
-    setColor(next);
-    const named = next ? nameWithColor(garment.name, next) : garment.name;
+    const named = next ? nameWithColor(current.name, next) : current.name;
     const patch: Partial<Garment> = {
       colors: next ? [next] : [],
     };
-    if (named !== garment.name) {
-      patch.name = named;
-      setName(named);
+    if (named !== current.name) patch.name = named;
+    if ((current.colors[0] ?? "") !== next || (patch.name && patch.name !== current.name)) {
+      writeRef.current(patch);
     }
-    if (
-      (garment.colors[0] ?? "") !== next ||
-      (patch.name && patch.name !== garment.name)
-    ) {
-      write(patch);
-    }
-  };
+  }, []);
 
   const acceptNameOffer = () => {
     if (!nameOffer) return;
+    const current = garmentRef.current;
     write({
       name: nameOffer.name,
       category: nameOffer.category,
       subtype: nameOffer.subtype,
-      ...(garment.needsCategory ? { needsCategory: false } : {}),
+      ...(current.needsCategory ? { needsCategory: false } : {}),
     });
-    setName(nameOffer.name);
-    setSubtype(nameOffer.subtype);
-    setNameFocused(false);
-    setSubtypeFocused(false);
     setNameOffer(null);
   };
 
-  const updateCover = async () => {
-    const next = color.trim().toLowerCase() || garment.colors[0] || "";
+  const updateCover = async (color: string) => {
+    const current = garmentRef.current;
+    const next = color.trim().toLowerCase() || current.colors[0] || "";
     if (!next) {
       setCoverError("Pick a color first.");
       return;
@@ -405,20 +390,19 @@ export function GarmentDetailSheet({
     setCoverError(null);
     setCoverNote(null);
     try {
-      const image = await coverDataUrl(garment.cutoutSrc || garment.imageSrc);
+      const image = await coverDataUrl(current.cutoutSrc || current.imageSrc);
       if (!image) throw new Error("Could not read the cover.");
       const res = await recolorCover({ data: { image, color: next } });
       if (!res.ok) throw new Error(res.error);
-      const key = imageKey(garment.id, "c");
+      const key = imageKey(current.id, "c");
       await putImage(key, dataUrlToBlob(res.image));
-      void putThumb(garment.id, res.image).catch(() => {});
-      const named = nameWithColor(garment.name, next);
-      write({
+      void putThumb(current.id, res.image).catch(() => {});
+      const named = nameWithColor(current.name, next);
+      writeRef.current({
         cutoutSrc: key,
         colors: [next],
-        ...(named !== garment.name ? { name: named } : {}),
+        ...(named !== current.name ? { name: named } : {}),
       });
-      if (named !== garment.name) setName(named);
       setView("print");
       setCoverNote("Cover updated — original photo unchanged.");
     } catch (e) {
@@ -428,11 +412,10 @@ export function GarmentDetailSheet({
     }
   };
 
-  const matchCover = async () => {
-    const patch = patchFromNotes(garment, notes);
-    if (patch.subtype != null) setSubtype(patch.subtype);
-    if (patch.name) setName(patch.name);
-    write(patch);
+  const matchCover = async (notes: string) => {
+    const current = garmentRef.current;
+    const patch = patchFromNotes(current, notes);
+    writeRef.current(patch);
     if (!(patch.notes ?? "").trim()) {
       setCoverError("Describe the make first.");
       return;
@@ -482,6 +465,16 @@ export function GarmentDetailSheet({
       setMatching(false);
     }
   };
+  matchCoverRef.current = matchCover;
+
+  const profileOn = (() => {
+    if (typeof window === "undefined") return false;
+    try {
+      return new URLSearchParams(window.location.search).get("profile") === "1";
+    } catch {
+      return false;
+    }
+  })();
 
   return (
     <div
@@ -499,37 +492,13 @@ export function GarmentDetailSheet({
       />
       <div className={sheetPanelClass(md, md ? "md:grid md:grid-cols-2" : undefined)}>
         <div>
-          {view === "me" ? (
-            <OnMePanel pieces={[garment]} onUsePaper={() => setView("print")} />
-          ) : (
-            <div
-              className="bg-paper-deep aspect-page"
-              style={{ viewTransitionName: `piece-${garment.id}` }}
-            >
-              {view === "print" && needsReprintTile(garment) ? (
-                <div className="flex h-full w-full flex-col items-center justify-center bg-paper-deep px-6 text-center">
-                  <p className="font-editorial text-2xl tracking-tight">{displayName(garment)}</p>
-                  <p className="micro mt-3 text-ink-soft">{REPRINT_CAPTION}</p>
-                </div>
-              ) : view === "print" ? (
-                <GarmentImg
-                  key={`cover-${garment.id}-${coverTick}`}
-                  garment={garment}
-                  thumb={false}
-                  eager
-                  className="h-full w-full object-contain p-[8%]"
-                />
-              ) : originalSrc ? (
-                <img
-                  src={originalSrc}
-                  alt={garment.name}
-                  className="h-full w-full object-contain p-[8%]"
-                />
-              ) : (
-                <div className="h-full w-full" aria-hidden />
-              )}
-            </div>
-          )}
+          <PiecePhoto
+            garment={garment}
+            view={view}
+            coverTick={coverTick}
+            originalSrc={originalSrc}
+            onUsePaper={() => setView("print")}
+          />
           <div className="flex border-t border-hairline">
             {(["print", "original"] as const).map((v) => (
               <button
@@ -640,102 +609,93 @@ export function GarmentDetailSheet({
 
         </div>
         <div className="p-6 flex flex-col gap-4">
-          <div className="flex flex-wrap items-center gap-3">
-            <select
-              aria-label="Category"
-              data-category-select
-              value={garment.category}
-              onChange={(e) => write(categoryWrite(e.target.value as Category, garment.needsCategory))}
-              className="micro border border-hairline bg-card px-2 py-1 text-ink-soft"
-            >
-              {CATEGORIES.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
-            {garment.category === "other" && derivedCategory(garment) !== garment.category && (
-              <button
-                type="button"
-                onClick={() => write(categoryWrite(derivedCategory(garment), garment.needsCategory))}
-                className="micro border border-hairline px-2 py-1 text-ink-soft"
-              >
-                Looks like: {derivedCategory(garment)} — tap to set
-              </button>
-            )}
-          </div>
-          {garment.needsCategory && (
-            <p className="text-sm text-ink-soft">{NOT_NAMED_YET}</p>
-          )}
-          <label className="block">
-            <span className="micro text-ink-soft inline-flex items-center gap-1">
-              <Pencil className="size-3" aria-hidden="true" />
-              Name
-            </span>
-            <input
-              value={shownName}
-              onChange={(e) => setName(e.target.value)}
-              onFocus={(e) => {
-                setNameFocused(true);
-                setName(garment.name);
-                e.currentTarget.select();
-              }}
-              onBlur={() => {
-                setNameFocused(false);
-                commitName();
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") e.currentTarget.blur();
-              }}
-              autoFocus={garment.name === NEW_PIECE_NAME}
-              aria-label="Name"
-              className="mt-1 font-editorial text-3xl tracking-tight bg-transparent border border-hairline px-2 py-1 focus:border-hairline-strong focus:outline-none w-full"
-            />
-          </label>
+          {profileOn ? (
+            <p data-profile-note className="text-xs text-ink-soft">
+              Typing profile
+            </p>
+          ) : null}
+          <NameField
+            name={garment.name}
+            garmentId={garment.id}
+            autoFocus={garment.name === NEW_PIECE_NAME}
+            onCommit={commitName}
+          />
           {saveMsg && (
-            <p className={saveMsg === "Saved" ? "micro text-ink-soft" : "text-sm text-accent"} data-save-line>
+            <p className={saveMsg === "Saved" ? "text-xs text-ink-soft" : "text-sm text-accent"} data-save-line>
               {saveMsg}
             </p>
           )}
-          <a
-            href={findThisHref(garment.brand, shownName)}
-            target="_blank"
-            rel="noreferrer noopener"
-            className="micro self-start text-ink-soft underline underline-offset-2"
-          >
-            Find this
-          </a>
+          {garment.needsCategory && <p className="text-sm text-ink-soft">{NOT_NAMED_YET}</p>}
           {garment.demo && (
             <p className="text-sm text-ink-soft">
-              Sample piece — not from your closet. Add a photo of the real thing
-              to replace this look.
+              Sample piece — not from your closet. Add a photo of the real thing to replace this look.
             </p>
           )}
-          <dl className="grid grid-cols-2 gap-3 text-sm">
-            <div>
-              <dt className="micro text-ink-soft">Subtype</dt>
-              <dd>
-                <input
-                  value={shownSubtype}
-                  onChange={(e) => setSubtype(e.target.value)}
-                  onFocus={() => {
-                    setSubtypeFocused(true);
-                    setSubtype(garment.subtype ?? "");
-                  }}
-                  onBlur={() => {
-                    setSubtypeFocused(false);
-                    commitSubtype();
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") e.currentTarget.blur();
-                  }}
-                  aria-label="Subtype"
-                  placeholder="gurkha"
-                  className="mt-1 h-9 w-full border border-hairline bg-card px-2 text-sm"
-                />
-              </dd>
+          <TypeTiles
+            category={garment.category}
+            subtype={garment.subtype ?? ""}
+            garmentId={garment.id}
+            onCategory={onCategory}
+            onSubtype={onSubtype}
+            onSubtypeText={commitSubtype}
+          />
+          {garment.category === "other" && derivedCategory(garment) !== garment.category && (
+            <button
+              type="button"
+              onClick={() => write(categoryWrite(derivedCategory(garment), garment.needsCategory))}
+              className="min-h-11 self-start border border-hairline px-3 py-2 text-xs text-ink-soft"
+            >
+              Looks like: {derivedCategory(garment)} — tap to set
+            </button>
+          )}
+          {FIT_CHIP_CATEGORIES.has(garment.category) && (
+            <div data-fit-row>
+              <p className="text-xs text-ink-soft">Fit</p>
+              <div className="mt-1 flex flex-wrap gap-1">
+                {FIT_CHIPS.map(({ value, label }) => {
+                  const on = shownFit(garment) === value;
+                  return (
+                    <button
+                      key={value}
+                      type="button"
+                      data-fit-value={value}
+                      aria-pressed={on}
+                      onClick={() =>
+                        write({
+                          fit: value,
+                          fitSource: "manual",
+                          ...(garment.category === "top" || garment.category === "outerwear"
+                            ? { oversized: value === "oversized" }
+                            : {}),
+                        })
+                      }
+                      className={cn(
+                        "min-h-11 border px-3 py-2 text-xs",
+                        on ? "border-ink bg-ink text-paper" : "border-hairline text-ink-soft",
+                      )}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-            <div className="col-span-2">
+          )}
+          <div>
+            <p className="text-xs text-ink-soft">Material</p>
+            <p className="mt-1 text-sm">{garment.material || "—"}</p>
+          </div>
+          <MakeField
+            notes={garment.notes}
+            garmentId={garment.id}
+            nameOffer={nameOffer}
+            canPrint={canPrint}
+            matching={matching}
+            onCommit={commitNotes}
+            onMatch={(notes) => void matchCover(notes)}
+            onAcceptOffer={acceptNameOffer}
+          />
+          <div>
               <dt className="micro text-ink-soft">Tuck</dt>
               <dd className="mt-1 space-y-2">
                 <div className="flex flex-wrap gap-1">
@@ -754,7 +714,7 @@ export function GarmentDetailSheet({
                         type="button"
                         onClick={() => write({ tuck: id })}
                         className={cn(
-                          "micro border px-2 py-1",
+                          "min-h-11 border px-3 py-2 text-xs",
                           saved
                             ? "border-ink bg-ink text-paper"
                             : guess
@@ -773,42 +733,8 @@ export function GarmentDetailSheet({
                 </p>
               </dd>
             </div>
-            {(garment.category === "top" || garment.category === "outerwear") && (
-              <div className="col-span-2" data-oversized-row>
-                <dt className="micro text-ink-soft">Oversized</dt>
-                <dd className="mt-1">
-                  <div className="flex flex-wrap gap-1">
-                    {(
-                      [
-                        [true, "On"],
-                        [false, "Off"],
-                      ] as const
-                    ).map(([value, label]) => {
-                      const on = oversizedOf(garment) === value;
-                      return (
-                        <button
-                          key={label}
-                          type="button"
-                          data-oversized-value={value ? "on" : "off"}
-                          aria-pressed={on}
-                          onClick={() => write({ oversized: value })}
-                          className={cn(
-                            "micro min-h-11 min-w-11 border px-3 py-2",
-                            on
-                              ? "border-ink bg-ink text-paper"
-                              : "border-hairline text-ink-soft",
-                          )}
-                        >
-                          {label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </dd>
-              </div>
-            )}
-            <div className="col-span-2">
-              <dt className="micro text-ink-soft">Season</dt>
+            <div>
+              <p className="text-xs text-ink-soft">Season</p>
               <dd className="mt-1 space-y-2">
                 <div className="flex flex-wrap gap-1">
                   {SEASONS.map((s) => {
@@ -824,7 +750,7 @@ export function GarmentDetailSheet({
                           write({ seasons: [...cur] });
                         }}
                         className={cn(
-                          "micro border px-2 py-1",
+                          "min-h-11 border px-3 py-2 text-xs",
                           on
                             ? "border-ink bg-ink text-paper"
                             : "border-hairline text-ink-soft",
@@ -837,156 +763,23 @@ export function GarmentDetailSheet({
                 </div>
               </dd>
             </div>
+            <ColorField
+              color={shownColors(garment)[0] ?? ""}
+              garmentId={garment.id}
+              canPrint={canPrint}
+              recoloring={recoloring}
+              coverNote={coverNote}
+              coverError={coverError}
+              onCommit={commitColor}
+              onUpdateCover={(color) => void updateCover(color)}
+            />
             <div>
-              <dt className="micro text-ink-soft">Material</dt>
-              <dd>{garment.material || "—"}</dd>
-            </div>
-            <div className="col-span-2">
-              <dt className="micro text-ink-soft">Style / make</dt>
-              <dd className="mt-1 space-y-2">
-                <textarea
-                  value={shownNotes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  onFocus={() => {
-                    setNotesFocused(true);
-                    setNotes(styleNotes(garment.notes));
-                  }}
-                  onBlur={() => {
-                    setNotesFocused(false);
-                    commitNotes();
-                  }}
-                  rows={3}
-                  aria-label="Style / make"
-                  placeholder="Gurkha. Extended waistband, side buckle, no belt, not a drawstring."
-                  className="w-full border border-hairline bg-card px-2 py-2 text-sm leading-relaxed"
-                />
-                {nameOffer && (
-                  <button
-                    type="button"
-                    onClick={acceptNameOffer}
-                    className="micro border border-hairline px-3 py-2 text-ink-soft hover:border-hairline-strong"
-                  >
-                    Use as name?
-                  </button>
-                )}
-                {canPrint && (
-                  <button
-                    type="button"
-                    disabled={matching || recoloring}
-                    onClick={() => void matchCover()}
-                    className="micro border border-hairline px-3 py-2 text-ink-soft hover:border-hairline-strong disabled:opacity-40 inline-flex items-center gap-2"
-                  >
-                    {matching && <Loader2 className="size-3 animate-spin" />}
-                    {matching ? "Matching…" : "Match cover to this"}
-                  </button>
-                )}
-                <p className="text-sm text-ink-soft">
-                  Cover follows the description. Original photo stays.
-                </p>
-              </dd>
-            </div>
-            <div className="col-span-2">
-              <dt className="micro text-ink-soft">Color</dt>
-              <dd className="mt-1 space-y-2">
-                <div className="flex flex-wrap gap-1">
-                  {COLOR_CHIPS.map((c) => (
-                    <button
-                      key={c}
-                      type="button"
-                      onClick={() => commitColor(c)}
-                      className={cn(
-                        "micro border px-2 py-1",
-                        shownColor === c
-                          ? "border-ink bg-ink text-paper"
-                          : "border-hairline text-ink-soft",
-                      )}
-                    >
-                      {c}
-                    </button>
-                  ))}
-                </div>
-                <input
-                  value={shownColor}
-                  onChange={(e) => setColor(e.target.value)}
-                  onFocus={() => {
-                    setColorFocused(true);
-                    setColor(shownColors(garment)[0] ?? "");
-                  }}
-                  onBlur={() => {
-                    setColorFocused(false);
-                    commitColor(color);
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") e.currentTarget.blur();
-                  }}
-                  aria-label="Color"
-                  placeholder="maroon"
-                  className="h-9 w-40 border border-hairline bg-card px-2 text-sm"
-                />
-                {canPrint && (
-                  <button
-                    type="button"
-                    disabled={recoloring}
-                    onClick={() => void updateCover()}
-                    className="micro border border-hairline px-3 py-2 text-ink-soft hover:border-hairline-strong disabled:opacity-40 inline-flex items-center gap-2"
-                  >
-                    {recoloring && <Loader2 className="size-3 animate-spin" />}
-                    {recoloring ? "Recoloring…" : "Update cover"}
-                  </button>
-                )}
-                {coverNote && (
-                  <p className="text-sm text-ink-soft">{coverNote}</p>
-                )}
-                {coverError && (
-                  <p className="text-sm text-accent">{coverError}</p>
-                )}
-              </dd>
-            </div>
-            {FIT_CHIP_CATEGORIES.has(garment.category) && (
-              <div className="col-span-2" data-fit-row>
-                <dt className="micro text-ink-soft">Fit</dt>
-                <dd className="mt-1">
-                  <div className="flex flex-wrap gap-1">
-                    {FIT_CHIPS.map(({ value, label }) => {
-                      const on = shownFit(garment) === value;
-                      return (
-                        <button
-                          key={value}
-                          type="button"
-                          data-fit-value={value}
-                          aria-pressed={on}
-                          onClick={() =>
-                            write({
-                              fit: value,
-                              fitSource: "manual",
-                              ...(garment.category === "top" || garment.category === "outerwear"
-                                ? { oversized: value === "oversized" }
-                                : {}),
-                            })
-                          }
-                          className={cn(
-                            "micro min-h-11 border px-3 py-2",
-                            on ? "border-ink bg-ink text-paper" : "border-hairline text-ink-soft",
-                          )}
-                        >
-                          {label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </dd>
-              </div>
-            )}
-            <div>
-              <dt className="micro text-ink-soft">Worn</dt>
-              <dd>
+              <p className="text-xs text-ink-soft">Worn</p>
+              <p className="mt-1 text-sm">
                 {garment.wornOn.length} times
-                {garment.wornOn.length === 0
-                  ? " · never"
-                  : ` · last ${daysIdle(garment)}d ago`}
-              </dd>
+                {garment.wornOn.length === 0 ? " · never" : ` · last ${daysIdle(garment)}d ago`}
+              </p>
             </div>
-          </dl>
           <div>
             <label className="block">
               <span className="micro text-ink-soft">What you paid</span>
@@ -1013,6 +806,14 @@ export function GarmentDetailSheet({
               </p>
             )}
           </div>
+          <a
+            href={findThisHref(garment.brand, shownField(garment.name, garment.name, false))}
+            target="_blank"
+            rel="noreferrer noopener"
+            className="self-start text-xs text-ink-soft underline underline-offset-2"
+          >
+            Find this
+          </a>
           {noOutfit && (
             <div data-outfit-note className="mt-4">
               <p className="text-sm text-ink-soft">{NO_OUTFIT_NOTE}</p>

@@ -1,5 +1,6 @@
 import { printGarment, tagGarment, type TagResult } from "./ai.ts";
 import { fitFromTag, parseFit } from "./fit-tag.ts";
+import { applyAiTag } from "./manual-fields.ts";
 import { CAMERA_TAG_MS, decideCameraTag, type CameraPatch, type CameraTag, type CameraTagDecision } from "./camera-tag.ts";
 import { getAccount } from "./cloud/account.ts";
 import { getSupabase } from "./cloud/client.ts";
@@ -138,24 +139,36 @@ function rowEdited(id: string, snap: RowStamp): boolean {
 }
 
 function applyTag(id: string, patch: CameraPatch, tag: CameraTag, mirror?: () => void) {
-  useCloset.getState().updateGarment(id, {
+  const row = useCloset.getState().garments.find((item) => item.id === id);
+  const raw = {
     name: patch.name,
     category: patch.category,
     subtype: patch.subtype,
     colors: patch.colors,
     material: patch.material,
-    needsCategory: false,
+    needsCategory: false as const,
     ...(patch.brand ? { brand: patch.brand } : {}),
     ...tagExtras(id, tag, patch),
-  });
+  };
+  const next = row ? applyAiTag(row, raw) : raw;
+  useCloset.getState().updateGarment(id, next);
   if (mirror) {
     mirror();
     return;
   }
+  const saved = useCloset.getState().garments.find((item) => item.id === id);
   void mirrorGarmentFields(
     garmentWriter(getSupabase()),
     getAccount().user?.id ?? null,
-    garmentV2Fields({ id, ...patch, subtype: patch.subtype }),
+    garmentV2Fields({
+      id,
+      name: saved?.name ?? patch.name,
+      category: saved?.category ?? patch.category,
+      subtype: saved?.subtype ?? patch.subtype,
+      colors: saved?.colors ?? patch.colors,
+      material: saved?.material ?? patch.material,
+      brand: saved?.brand ?? patch.brand,
+    }),
   ).catch(() => false);
 }
 
@@ -224,7 +237,11 @@ export function enqueueTag(
       }
       if (rowEdited(id, snap)) return;
       applyTag(id, patch, reply, opts?.mirror);
-      opts?.onNamed?.({ name: patch.name, category: patch.category });
+      const saved = useCloset.getState().garments.find((item) => item.id === id);
+      opts?.onNamed?.({
+        name: saved?.name ?? patch.name,
+        category: saved?.category ?? patch.category,
+      });
     } catch {
       if (!rowEdited(id, snap) && markUnnamed(id)) opts?.onAsk?.();
     }

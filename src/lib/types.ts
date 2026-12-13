@@ -27,6 +27,26 @@ export type GarmentFit = "slim" | "regular" | "relaxed" | "oversized";
 /** Who set the fit. Missing means the tag, or that nobody has chosen. A manual tap is never overwritten. */
 export type FitSource = "tag" | "manual";
 
+/**
+ * A field the person set by hand. Absent on an old row means nothing is manual,
+ * except `fitSource: "manual"`, which still means fit. `size` is reserved for a later chip.
+ */
+export const MANUAL_FIELDS = [
+  "name",
+  "category",
+  "subtype",
+  "colors",
+  "material",
+  "brand",
+  "notes",
+  "seasons",
+  "fit",
+  "tuck",
+  "size",
+] as const;
+
+export type ManualField = (typeof MANUAL_FIELDS)[number];
+
 /** The single-garment check's answer: does the cut-out show exactly one piece? */
 export type SingleVerdict = "yes" | "no" | "unclear";
 
@@ -75,6 +95,11 @@ export type Garment = {
   fit?: GarmentFit;
   /** Who chose `fit`. Missing on old rows: a later tag may still fill it. */
   fitSource?: FitSource;
+  /**
+   * Fields set by hand. A tag, a plate, or a sync must not overwrite these.
+   * Missing on old rows: nothing is sticky, and `fitSource: "manual"` still protects fit.
+   */
+  manualFields?: ManualField[];
   /** How the shirt is worn. Missing on old closet.v6 garments → guessTuck. */
   tuck?: Tuck;
   /** Missing → default list (stylist/oversized.ts). */

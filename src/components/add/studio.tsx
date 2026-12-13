@@ -79,7 +79,8 @@ import { REPRINT_CAPTION } from "@/lib/plate";
 import { savedFlashCopy } from "@/lib/cloud/copy";
 import { useCloset } from "@/lib/store";
 import { fitFromTag } from "@/lib/fit-tag";
-import type { Category, GarmentFit, ImageSource, Tuck } from "@/lib/types";
+import { applyAiTag, stampUserPatch } from "@/lib/manual-fields";
+import type { Category, Garment, GarmentFit, ImageSource, Tuck } from "@/lib/types";
 import { uid } from "@/lib/utils";
 import { guessTuck } from "@/lib/tuck";
 import {
@@ -366,7 +367,7 @@ export function Studio() {
   const applyCameraPatch = useCallback((pieceId: string, patch: CameraPatch) => {
     const row = useCloset.getState().garments.find((g) => g.id === pieceId);
     if (!row) return;
-    useCloset.getState().updateGarment(pieceId, {
+    const next = applyAiTag(row, {
       name: patch.name,
       category: patch.category,
       subtype: patch.subtype,
@@ -376,24 +377,24 @@ export function Studio() {
       ...(patch.brand ? { brand: patch.brand } : {}),
       ...fitFromTag(row, patch.fit),
     });
+    useCloset.getState().updateGarment(pieceId, next);
+    const name = typeof next.name === "string" ? next.name : row.name;
+    const category = (typeof next.category === "string" ? next.category : row.category) as Category;
     setSaved((cur) =>
-      cur.map((s) =>
-        s.id === pieceId
-          ? { ...s, name: patch.name, category: patch.category, needsName: false }
-          : s,
-      ),
+      cur.map((s) => (s.id === pieceId ? { ...s, name, category, needsName: false } : s)),
     );
+    const saved = useCloset.getState().garments.find((item) => item.id === pieceId) ?? row;
     void mirrorGarmentFields(
       garmentWriter(getSupabase()),
       getAccount().user?.id ?? null,
       garmentV2Fields({
         id: pieceId,
-        name: patch.name,
-        category: patch.category,
-        subtype: patch.subtype,
-        colors: patch.colors,
-        material: patch.material,
-        brand: patch.brand,
+        name: saved.name,
+        category: saved.category,
+        subtype: saved.subtype,
+        colors: saved.colors,
+        material: saved.material,
+        brand: saved.brand,
       }),
     ).catch(() => false);
   }, []);
@@ -994,11 +995,13 @@ export function Studio() {
     const next = (nameDrafts[id] ?? "").trim();
     if (!next || badName(next) || next === NEW_PIECE_NAME) return;
     const category = wordsCategory(next) ?? "other";
-    updateGarment(id, {
+    const row = useCloset.getState().garments.find((item) => item.id === id);
+    const patch = {
       name: next,
       category,
       needsCategory: category === "other",
-    });
+    };
+    updateGarment(id, row ? stampUserPatch(row, patch) : patch);
     setSaved((cur) =>
       cur.map((s) => (s.id === id ? { ...s, name: next, category, needsName: false } : s)),
     );
@@ -1195,20 +1198,23 @@ export function Studio() {
       if (forId) {
         await putImage(imageKey(forId, "c"), dataUrlToBlob(matte.cutoutSrc));
         void putThumb(forId, matte.cutoutSrc).catch(() => {});
-        updateGarment(forId, {
+        const row = useCloset.getState().garments.find((item) => item.id === forId);
+        const title = (hit.title.split(" - ")[0] || hit.title).slice(0, 80);
+        const next = applyAiTag(row ?? {}, {
           cutoutSrc: imageKey(forId, "c"),
           imageSource: "official",
-          name: (hit.title.split(" - ")[0] || hit.title).slice(0, 80),
+          name: title,
           ...(hit.brand ? { brand: hit.brand } : {}),
           productUrl: hit.pageUrl,
         });
+        updateGarment(forId, next as Partial<Garment>);
         setSaved((cur) =>
           cur.map((s) =>
             s.id === forId
               ? {
                   ...s,
                   cutout: matte.cutoutSrc,
-                  name: hit.title.split(" - ")[0] || hit.title,
+                  name: typeof next.name === "string" ? next.name : s.name,
                   matches: undefined,
                 }
               : s,
