@@ -7,8 +7,10 @@ import { maskOnCrop, mineOverlapFraction, type Rgb } from "./group-mask.ts";
 import { GROUP_IMAGE_MAX, GROUP_MIN_AREA, groupImageInput, parseGroupScan } from "./group-scan.ts";
 import {
   commitKeptGroup,
+  collectGroupDrafts,
   groupCutLine,
   groupItemsFromBoxes,
+  groupPhotoLine,
   groupReadError,
   groupSkipsAi,
   isLaidOutGroup,
@@ -412,9 +414,26 @@ describe("sharp crop and failed cuts", () => {
 
 describe("Split them reuses the boxes", () => {
   it("builds the review with no extra vision call", async () => {
-    assert.equal(isLaidOutGroup("pieces laid on the bed", 5), true);
-    assert.equal(isLaidOutGroup("a person wearing a coat", 4), false);
-    assert.equal(isLaidOutGroup("laid out", 1), false);
+    const side = (x: number) => ({ box: { x, y: 0.2, w: 0.28, h: 0.45 } });
+    const flat = {
+      kind: "worn",
+      reason: "three garments on the bed",
+      boxes: [side(0.02), side(0.36), side(0.68)],
+    };
+    const selfie = {
+      kind: "worn",
+      reason: "three garments",
+      boxes: [
+        { box: { x: 0.2, y: 0.02, w: 0.6, h: 0.28 } },
+        { box: { x: 0.18, y: 0.32, w: 0.64, h: 0.3 } },
+        { box: { x: 0.22, y: 0.64, w: 0.55, h: 0.3 } },
+      ],
+    };
+    assert.equal(isLaidOutGroup(flat), true);
+    assert.equal(isLaidOutGroup(selfie), false);
+    assert.equal(isLaidOutGroup({ kind: "worn", reason: "a person in a coat", boxes: flat.boxes }), false);
+    assert.equal(isLaidOutGroup({ kind: "garment", reason: "one knit", boxes: flat.boxes }), false);
+    assert.equal(isLaidOutGroup({ reason: "laid out", boxes: [side(0.1)] }), false);
     const items = groupItemsFromBoxes([
       { name: "Navy knit", category: "top", slot: "top", box: { x: 0.1, y: 0.1, w: 0.3, h: 0.4 } },
       { name: "Grey trousers", category: "bottom", slot: "bottom", box: { x: 0.5, y: 0.2, w: 0.35, h: 0.5 } },
@@ -432,6 +451,45 @@ describe("Split them reuses the boxes", () => {
     assert.equal(prepared.cards.length, 2);
     assert.equal(prepared.cards[0]?.item.name, "Navy knit");
     assert.equal(prepared.cards[1]?.item.slot, "bottom");
+  });
+
+  it("queues three photos and skips one already in the closet without a scan", async () => {
+    const scans: string[] = [];
+    const known = new Set<string>();
+    const queue = await collectGroupDrafts(["a.jpg", "b.jpg", "a.jpg", "c.jpg"], async (name) => {
+      if (known.has(name)) return null;
+      scans.push(name);
+      known.add(name);
+      return {
+        sourceHash: name,
+        cards: [
+          {
+            index: 0,
+            kept: true,
+            failed: false,
+            cutout: "c",
+            original: "o",
+            item: {
+              box: { x: 0.1, y: 0.1, w: 0.4, h: 0.4 },
+              name: name,
+              category: "top",
+              subtype: "knit",
+              colors: [],
+              material: "",
+              fit: "regular",
+              count: 1,
+              overlaps: false,
+              slot: "top",
+            },
+          },
+        ],
+      };
+    });
+    assert.deepEqual(scans, ["a.jpg", "b.jpg", "c.jpg"]);
+    assert.equal(queue.length, 3);
+    assert.equal(groupPhotoLine(queue[0]!.photo, queue[0]!.total), "Photo 1 of 3");
+    assert.equal(groupPhotoLine(queue[2]!.photo, queue[2]!.total), "Photo 3 of 3");
+    assert.equal(groupPhotoLine(1, 1), "");
   });
 });
 
@@ -494,9 +552,15 @@ describe("group upload wiring", () => {
     assert.match(studio, /const \[several, setSeveral\] = useState\(false\)/);
     assert.match(studio, /Several pieces/);
     assert.match(upload, /Split them\?/);
-    assert.match(upload, /Group photos are added one at a time/);
+    assert.match(upload, /No, keep as one/);
+    assert.match(upload, /Retry cut/);
+    assert.match(upload, /Photo \$\{photo\} of \$\{total\}/);
     assert.match(studio, /SPLIT_THEM/);
-    assert.match(studio, /GROUP_ONE_AT_A_TIME/);
+    assert.match(studio, /KEEP_AS_ONE/);
+    assert.match(studio, /data-split-dismiss/);
+    assert.match(studio, /collectGroupDrafts/);
+    assert.equal(studio.includes("GROUP_ONE_AT_A_TIME"), false);
+    assert.equal(studio.includes("images[0]"), false);
     assert.match(studio, /prepareSplitCards/);
     const splitFn = studio.slice(studio.indexOf("const splitLaidPieces"), studio.indexOf("const scanFiles"));
     assert.equal(splitFn.includes("scanGroup("), false);

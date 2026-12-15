@@ -48,12 +48,15 @@ import {
   cutGroupPiece,
   decodeGroupBitmap,
   modelImageFromBitmap,
+  retryPlainCrop,
 } from "@/lib/group-cut";
 import {
-  GROUP_ONE_AT_A_TIME,
+  KEEP_AS_ONE,
   SPLIT_THEM,
+  collectGroupDrafts,
   commitKeptGroup,
   groupItemsFromBoxes,
+  groupPhotoLine,
   groupReadError,
   groupSkipsAi,
   isLaidOutGroup,
@@ -147,10 +150,30 @@ type WornPick = {
   done: string[];
 };
 
+type GroupDraft = {
+  sourceHash: string;
+  cards: GroupCard[];
+  photo: number;
+  total: number;
+};
+
+type SingleKeep = {
+  id: string;
+  original: string;
+  cover: string;
+  kind: string;
+  notes: string;
+  hint: { name: string; category: Category } | null;
+};
+
 type SplitOffer = {
   file: File;
   hash: string;
   boxes: WornBox[];
+  /** Camera already saved this piece. Split removes it; dismiss leaves it. */
+  pieceId?: string;
+  /** Library has not saved yet. Dismiss writes this one piece. */
+  single?: SingleKeep;
 };
 
 type RouteResult =
@@ -184,13 +207,11 @@ export function Studio() {
   const [several, setSeveral] = useState(false);
   const severalRef = useRef(false);
   severalRef.current = several;
-  const [groupDraft, setGroupDraft] = useState<{ sourceHash: string; cards: GroupCard[] } | null>(
-    null,
-  );
+  const [groupQueue, setGroupQueue] = useState<GroupDraft[]>([]);
+  const groupDraft = groupQueue[0] ?? null;
   const groupDraftRef = useRef(groupDraft);
   groupDraftRef.current = groupDraft;
   const groupSaving = useRef(false);
-  const [groupNote, setGroupNote] = useState<string | null>(null);
   const [splitOffer, setSplitOffer] = useState<SplitOffer | null>(null);
   const [extractingBox, setExtractingBox] = useState<string | null>(null);
   const [canPrint, setCanPrint] = useState<boolean | null>(null);
@@ -498,17 +519,21 @@ export function Studio() {
               ? scan.boxes.filter((b) => !looksLikeFace(b.name, b.category, b.box))
               : [];
           if (boxes.length >= 2) {
-            removeGarment(pieceId);
-            setSaved((cur) => cur.filter((s) => s.id !== pieceId));
-            const reason = scan && "ok" in scan && scan.ok ? scan.reason : "";
             const laid = boxes.filter((b) => b.box);
-            if (isLaidOutGroup(reason, laid.length)) {
+            const scanOk = scan && "ok" in scan && scan.ok ? scan : null;
+            if (
+              scanOk &&
+              isLaidOutGroup({ kind: scanOk.kind, reason: scanOk.reason, boxes: laid })
+            ) {
               setSplitOffer({
                 file: new File([jpeg], "photo.jpg", { type: jpeg.type || "image/jpeg" }),
                 hash,
                 boxes: laid,
+                pieceId,
               });
             } else {
+              removeGarment(pieceId);
+              setSaved((cur) => cur.filter((s) => s.id !== pieceId));
               setWornQueue((q) => [
                 ...q,
                 { id: uid("w"), original: image, hash, boxes, done: [] },
@@ -730,9 +755,28 @@ export function Studio() {
 
         if (kind === "worn" && boxes.length >= 2) {
           const laid = boxes.filter((b) => !looksLikeFace(b.name, b.category, b.box) && b.box);
-          const reason = classRes && "ok" in classRes && classRes.ok ? classRes.reason : "";
-          if (isLaidOutGroup(reason, laid.length)) {
-            return { type: "split", offer: { file, hash, boxes: laid }, previewId: id };
+          const scanOk = classRes && "ok" in classRes && classRes.ok ? classRes : null;
+          if (
+            scanOk &&
+            isLaidOutGroup({ kind: scanOk.kind, reason: scanOk.reason, boxes: laid })
+          ) {
+            return {
+              type: "split",
+              offer: {
+                file,
+                hash,
+                boxes: laid,
+                single: {
+                  id,
+                  original: shrunk.dataUrl,
+                  cover: matte.cutoutSrc,
+                  kind: matte.kind,
+                  notes: matte.reason,
+                  hint: singleBoxHint(scanOk),
+                },
+              },
+              previewId: id,
+            };
           }
           return {
             type: "worn",
@@ -774,13 +818,13 @@ export function Studio() {
     [commitHeldPhoto, landMatte],
   );
 
-  const openGroupPhoto = useCallback(async (file: File) => {
+  const openGroupPhoto = useCallback(async (file: File, known?: Set<string>) => {
     setError(null);
     setBusy(true);
     setProgress("Reading the pieces…");
-    const known = collectKnownHashes(useCloset.getState().garments.map((g) => g.fileHash));
+    const hashes = known ?? collectKnownHashes(useCloset.getState().garments.map((g) => g.fileHash));
     try {
-      const admitted = await admitScanFile(file, known);
+      const admitted = await admitScanFile(file, hashes);
       if (admitted.duplicate) throw new AlreadyInCloset();
       const bitmap = await decodeGroupBitmap(file);
       try {
@@ -803,13 +847,13 @@ export function Studio() {
       });
       if (!prepared.ok) {
         setError(groupReadError(prepared.error));
-        return;
+        return null;
       }
       if (!prepared.cards.length) {
         setError("No separate pieces in that photo.");
-        return;
+        return null;
       }
-      setGroupDraft({ sourceHash: admitted.hash, cards: prepared.cards });
+      return { sourceHash: admitted.hash, cards: prepared.cards, photo: 1, total: 1 };
       } finally {
         bitmap.close();
       }
@@ -818,16 +862,16 @@ export function Studio() {
       switch (caught.type) {
         case "dupe":
           setDupes((cur) => [caught.name, ...cur]);
-          return;
+          return null;
         case "skip":
           setSkipped((n) => n + 1);
-          return;
+          return null;
         case "heic":
           setError(HEIC_ERROR);
-          return;
+          return null;
         case "miss":
           setFailed((cur) => [caught.miss, ...cur]);
-          return;
+          return null;
         default: {
           const neverCaught: never = caught;
           return neverCaught;
@@ -849,7 +893,7 @@ export function Studio() {
         const stored = useCloset.getState().garments.map((g) => g.fileHash);
         if (photoAlreadySplit(current.sourceHash, stored)) {
           setDupes((cur) => ["That photo", ...cur]);
-          setGroupDraft(null);
+          setGroupQueue((queue) => queue.slice(1));
           return;
         }
         const { saved } = commitKeptGroup({
@@ -879,7 +923,7 @@ export function Studio() {
           });
           setSaved((cur) => [piece, ...cur.filter((s) => s.id !== piece.id)]);
         }
-        setGroupDraft(null);
+        setGroupQueue((queue) => queue.slice(1));
         if (saved.length) {
           useCloset.getState().ensureLookbook();
           const count = useCloset.getState().garments.filter((g) => !g.archived).length;
@@ -899,6 +943,10 @@ export function Studio() {
     if (!offer || groupSaving.current) return;
     setSeveral(true);
     setSplitOffer(null);
+    if (offer.pieceId) {
+      removeGarment(offer.pieceId);
+      setSaved((cur) => cur.filter((row) => row.id !== offer.pieceId));
+    }
     setBusy(true);
     setProgress("Cutting the pieces…");
     let bitmap: ImageBitmap | null = null;
@@ -921,7 +969,7 @@ export function Studio() {
         setError("No separate pieces in that photo.");
         return;
       }
-      setGroupDraft({ sourceHash: offer.hash, cards: prepared.cards });
+      setGroupQueue([{ sourceHash: offer.hash, cards: prepared.cards, photo: 1, total: 1 }]);
     } catch (e) {
       const caught = classifyScanError(e, offer.file.name, isHeicFile(offer.file));
       switch (caught.type) {
@@ -947,7 +995,66 @@ export function Studio() {
       setBusy(false);
       setProgress("");
     }
-  }, [splitOffer]);
+  }, [removeGarment, splitOffer]);
+
+  const keepAsOne = useCallback(async () => {
+    const offer = splitOffer;
+    setSplitOffer(null);
+    if (!offer?.single) return;
+    if (offer.single.kind === "page" || offer.single.notes === NO_GARMENT_REASON) {
+      setError(offer.single.notes);
+      return;
+    }
+    setBusy(true);
+    try {
+      const piece = await landMatte({
+        id: offer.single.id,
+        original: offer.single.original,
+        cover: offer.single.cover,
+        kind: offer.single.kind,
+        hash: offer.hash,
+        notes: offer.single.notes,
+        hint: offer.single.hint,
+      });
+      setSaved((cur) => [piece, ...cur.filter((row) => row.id !== piece.id)]);
+    } finally {
+      setBusy(false);
+    }
+  }, [landMatte, splitOffer]);
+
+  const retryCut = useCallback(async (index: number) => {
+    const card = groupDraftRef.current?.cards.find((row) => row.index === index);
+    if (!card?.original) return;
+    setBusy(true);
+    try {
+      const cut = await retryPlainCrop(card.original);
+      if (!cut) return;
+      setGroupQueue((queue) => {
+        if (!queue.length) return queue;
+        const [head, ...rest] = queue;
+        if (!head) return queue;
+        return [
+          {
+            ...head,
+            cards: head.cards.map((row) =>
+              row.index === index
+                ? {
+                    ...row,
+                    original: cut.original || row.original,
+                    cutout: cut.cutout,
+                    failed: cut.failed,
+                    kept: cut.failed ? row.kept : true,
+                  }
+                : row,
+            ),
+          },
+          ...rest,
+        ];
+      });
+    } finally {
+      setBusy(false);
+    }
+  }, []);
 
   const scanFiles = useCallback(
     async (list: FileList | File[] | null, opts?: { camera?: boolean }) => {
@@ -956,14 +1063,15 @@ export function Studio() {
         setError("Those files are not images.");
         return;
       }
+      setSplitOffer(null);
       const path = uploadPath(severalRef.current);
       switch (path) {
         case "group": {
-          setSplitOffer(null);
-          if (images.length > 1) setGroupNote(GROUP_ONE_AT_A_TIME);
-          else setGroupNote(null);
-          const file = images[0];
-          if (file) await openGroupPhoto(file);
+          const known = collectKnownHashes(
+            useCloset.getState().garments.map((g) => g.fileHash),
+          );
+          const queue = await collectGroupDrafts(images, (file) => openGroupPhoto(file, known));
+          setGroupQueue(queue);
           return;
         }
         case "single":
@@ -1077,11 +1185,14 @@ export function Studio() {
 
   const takeCameraShot = useCallback(
     async (file: File) => {
+      setSplitOffer(null);
       const path = uploadPath(severalRef.current);
       switch (path) {
-        case "group":
-          await openGroupPhoto(file);
+        case "group": {
+          const draft = await openGroupPhoto(file);
+          setGroupQueue(draft ? [{ ...draft, photo: 1, total: 1 }] : []);
           return;
+        }
         case "single":
           break;
         default: {
@@ -1632,26 +1743,30 @@ export function Studio() {
           One photo of pieces laid out. Nothing is saved until you add them.
         </p>
       )}
-      {groupNote && (
-        <p data-group-files className="text-sm text-ink-soft">
-          {groupNote}
-        </p>
-      )}
       {splitOffer && (
-        <p data-split-offer className="text-sm text-ink-soft">
-          <button type="button" data-split-them className="text-ink underline" onClick={() => void splitLaidPieces()}>
+        <p data-split-offer className="flex flex-wrap gap-3 text-sm text-ink-soft">
+          <button type="button" data-split-them className="min-h-11 text-ink underline" onClick={() => void splitLaidPieces()}>
             {SPLIT_THEM}
+          </button>
+          <button type="button" data-split-dismiss className="min-h-11 text-ink underline" onClick={() => void keepAsOne()}>
+            {KEEP_AS_ONE}
           </button>
         </p>
       )}
 
+      {groupDraft && groupPhotoLine(groupDraft.photo, groupDraft.total) ? (
+        <p data-group-files className="text-sm text-ink-soft">
+          {groupPhotoLine(groupDraft.photo, groupDraft.total)}
+        </p>
+      ) : null}
       {groupDraft && (
         <GroupReview
           key={groupDraft.sourceHash}
           cards={groupDraft.cards}
           busy={busy}
           onAdd={(kept) => void addGroup(kept)}
-          onCancel={() => setGroupDraft(null)}
+          onCancel={() => setGroupQueue((queue) => queue.slice(1))}
+          onRetry={(index) => void retryCut(index)}
         />
       )}
 

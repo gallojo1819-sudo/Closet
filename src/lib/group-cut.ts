@@ -1,4 +1,5 @@
 import { HEIC_ERROR, jpegOrientedSize } from "./ingest.ts";
+import { dataUrlToBlob } from "./images.ts";
 import { GROUP_PAD, maskOnCrop, readBedspread, type BedspreadSample } from "./group-mask.ts";
 import type { GroupItem } from "./group-scan.ts";
 import { NO_GARMENT_REASON, matteToPaper } from "./matte.ts";
@@ -142,5 +143,37 @@ export async function cutGroupPiece(
     return { original, cutout: matte.cutoutSrc, failed: false };
   } catch {
     return { original, cutout: "", failed: true };
+  }
+}
+
+/**
+ * The full-frame bitmap is already closed. Decode the stored plain crop and
+ * matte that alone. No model call.
+ */
+export async function retryPlainCrop(original: string): Promise<GroupCut> {
+  if (!original) return { original: "", cutout: "", failed: true };
+  let bitmap: ImageBitmap | null = null;
+  try {
+    bitmap = await decodeGroupBitmap(dataUrlToBlob(original));
+    const item: GroupItem = {
+      box: { x: 0, y: 0, w: 1, h: 1 },
+      name: "piece",
+      category: "top",
+      subtype: "",
+      colors: [],
+      material: "",
+      fit: "regular",
+      count: 1,
+      overlaps: false,
+      slot: "top",
+    };
+    const sample = bedspreadFromBitmap(bitmap, [item.box]);
+    const cut = await cutGroupPiece(bitmap, 0, [item], sample);
+    if (!cut || cut.failed) return { original, cutout: "", failed: true };
+    return { original: cut.original || original, cutout: cut.cutout, failed: false };
+  } catch {
+    return { original, cutout: "", failed: true };
+  } finally {
+    bitmap?.close();
   }
 }

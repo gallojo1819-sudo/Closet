@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { NameField, TypeTiles } from "@/components/closet/detail-fields";
 import { Button } from "@/components/ui/button";
 import { markManual } from "@/lib/manual-fields";
-import { CUT_FAILED_NOTE, groupCutLine, type GroupCard } from "@/lib/group-upload";
+import { CUT_FAILED_NOTE, RETRY_CUT, groupCutLine, type GroupCard } from "@/lib/group-upload";
 import type { Category, ManualField } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -15,11 +15,13 @@ export function GroupReview({
   busy,
   onAdd,
   onCancel,
+  onRetry,
 }: {
   cards: GroupCard[];
   busy?: boolean;
   onAdd: (kept: GroupCard[]) => void;
   onCancel: () => void;
+  onRetry?: (index: number) => void;
 }) {
   const [rows, setRows] = useState(cards);
   const rowsRef = useRef(rows);
@@ -101,9 +103,22 @@ export function GroupReview({
                 />
               </div>
               {row.failed ? (
-                <p data-group-failed className="text-sm text-ink-soft">
-                  {CUT_FAILED_NOTE}
-                </p>
+                <div className="space-y-2">
+                  <p data-group-failed className="text-sm text-ink-soft">
+                    {CUT_FAILED_NOTE}
+                  </p>
+                  {onRetry ? (
+                    <button
+                      type="button"
+                      data-group-retry={row.index}
+                      disabled={busy}
+                      onClick={() => onRetry(row.index)}
+                      className="min-h-11 border border-hairline px-3 py-2 text-sm"
+                    >
+                      {RETRY_CUT}
+                    </button>
+                  ) : null}
+                </div>
               ) : null}
               <div className="[&_input]:text-lg">
                 <NameField

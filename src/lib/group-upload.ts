@@ -12,8 +12,9 @@ import type { Category, GarmentFit, ManualField } from "./types.ts";
 export type { GroupCut };
 
 export const SPLIT_THEM = "This looks like several pieces. Split them?";
-export const GROUP_ONE_AT_A_TIME = "Group photos are added one at a time. Using the first.";
+export const KEEP_AS_ONE = "No, keep as one";
 export const CUT_FAILED_NOTE = "Couldn't cut this one out. Add it anyway or drop it.";
+export const RETRY_CUT = "Retry cut";
 
 const PERSON_WORN = /\b(person|people|selfie|wearing)\b/i;
 
@@ -32,9 +33,61 @@ export function groupSkipsAi(skipAi: boolean | undefined): boolean {
   return skipAi === true;
 }
 
-/** Laid out on a surface, not a person wearing the clothes. The boxes are already in hand. */
-export function isLaidOutGroup(reason: string, boxes: number): boolean {
-  return boxes >= 2 && !PERSON_WORN.test(reason);
+/** "Photo 2 of 3". Empty when there is only one photo in the queue. */
+export function groupPhotoLine(photo: number, total: number): string {
+  if (total <= 1) return "";
+  return `Photo ${photo} of ${total}`;
+}
+
+/**
+ * Read every file. A null read (already in the closet, or not clothes) is skipped.
+ * The queue is numbered after the skips, one review at a time.
+ */
+export async function collectGroupDrafts<T>(
+  files: T[],
+  read: (file: T) => Promise<{ sourceHash: string; cards: GroupCard[] } | null>,
+): Promise<Array<{ sourceHash: string; cards: GroupCard[]; photo: number; total: number }>> {
+  const found: { sourceHash: string; cards: GroupCard[] }[] = [];
+  for (const file of files) {
+    const draft = await read(file);
+    if (draft && draft.cards.length) found.push(draft);
+  }
+  return found.map((draft, index) => ({
+    ...draft,
+    photo: index + 1,
+    total: found.length,
+  }));
+}
+
+/**
+ * Boxes that share one tall column are a person wearing clothes, not pieces
+ * laid next to each other. The shared strip has to be real, and the stack
+ * has to run most of the frame.
+ */
+function isWornColumn(boxes: CropBox[]): boolean {
+  const left = Math.max(...boxes.map((box) => box.x));
+  const right = Math.min(...boxes.map((box) => box.x + box.w));
+  const top = Math.min(...boxes.map((box) => box.y));
+  const bottom = Math.max(...boxes.map((box) => box.y + box.h));
+  return right - left > 0.08 && bottom - top > 0.62;
+}
+
+/**
+ * A flat lay from a scan that already ran. A worn selfie is not one, even when
+ * the reason never says so: kind garment/skip is one piece, a person word is a
+ * selfie, and a vertical column of boxes is a body.
+ */
+export function isLaidOutGroup(scan: {
+  kind?: string;
+  reason?: string;
+  boxes: Array<{ box: CropBox | null }>;
+}): boolean {
+  if (scan.kind === "skip" || scan.kind === "garment") return false;
+  if (PERSON_WORN.test(scan.reason ?? "")) return false;
+  const boxes = scan.boxes.map((row) => row.box).filter((box): box is CropBox => Boolean(box));
+  if (boxes.length < 2) return false;
+  if (isWornColumn(boxes)) return false;
+  return true;
 }
 
 export type GroupCard = {

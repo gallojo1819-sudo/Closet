@@ -153,12 +153,27 @@ describe("group review", () => {
     const host = document.createElement("div");
     document.body.appendChild(host);
     root = createRoot(host);
+    let retried = -1;
     await act(async () => {
-      root?.render(<GroupReview cards={cards} onAdd={() => {}} onCancel={() => {}} />);
+      root?.render(
+        <GroupReview
+          cards={cards}
+          onAdd={() => {}}
+          onCancel={() => {}}
+          onRetry={(index) => {
+            retried = index;
+          }}
+        />,
+      );
     });
     expect(document.body.textContent).toContain("Couldn't cut this one out. Add it anyway or drop it.");
     expect(document.body.textContent).toContain("4 of 5 pieces were cut out.");
+    expect(document.body.textContent).toContain("Retry cut");
     expect(document.querySelector("[data-group-add]")?.textContent).toBe("Add 4 pieces");
     expect(document.querySelector('[data-group-card="2"] img')?.getAttribute("src")).toContain("data:image/gif");
+    await act(async () => {
+      document.querySelector<HTMLButtonElement>('[data-group-retry="2"]')?.click();
+    });
+    expect(retried).toBe(2);
   });
 });
