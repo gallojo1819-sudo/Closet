@@ -15,7 +15,7 @@ import { rackLine, sittingPieceId } from "@/lib/gaps";
 import { draftStamp, effectiveIds, readJacketDraft, subscribeJacketDrafts, jacketDraftVersion } from "@/lib/jacket-draft";
 import { lastResortNote } from "@/lib/jacket-edit";
 import { assistantConditions, pageJacketWeather } from "@/lib/jacket-weather";
-import { lookOnMeKey } from "@/lib/images";
+import { useTryOnCacheKey } from "@/lib/try-on-cache";
 import { useImageSrc } from "@/lib/use-image";
 import {
   capScreenLooks,
@@ -94,8 +94,8 @@ function LookCardFace({
   cardRef: (el: HTMLElement | null) => void;
   named: boolean;
 }) {
-  const extra = comboKey(pieces.map((p) => p.id));
-  const cachedSrc = useImageSrc(lookOnMeKey(look.id, extra));
+  const tryOnKey = useTryOnCacheKey(look.id, pieces);
+  const cachedSrc = useImageSrc(tryOnKey);
   const [onYou, setOnYou] = useState<"off" | "on" | "out">("off");
 
   const showOnYou = onYou === "on" || onYou === "out";

@@ -89,11 +89,6 @@ export type Garment = {
   plated?: boolean;
   /** Single-garment check of the cut-out at cutoutSrc. Absent: never checked. */
   cutoutCheck?: CutoutCheck;
-  /**
-   * Which still is the cover. Absent means the photo. "render" is an approved
-   * product still stored beside the cutout. Optional on old rows; nothing here writes it.
-   */
-  coverChoice?: "photo" | "render";
   demo: boolean;
   wornOn: string[];
   paid?: number;
@@ -112,6 +107,12 @@ export type Garment = {
   productUrl?: string;
   /** Fingerprint of the source File so a dump cannot add the same JPEG twice. */
   fileHash?: string;
+  /**
+   * Which stored picture is the cover. Absent means the photo cut-out.
+   * "render" shows the opt-in clean-up at imageKey(id, "r"). It never replaces :o or :c.
+   * Optional on old rows. Try-on only reads it.
+   */
+  coverChoice?: "photo" | "render";
   archived: boolean;
   createdAt: string;
 };

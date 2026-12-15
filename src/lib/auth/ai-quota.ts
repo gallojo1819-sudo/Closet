@@ -4,9 +4,12 @@
  * limits, and the in-memory fallback one serverless instance uses when the RPC is missing.
  */
 
-export type AiBucket = "chat" | "vision" | "image" | "search" | "outfit_check" | "tryon";
+export type AiBucket = "chat" | "vision" | "image" | "search" | "outfit_check" | "tryon" | "cleanup";
 
-/** Every server function that spends a key, by the bucket it draws on. aiStatus is gated but not bucketed. */
+/**
+ * Every server function that spends a key, by the bucket it draws on. aiStatus is gated but not bucketed.
+ * `cleanup` is not listed: printGarment stays on `image`, and the cleanup branch takes `cleanup` itself.
+ */
 export const AI_FN_BUCKET: Record<string, AiBucket> = {
   askStylist: "chat",
   trendLayer: "chat",
@@ -15,12 +18,14 @@ export const AI_FN_BUCKET: Record<string, AiBucket> = {
   describeCover: "chat",
   tagGarment: "vision",
   classifyScan: "vision",
+  scanGroup: "vision",
   judgeHeldPlate: "vision",
   identifyPiece: "vision",
   printGarment: "image",
   extractGarment: "image",
   recolorCover: "image",
   onMePreview: "image",
+  tryOnPass: "tryon",
   onMePass: "tryon",
   findOfficialCover: "search",
   searchOfficial: "search",
@@ -37,14 +42,72 @@ const DEFAULT_LIMITS: Record<AiBucket, AiLimit> = {
   vision: { hour: 300, day: 1500 },
   image: { hour: 150, day: 600 },
   search: { hour: 100, day: 400 },
-  /* One garment pass is one unit. A three-piece look is three, and a retry is three more. */
+  /* One garment pass is one unit, dedicated or grok. A three-piece look is three. */
   tryon: { hour: 30, day: 90 },
   /* One photo check or one look ask is one unit. 20 a day, shared, is the approved cap. */
   outfit_check: { hour: 20, day: 20 },
+  /* Opt-in clean-up only. About 5¢ each, so 60 a day is about $3. Taken beside the image bucket. */
+  cleanup: { hour: 30, day: 60 },
 };
 
 export const HOUR_SECONDS = 3600;
 export const DAY_SECONDS = 86400;
+
+/**
+ * JOE SETS THIS.
+ * Soft extra on top of the durable cleanup bucket (30 an hour, 60 a day, about $3 a day).
+ * This map lives on one server instance: a cold start resets it, and other instances do not share it.
+ * The real ceiling is the cleanup bucket, taken through ai_quota_take. Raise or lower the number here.
+ * This is not an environment variable.
+ */
+export const CLEANUP_MONTHLY_CAP = 200;
+
+/** UTC month, so the cap resets on the first of the month. */
+export function cleanupMonthKey(now: number): string {
+  const d = new Date(now);
+  const month = String(d.getUTCMonth() + 1).padStart(2, "0");
+  return `${d.getUTCFullYear()}-${month}`;
+}
+
+/**
+ * One Clean it up render against the monthly cap. Increments only when allowed.
+ * Drops other months so the map does not grow. The server holds the map; this function is pure.
+ */
+export function takeCleanupMonth(
+  store: Map<string, number>,
+  userId: string,
+  now: number,
+  cap: number = CLEANUP_MONTHLY_CAP,
+): { ok: true } | { ok: false } {
+  const month = cleanupMonthKey(now);
+  const suffix = `|${month}`;
+  for (const key of [...store.keys()]) {
+    if (!key.endsWith(suffix)) store.delete(key);
+  }
+  const key = `${userId}|cleanup|${month}`;
+  const used = store.get(key) ?? 0;
+  if (used >= cap) return { ok: false };
+  store.set(key, used + 1);
+  return { ok: true };
+}
+
+/**
+ * Durable day bucket first, then the in-memory month, then the edit.
+ * A denied day never calls the edit.
+ */
+export async function runCleanupPrint<T>(input: {
+  callerId: string | null;
+  takeDay: () => Promise<QuotaTake>;
+  takeMonth: () => { ok: true } | { ok: false; error: string };
+  edit: () => Promise<T>;
+}): Promise<T | { ok: false; error: string }> {
+  if (!input.callerId) return { ok: false, error: SIGNED_OUT };
+  const day = await input.takeDay();
+  if (!day.ok) return { ok: false, error: limitMessage(day.retryAfterSec) };
+  const month = input.takeMonth();
+  if (!month.ok) return month;
+  return input.edit();
+}
 
 function envNumber(name: string): number | null {
   if (typeof process === "undefined" || !process.env) return null;

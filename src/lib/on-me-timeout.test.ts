@@ -2,15 +2,23 @@
  * On me's xAI time budget and the Today/Lookbook parity. The image edit gets ONME_TIMEOUT_MS
  * (every other xAI call keeps XAI_TIMEOUT_MS), a 422 retry only the server budget left, and both
  * timeout strings read the same copy. Today (dressLook) and a Lookbook sheet (ensureLookOnMe,
- * occasion through mapOccasion) send onMePreview the same payload for the same snapshot pieces.
- * No network: onMePreview, the image store and the cover loader are mocked; the snapshot carries
- * no cover fields, so the clean-cover check is mocked to yes.
+ * occasion through mapOccasion) send the same one-garment passes for the same snapshot pieces.
+ * No network: the pass functions, the image store and the cover loader are mocked; the snapshot
+ * carries no cover fields, so the clean-cover check is mocked to yes.
  */
 import { readFileSync } from "node:fs";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Garment } from "./types.ts";
 
-const sent: { personImage: string; garmentImage: string; prompt: string }[] = [];
+const { sent, imageState } = vi.hoisted(() => ({
+  sent: [] as { personImage: string; garmentImage: string; prompt: string }[],
+  imageState: {
+    puts: 0,
+    deleted: [] as string[],
+    models: [] as string[],
+    holdPartial: false,
+  },
+}));
 
 vi.mock("@/lib/ai", () => ({
   onMePass: vi.fn(async ({ data }: { data: (typeof sent)[number] }) => {
@@ -20,21 +28,41 @@ vi.mock("@/lib/ai", () => ({
   onMePreview: vi.fn(async () => {
     throw new Error("onMePreview does not run the chain");
   }),
+  tryOnPass: vi.fn(async ({ data }: { data: { modelImage: string } }) => {
+    imageState.models.push(data.modelImage);
+    return { ok: false, fallback: true, error: "unavailable" };
+  }),
 }));
 vi.mock("@/components/shell/top-bar", () => ({ openRefPhotoDialog: () => {} }));
 vi.mock("@/lib/images", () => ({
   getImage: async (key: string) => {
+    if (key === "ref-photo") return new Blob(["ref-photo"]);
     if (key.startsWith("onme:")) return null;
-    return new Blob([key === "ref-photo" ? "ref-photo" : key]);
+    if (!imageState.holdPartial) return null;
+    if (key.endsWith(":partial") && !imageState.deleted.some((item) => item.endsWith(":partial"))) {
+      return new Blob(["partial-image"]);
+    }
+    if (key.endsWith(":done") && !imageState.deleted.some((item) => item.endsWith(":done"))) {
+      return new Blob(["1"]);
+    }
+    return null;
   },
-  putImage: async () => {},
-  deleteImage: async () => {},
-  jpegDataUrl: async () => {
-    throw new Error("jpegDataUrl is a second pass");
+  putImage: async () => {
+    imageState.puts += 1;
   },
   blobToDataUrl: async (blob: Blob) => `data:image/jpeg;base64,${await blob.text()}`,
   dataUrlToBlob: () => new Blob([]),
+  deleteImage: async (key: string) => {
+    imageState.deleted.push(key);
+  },
   lookOnMeKey: (id: string, extra: string) => `onme:${id}:${extra}`,
+  fileFingerprint: async () => "refhash",
+  isIdbKey: (src: string) => typeof src === "string" && src.startsWith("idb:"),
+  scaleForTryOn: async (_src: unknown, kind: string) => ({
+    dataUrl: `scaled:${kind}`,
+    width: kind === "person" ? 768 : 1024,
+    height: 1024,
+  }),
 }));
 vi.mock("@/lib/tryon/encode", () => ({
   measureBlob: async (blob: Blob) => {
@@ -65,6 +93,7 @@ const {
   ON_ME_BUSY_HINT,
   ON_ME_BUSY_SHORT,
   ON_ME_CLIENT_MS,
+  ON_ME_TRYON_CLIENT_MS,
   ON_ME_SLOW,
   dressLook,
   ensureLookOnMe,
@@ -96,6 +125,9 @@ afterAll(() => {
 });
 beforeEach(() => {
   sent.length = 0;
+  imageState.deleted = [];
+  imageState.models = [];
+  imageState.holdPartial = false;
   useCloset.setState({ refPhoto: "ref-photo", garments: CLOSET });
 });
 
@@ -140,7 +172,7 @@ describe("On me server budget", () => {
   it("onMePass is one edit at ONME_TIMEOUT_MS with no retry; every other call keeps 20 s", () => {
     const src = readFileSync(new URL("./ai.ts", import.meta.url), "utf8");
     expect(src).toMatch(/export const XAI_TIMEOUT_MS = 20000;/);
-    const fn = src.slice(src.indexOf("export const onMePass"), src.indexOf("export function parseLookLine"));
+    const fn = src.slice(src.indexOf("export const onMePass"), src.indexOf("export const tryOnPass"));
     expect(fn.match(/xaiFetch\(/g)).toHaveLength(1);
     expect(fn.match(/callerGate\(/g)).toHaveLength(1);
     expect(fn).toMatch(/ONME_TIMEOUT_MS/);
@@ -168,10 +200,12 @@ describe("On me server budget", () => {
   it("logs one line per call with counts and timing only", () => {
     const src = readFileSync(new URL("./ai.ts", import.meta.url), "utf8");
     const logs = src.match(/console\.info\([^\n]*\);/g) ?? [];
-    expect(logs).toHaveLength(1);
-    const line = logs[0]!;
-    expect(line).toBe('console.info("onMePass", { ms: Date.now() - start, status: r.status });');
-    expect(line).not.toMatch(/data|prompt|key|bearer|json|refImage|cutouts/i);
+    expect(logs).toHaveLength(2);
+    expect(logs[0]).toBe('console.info("onMePass", { ms: Date.now() - start, status: r.status });');
+    expect(logs[1]).toBe('console.info("tryOnPass", { ms: Date.now() - start, status, polled });');
+    for (const line of logs) {
+      expect(line).not.toMatch(/prompt|bearer|refImage|cutouts|model_image|garment_image|apiKey|FASHN_API_KEY/i);
+    }
   });
 });
 
@@ -193,16 +227,17 @@ describe("On me timeout copy", () => {
     const sheet = readFileSync(new URL("../components/closet/look-sheet.tsx", import.meta.url), "utf8");
     const onMe = readFileSync(new URL("../components/closet/on-me.tsx", import.meta.url), "utf8");
     expect(sheet).toContain("setDressError(onMeErrorText(msg));");
-    expect(sheet).toMatch(/ON_ME_CLIENT_MS,\s*mapOccasion\(look\.occasion\),/);
+    expect(sheet).toMatch(/ON_ME_TRYON_CLIENT_MS,\s*mapOccasion\(look\.occasion\),/);
     expect(sheet).not.toContain("45_000");
     expect(sheet).not.toContain("Imagine timed out");
     expect(sheet).not.toMatch(/65_000|65000/);
     expect(ON_ME_CLIENT_MS).toBe(65_000);
+    expect(ON_ME_TRYON_CLIENT_MS).toBe(150_000);
     expect(onMe.match(/65_000|65000/g)).toEqual(["65_000"]);
-    expect(onMe).toMatch(/setTimeout\(\(\) => ctrl\.abort\(\), ms\)/);
-    expect(onMe).toMatch(/dressLook\(pieces, occasion, \{ signal: ctrl\.signal/);
-    expect(onMe).not.toMatch(/withTimeout\(dressLook/);
-    expect(onMe.match(/ms = ON_ME_CLIENT_MS/g)).toHaveLength(2);
+    expect(onMe).not.toMatch(/onMePreview\(/);
+    expect(onMe).toMatch(/ctrl\.abort\(\), ms\)/);
+    expect(onMe).toMatch(/ensureLookOnMe\("onme", pieces, ON_ME_TRYON_CLIENT_MS, occasion, \{ fresh \}\)/);
+    expect(onMe.match(/ms = ON_ME_TRYON_CLIENT_MS/g)).toHaveLength(2);
     const runAt = onMe.indexOf("const run = async");
     const run = onMe.slice(runAt, onMe.indexOf("return {", runAt));
     expect(run).toMatch(/onMeErrorText\(e\.message\)/);
@@ -247,6 +282,70 @@ describe("Today and Lookbook send one payload", () => {
       expect(pass.prompt).not.toMatch(/5[′']8|\bbeard\b|\bman\b/);
     }
     expect(today.some((p) => /loafer|shoe/i.test(p.garmentImage))).toBe(false);
+  });
+
+  it("a legs-only result throws the kit line and does not store the image", async () => {
+    imageState.puts = 0;
+    const prevDocument = globalThis.document;
+    const PrevImage = globalThis.Image;
+    class FakeImage {
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      set src(_value: string) {
+        queueMicrotask(() => this.onload?.());
+      }
+    }
+    globalThis.Image = FakeImage as unknown as typeof Image;
+    globalThis.document = {
+      createElement() {
+        return {
+          width: 0,
+          height: 0,
+          getContext() {
+            return {
+              drawImage() {},
+              getImageData(_x: number, _y: number, w: number, h: number) {
+                const data = new Uint8ClampedArray(w * h * 4);
+                for (let i = 0; i < data.length; i += 4) {
+                  data[i] = 244;
+                  data[i + 1] = 239;
+                  data[i + 2] = 230;
+                  data[i + 3] = 255;
+                }
+                return { data };
+              },
+            };
+          },
+        };
+      },
+    } as unknown as Document;
+    try {
+      await expect(ensureLookOnMe("legs", LOOK, ON_ME_CLIENT_MS, "out")).rejects.toThrow(
+        "On you cropped to the legs — keeping the kit.",
+      );
+      expect(imageState.puts).toBe(0);
+    } finally {
+      globalThis.document = prevDocument;
+      globalThis.Image = PrevImage;
+    }
+  });
+
+  it("Try again clears a stored partial and starts at the first pass", async () => {
+    imageState.holdPartial = true;
+    await ensureLookOnMe("fresh-look", LOOK, ON_ME_TRYON_CLIENT_MS, "out", { fresh: true });
+    expect(imageState.deleted.some((key) => key.endsWith(":partial"))).toBe(true);
+    expect(imageState.deleted.some((key) => key.endsWith(":done"))).toBe(true);
+    expect(imageState.models[0]).toBe("data:image/jpeg;base64,kept:ref-photo");
+  });
+
+  it("a chain that fails on the second pass does not call the preview fallback", async () => {
+    const ai = await import("@/lib/ai");
+    const before = sent.length;
+    vi.mocked(ai.tryOnPass)
+      .mockResolvedValueOnce({ ok: true, image: "data:image/jpeg;base64,PASS1" })
+      .mockResolvedValueOnce({ ok: false, fallback: true, error: "Try-on failed." });
+    await expect(dressLook(LOOK, "out")).rejects.toThrow("Try-on failed. Tap to try again.");
+    expect(sent.length).toBe(before);
   });
 
   it("a dinner look sends the tuck text of out", async () => {

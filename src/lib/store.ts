@@ -370,7 +370,7 @@ export const useCloset = create<ClosetState>()(
       },
       removeGarment: (id) => {
         const g = get().garments.find((x) => x.id === id);
-        for (const src of [g?.imageSrc, g?.cutoutSrc, g ? imageKey(g.id, "t") : ""]) {
+        for (const src of [g?.imageSrc, g?.cutoutSrc, g ? imageKey(g.id, "t") : "", g ? imageKey(g.id, "r") : ""]) {
           if (isIdbKey(src)) void deleteImage(src).catch(() => {});
         }
         addTombstone(id);
@@ -853,7 +853,7 @@ export const useCloset = create<ClosetState>()(
         const s = get();
         const next = scrubRack(s);
         for (const id of next.purgedIds) {
-          for (const kind of ["o", "c", "t"] as const) {
+          for (const kind of ["o", "c", "t", "r"] as const) {
             void deleteImage(imageKey(id, kind)).catch(() => {});
           }
         }

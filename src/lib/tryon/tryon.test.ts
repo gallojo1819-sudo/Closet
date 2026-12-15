@@ -479,10 +479,10 @@ describe("try-on guards", () => {
     assert.equal(tryOnGuardFailure({ legs: false, extras: false, face: false }), null);
     const onMe = readFileSync(new URL("../../components/closet/on-me.tsx", import.meta.url), "utf8");
     const dress = onMe.slice(onMe.indexOf("export async function dressLook"), onMe.indexOf("export async function isLegsOnlyBody"));
-    assert.match(dress, /isLegsOnlyBody\(ran\.image\)/);
-    assert.match(dress, /inventedExtras\(ran\.image, worn\)/);
+    assert.match(dress, /isLegsOnlyBody\(image\)/);
+    assert.match(dress, /inventedExtras\(image, worn/);
     assert.match(dress, /faceDrifted\(/);
-    assert.match(dress, /tryOnGuardFailure/);
+    assert.match(dress, /refuseUnguardedTryOn/);
     const sheet = readFileSync(new URL("../../components/shell/top-bar.tsx", import.meta.url), "utf8");
     assert.ok(sheet.indexOf("acceptTryOnFile") < sheet.indexOf("putImage(REF_KEY"));
     assert.match(sheet, /setRefPhoto\(REF_KEY, backup\)/);
@@ -605,7 +605,7 @@ describe("one paid pass per garment", () => {
 
   it("charges onMePass once per call and does not retry", () => {
     const ai = readFileSync(new URL("../ai.ts", import.meta.url), "utf8");
-    const fn = ai.slice(ai.indexOf("export const onMePass"), ai.indexOf("export function parseLookLine"));
+    const fn = ai.slice(ai.indexOf("export const onMePass"), ai.indexOf("export const tryOnPass"));
     assert.equal(fn.match(/callerGate\(/g)?.length, 1);
     assert.equal(fn.match(/xaiFetch\(/g)?.length, 1);
     assert.equal(fn.includes("onMeRetryMs"), false);

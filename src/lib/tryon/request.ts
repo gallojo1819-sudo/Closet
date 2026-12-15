@@ -44,6 +44,8 @@ export type BuiltTryOnGarment = {
   slot: Exclude<TryOnSlot, "shoe">;
   image: string;
   source: TryOnSource;
+  width: number;
+  height: number;
   longEdge: number;
 };
 
@@ -134,6 +136,8 @@ export async function buildTryOnRequest(args: {
       slot: g.slot,
       image,
       source: g.source,
+      width: size.width,
+      height: size.height,
       longEdge: longEdgeOf(size.width, size.height),
     });
   }
