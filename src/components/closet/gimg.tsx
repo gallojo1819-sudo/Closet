@@ -3,7 +3,9 @@ import { requestCutout, requestThumb } from "@/lib/cloud/blobs";
 import { isCloudSrc } from "@/lib/cloud/src";
 import { backupPhotos } from "@/lib/cloud/sync";
 import { derivedCategory } from "@/lib/garment-category";
+import { coverChoiceOf } from "@/lib/clean-up";
 import { imageKey, isIdbKey } from "@/lib/images";
+import { useHasRender } from "@/lib/use-has-render";
 import { coverBytesKnown, coverHashOf, hasCleanCover } from "@/lib/plate";
 import { noteGarmentCoverBytes } from "@/lib/plate-pass";
 import { useCoverByteRev } from "@/lib/use-clean-cover";
@@ -97,34 +99,38 @@ export function GarmentImg({
 }) {
   const byteRev = useCoverByteRev();
   const clean = hasCleanCover(garment);
-  const hold = clean && !coverBytesKnown(garment);
+  const hasRender = useHasRender(garment.id);
+  const chosen = coverChoiceOf(garment) === "render" && hasRender;
+  const hold = !chosen && clean && !coverBytesKnown(garment);
   useEffect(() => {
     if (!hold) return;
     void noteGarmentCoverBytes(garment);
   }, [hold, garment, byteRev]);
-  const show = clean && !hold;
-  const fullKey = show ? garment.cutoutSrc : "";
-  const cloudSrc = show && isCloudSrc(garment.cutoutSrc) ? garment.cutoutSrc : "";
-  const thumbKey = !show
-    ? ""
-    : cloudSrc && !cloudSrc.endsWith("/o.jpg")
-      ? cloudSrc
-      : imageKey(garment.id, "t");
+  const show = chosen || (clean && !hold);
+  const fullKey = !show ? "" : chosen ? imageKey(garment.id, "r") : (garment.cutoutSrc ?? "");
+  const cloudSrc = show && !chosen && isCloudSrc(garment.cutoutSrc) ? garment.cutoutSrc : "";
+  const thumbKey =
+    !show || chosen
+      ? ""
+      : cloudSrc && !cloudSrc.endsWith("/o.jpg")
+        ? cloudSrc
+        : imageKey(garment.id, "t");
   const { near, ref: nearRef } = useNearViewport(eager);
   const { width: cssWidth, height: cssHeight, ref: boxRef } = useElementBox();
   const wantPlate = wantsFullPlate({ show, thumb, eager, near, separate, cssWidth });
-  const plateKey = wantPlate ? fullKey : "";
+  const plateKey = show && (chosen || wantPlate) ? fullKey : "";
   const thumbOnlyKey = show && thumbKey !== plateKey ? thumbKey : "";
   const plateSrc = useImageSrc(plateKey);
   const thumbSrc = useImageSrc(thumbOnlyKey);
-  const direct =
-    directPhoto(garment.cutoutSrc) || directPhoto(garment.imageSrc);
+  const direct = chosen
+    ? ""
+    : directPhoto(garment.cutoutSrc) || directPhoto(garment.imageSrc);
   const src = !show ? "" : plateSrc || thumbSrc || direct;
   const stableKey = uniformPlateKey(
     garment.id,
     derivedCategory(garment),
-    garment.cutoutSrc || thumbKey || fullKey || "",
-    coverHashOf(garment.cutoutSrc),
+    (chosen ? fullKey : garment.cutoutSrc) || thumbKey || fullKey || "",
+    coverHashOf(chosen ? fullKey : garment.cutoutSrc),
   );
   const uniform = useUniformPhoto(src, derivedCategory(garment), {
     eager,
@@ -149,7 +155,7 @@ export function GarmentImg({
 
   useEffect(() => {
     if (!show) return;
-    if (wantPlate) requestCutout(garment.id, garment.cutoutSrc);
+    if (wantPlate && !chosen) requestCutout(garment.id, garment.cutoutSrc);
     if (!thumb || plateSrc) return;
     if (eager || thumbSrc) {
       if (!thumbSrc) requestThumb(garment.id);
@@ -165,7 +171,7 @@ export function GarmentImg({
     );
     io.observe(el);
     return () => io.disconnect();
-  }, [show, garment.id, garment.cutoutSrc, thumb, eager, thumbSrc, plateSrc, wantPlate]);
+  }, [show, chosen, garment.id, garment.cutoutSrc, thumb, eager, thumbSrc, plateSrc, wantPlate]);
 
   return (
     <div

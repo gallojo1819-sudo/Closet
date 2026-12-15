@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BodyPortal } from "@/components/closet/body-portal";
 import { ColorField, MakeField, NameField, PiecePhoto, TypeTiles } from "@/components/closet/detail-fields";
+import { CleanUpControl } from "@/components/closet/clean-up-panel";
 import { OutlineJacket } from "@/components/closet/outline";
 import { Button } from "@/components/ui/button";
 import { describeCover, readAiStatus, recolorCover } from "@/lib/ai";
@@ -604,6 +605,9 @@ export function GarmentDetailSheet({
                 setView("print");
               }}
             />
+          )}
+          {!garment.demo && view !== "me" && (
+            <CleanUpControl garment={garment} originalSrc={originalSrc} />
           )}
 
         </div>
