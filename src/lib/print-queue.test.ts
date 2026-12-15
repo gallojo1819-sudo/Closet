@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { register } from "node:module";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -8,7 +9,8 @@ register(new URL("../../scripts/ts-ext.mjs", import.meta.url), {
 
 const { getSupabase } = await import("./cloud/client.ts");
 const { NEW_PIECE_NAME } = await import("./ingest.ts");
-const { enqueueTag, singleBoxHint } = await import("./print-queue.ts");
+const { enqueuePrint, enqueueTag, singleBoxHint } = await import("./print-queue.ts");
+const { cleanUpWanted, setCleanUpWanted } = await import("./clean-up.ts");
 const { persistGate } = await import("./store-persist.ts");
 const { useCloset } = await import("./store.ts");
 import type { Garment } from "./types.ts";
@@ -447,5 +449,23 @@ describe("enqueueTag", () => {
     } finally {
       useCloset.setState({ garments: prev });
     }
+  });
+});
+
+describe("enqueuePrint", () => {
+  it("with the toggle off makes no print call", async () => {
+    setCleanUpWanted(false);
+    assert.equal(cleanUpWanted(), false);
+    let calls = 0;
+    enqueuePrint("g_clean", "data:image/jpeg;base64,aa", async () => {
+      calls += 1;
+      return { printCalls: 1, offered: false, writtenKey: null };
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(calls, 0);
+    const src = readFileSync(new URL("./print-queue.ts", import.meta.url), "utf8");
+    const fn = src.slice(src.indexOf("export function enqueuePrint"), src.length);
+    assert.match(fn, /if \(!cleanUpWanted\(\)\) return/);
+    assert.ok(fn.indexOf("if (!cleanUpWanted()) return") < fn.indexOf("void run("));
   });
 });

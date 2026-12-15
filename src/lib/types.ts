@@ -107,6 +107,11 @@ export type Garment = {
   productUrl?: string;
   /** Fingerprint of the source File so a dump cannot add the same JPEG twice. */
   fileHash?: string;
+  /**
+   * Which stored picture is the cover. Absent means the photo cut-out.
+   * "render" shows the opt-in clean-up at imageKey(id, "r"). It never replaces :o or :c.
+   */
+  coverChoice?: "photo" | "render";
   archived: boolean;
   createdAt: string;
 };

@@ -9,6 +9,8 @@ import {
   COMPOSE_TEMPERATURE,
   parseCompose,
 } from "./compose";
+import { CLEANUP_FIDELITY, cleanupEditFields } from "./clean-up";
+import { runCleanupPrint } from "./auth/ai-quota";
 import { heldCleanupPrompt } from "./held-prompt";
 import { groupImageInput, parseGroupScan, type GroupScanResult } from "./group-scan";
 import { parseScanClass, type ScanClass, type ScanSlot } from "./scan";
@@ -281,12 +283,17 @@ export function finishEdit(got: EditResult): EditResult {
   return got;
 }
 
-async function imagineEdit(prompt: string, url: string): Promise<EditResult> {
+async function imagineEdit(
+  prompt: string,
+  url: string,
+  size?: { resolution: "1k"; quality: "low" },
+): Promise<EditResult> {
   if (!url) return { ok: false, error: "No image to edit." };
   const r = await xaiFetch("https://api.x.ai/v1/images/edits", {
     model: "grok-imagine-image-2.0",
     prompt,
     image: imageUrlPart(url),
+    ...(size ? { resolution: size.resolution, quality: size.quality } : {}),
   });
   if (!r.ok) return { ok: false, error: r.error };
   const got = finishEdit(await imageFromEditJson(r.json));
@@ -354,13 +361,35 @@ export const HELD_JACKET_RETRY =
 export const printGarment = createServerFn({ method: "POST" })
   .middleware([closetCaller])
   .validator(
-    (input: { image: string; held?: boolean; retry?: boolean; category?: string; noun?: string }) =>
-      input,
+    (input: {
+      image: string;
+      held?: boolean;
+      retry?: boolean;
+      category?: string;
+      noun?: string;
+      /** Opt-in Clean it up. 1K low, fidelity prompt, monthly cap. */
+      cleanup?: boolean;
+    }) => input,
   )
   .handler(async ({ data, context }): Promise<EditResult> => {
     const gate = await callerGate(context, "printGarment");
     if (!gate.ok) return { ok: false, error: gate.error };
     if (!process.env.XAI_API_KEY) return { ok: false, error: "Set XAI_API_KEY for catalog covers." };
+    if (!data.image) return { ok: false, error: "No image to edit." };
+    if (data.cleanup) {
+      const { takeQuota } = await import("./auth/closet-caller.server");
+      const { takeCleanupMonthFor } = await import("./auth/cleanup-cap.server");
+      const ctx = context as { callerId?: string | null; sbToken?: string | null } | undefined;
+      const callerId = ctx?.callerId ?? null;
+      const token = ctx?.sbToken ?? null;
+      return runCleanupPrint({
+        callerId,
+        takeDay: () => takeQuota(callerId ?? "", token, "cleanup"),
+        takeMonth: () => takeCleanupMonthFor(callerId),
+        edit: () =>
+          imagineEdit(`${PRINT_PROMPT} ${CLEANUP_FIDELITY}`, data.image, cleanupEditFields()),
+      });
+    }
     const prompt = data.held
       ? heldCleanupPrompt({
           category: data.category,
