@@ -21,6 +21,7 @@ export const AI_FN_BUCKET: Record<string, AiBucket> = {
   extractGarment: "image",
   recolorCover: "image",
   onMePreview: "image",
+  tryOnPass: "image",
   findOfficialCover: "search",
   searchOfficial: "search",
   fetchListing: "search",

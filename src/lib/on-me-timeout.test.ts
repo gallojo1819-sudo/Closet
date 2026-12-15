@@ -11,21 +11,32 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import type { Garment } from "./types.ts";
 
 const sent: { refImage: string; cutouts: string[]; pieces: string; tuck?: string }[] = [];
+const imageState = vi.hoisted(() => ({ puts: 0 }));
 
 vi.mock("@/lib/ai", () => ({
   onMePreview: vi.fn(async ({ data }: { data: (typeof sent)[number] }) => {
     sent.push(data);
     return { ok: true, image: "data:image/png;base64,AAAA" };
   }),
+  tryOnPass: vi.fn(async () => ({ ok: false, fallback: true, error: "unavailable" })),
 }));
 vi.mock("@/components/shell/top-bar", () => ({ openRefPhotoDialog: () => {} }));
 vi.mock("@/lib/images", () => ({
   getImage: async (key: string) => (key === "ref-photo" ? new Blob(["ref"]) : null),
-  putImage: async () => {},
+  putImage: async () => {
+    imageState.puts += 1;
+  },
   jpegDataUrl: async (blob: Blob, size: number, q: number) => `jpeg:${await blob.text()}:${size}:${q}`,
   blobToDataUrl: async () => "",
   dataUrlToBlob: () => new Blob([]),
   lookOnMeKey: (id: string, extra: string) => `onme:${id}:${extra}`,
+  fileFingerprint: async () => "refhash",
+  isIdbKey: (src: string) => typeof src === "string" && src.startsWith("idb:"),
+  scaleForTryOn: async (_src: unknown, kind: string) => ({
+    dataUrl: `scaled:${kind}`,
+    width: kind === "person" ? 768 : 1024,
+    height: 1024,
+  }),
 }));
 vi.mock("@/lib/plate-pass", () => ({ noteGarmentCoverBytes: async () => {} }));
 vi.mock("@/lib/cloud/cover", () => ({
@@ -111,7 +122,7 @@ describe("On me server budget", () => {
   it("onMePreview passes ONME_TIMEOUT_MS and the retry budget; every other call keeps 20 s", () => {
     const src = readFileSync(new URL("./ai.ts", import.meta.url), "utf8");
     expect(src).toMatch(/export const XAI_TIMEOUT_MS = 20000;/);
-    const fn = src.slice(src.indexOf("export const onMePreview"), src.indexOf("export function parseLookLine"));
+    const fn = src.slice(src.indexOf("export const onMePreview"), src.indexOf("function asFashnCategory"));
     expect(fn.match(/xaiFetch\(/g)).toHaveLength(2);
     expect(fn).toMatch(/\},\s*ONME_TIMEOUT_MS,\s*\);/);
     expect(fn).toMatch(/onMeRetryMs\(Date\.now\(\) - start\)/);
@@ -136,10 +147,14 @@ describe("On me server budget", () => {
   it("logs one line per call with counts and timing only", () => {
     const src = readFileSync(new URL("./ai.ts", import.meta.url), "utf8");
     const logs = src.match(/console\.info\([^\n]*\);/g) ?? [];
-    expect(logs).toHaveLength(1);
-    const line = logs[0]!;
-    expect(line).toBe('console.info("onMePreview", { images: urls.length, ms: Date.now() - start, status: r.status, retried });');
-    expect(line).not.toMatch(/data|prompt|key|bearer|json|refImage|cutouts/i);
+    expect(logs).toHaveLength(2);
+    expect(logs[0]).toBe(
+      'console.info("onMePreview", { images: urls.length, ms: Date.now() - start, status: r.status, retried });',
+    );
+    expect(logs[1]).toBe('console.info("tryOnPass", { ms: Date.now() - start, status, polled });');
+    for (const line of logs) {
+      expect(line).not.toMatch(/prompt|bearer|refImage|cutouts|model_image|garment_image|apiKey|FASHN_API_KEY/i);
+    }
   });
 });
 
@@ -167,9 +182,11 @@ describe("On me timeout copy", () => {
     expect(sheet).not.toMatch(/65_000|65000/);
     expect(ON_ME_CLIENT_MS).toBe(65_000);
     expect(onMe.match(/65_000|65000/g)).toEqual(["65_000"]);
-    expect(onMe).toMatch(/withTimeout\(dressLook\(pieces, occasion\), ON_ME_CLIENT_MS\)/);
+    expect(onMe).toMatch(/withTimeout\(dressLook\(pieces, occasion\), ms\)/);
+    expect(onMe).toMatch(/ensureLookOnMe\("onme", pieces, ON_ME_CLIENT_MS, occasion, \{ fresh \}\)/);
     expect(onMe.match(/ms = ON_ME_CLIENT_MS/g)).toHaveLength(2);
-    const run = onMe.slice(onMe.indexOf("const run = async"), onMe.indexOf("return {"));
+    const runAt = onMe.indexOf("const run = async");
+    const run = onMe.slice(runAt, onMe.indexOf("return {", runAt));
     expect(run).toMatch(/onMeErrorText\(e\.message\)/);
     expect(run).toMatch(/setBusy\(false\)/);
   });
@@ -205,6 +222,52 @@ describe("Today and Lookbook send one payload", () => {
     expect(book!.cutouts).toEqual(today!.cutouts);
     expect(book!.pieces).toBe(today!.pieces);
     expect(book!.tuck).toBe(today!.tuck);
+  });
+
+  it("a legs-only result throws the kit line and does not store the image", async () => {
+    imageState.puts = 0;
+    const prevDocument = globalThis.document;
+    const PrevImage = globalThis.Image;
+    class FakeImage {
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      set src(_value: string) {
+        queueMicrotask(() => this.onload?.());
+      }
+    }
+    globalThis.Image = FakeImage as unknown as typeof Image;
+    globalThis.document = {
+      createElement() {
+        return {
+          width: 0,
+          height: 0,
+          getContext() {
+            return {
+              drawImage() {},
+              getImageData(_x: number, _y: number, w: number, h: number) {
+                const data = new Uint8ClampedArray(w * h * 4);
+                for (let i = 0; i < data.length; i += 4) {
+                  data[i] = 244;
+                  data[i + 1] = 239;
+                  data[i + 2] = 230;
+                  data[i + 3] = 255;
+                }
+                return { data };
+              },
+            };
+          },
+        };
+      },
+    } as unknown as Document;
+    try {
+      await expect(ensureLookOnMe("legs", LOOK, ON_ME_CLIENT_MS, "out")).rejects.toThrow(
+        "On you cropped to the legs — keeping the kit.",
+      );
+      expect(imageState.puts).toBe(0);
+    } finally {
+      globalThis.document = prevDocument;
+      globalThis.Image = PrevImage;
+    }
   });
 
   it("a dinner look sends the tuck text of out", async () => {

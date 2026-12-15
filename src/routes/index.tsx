@@ -418,11 +418,7 @@ function Today() {
             </div>
           )}
           {view === "me" && cardPieces.length > 0 ? (
-            <OnMePanel
-              pieces={cardPieces}
-              occasion={occasion}
-              onUsePaper={() => setView("paper")}
-            />
+            <OnMePanel pieces={cardPieces} occasion={occasion} />
           ) : (
             <div className={cn("look-landing", landing && "is-landing")} data-today-look>
             <LookCollage

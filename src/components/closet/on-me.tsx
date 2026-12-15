@@ -1,27 +1,101 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { BodyPortal } from "@/components/closet/body-portal";
 import { openRefPhotoDialog } from "@/components/shell/top-bar";
-import { onMePreview } from "@/lib/ai";
+import { onMePreview, tryOnPass } from "@/lib/ai";
 import {
   blobToDataUrl,
   dataUrlToBlob,
+  fileFingerprint,
   getImage,
+  isIdbKey,
   jpegDataUrl,
-  lookOnMeKey,
   putImage,
+  scaleForTryOn,
 } from "@/lib/images";
 import { useCloset } from "@/lib/store";
 import type { Garment, Occasion } from "@/lib/types";
-import { cutoutsForOnYou } from "@/lib/look";
+import { cutoutsForOnYou, kitBand } from "@/lib/look";
+import { coverHashOf } from "@/lib/plate";
 import { noteGarmentCoverBytes } from "@/lib/plate-pass";
 import { coverLoadError, loadPlateCovers, liveCoverLoader } from "@/lib/cloud/cover";
 import { livePool } from "@/lib/rack";
 import { slotOf } from "@/lib/style";
 import { emptyTaste, tuckHabitIds } from "@/lib/taste";
 import { tuckDressingLines } from "@/lib/tuck";
+import {
+  applyTryOnPasses,
+  tryOnCategory,
+  refuseUnguardedTryOn,
+  shortToken,
+  tryOnCacheToken,
+  tryOnPassOrder,
+  tryOnStorageKey,
+  type TryOnSlot,
+} from "@/lib/try-on";
 
-/** Dress Joe in these exact cutouts. Never writes cutoutSrc. */
+function tryOnSlotOf(g: Garment): TryOnSlot | null {
+  const band = kitBand(g);
+  switch (band) {
+    case "bottom":
+      return "bottom";
+    case "top":
+      return "top";
+    case "jacket":
+      return "outer";
+    case "shoe":
+      return "shoe";
+    case null:
+      return null;
+    default: {
+      const neverBand: never = band;
+      return neverBand;
+    }
+  }
+}
+
+/** Ref-photo hash plus each piece's cover hash. Re-opening that tuple reads the cache. */
+export async function tryOnCacheExtra(refKey: string, pieces: Garment[]): Promise<string> {
+  await Promise.all(pieces.map((g) => noteGarmentCoverBytes(g)));
+  const refBlob = await getImage(refKey);
+  const refHash = refBlob ? await fileFingerprint(refBlob) : "noref";
+  const rows: { id: string; coverHash: string }[] = [];
+  for (const g of pieces) {
+    let coverHash = coverHashOf(g.cutoutSrc) || coverHashOf(g.imageSrc);
+    if (!coverHash && isIdbKey(g.cutoutSrc)) {
+      const blob = await getImage(g.cutoutSrc);
+      if (blob) coverHash = await fileFingerprint(blob);
+    }
+    rows.push({ id: g.id, coverHash: coverHash || shortToken(g.cutoutSrc || g.id) });
+  }
+  return tryOnCacheToken(refHash, rows);
+}
+
+export function useTryOnCacheKey(lookId: string, pieces: Garment[]): string {
+  const refPhoto = useCloset((s) => s.refPhoto);
+  const pieceKey = pieces
+    .map((p) => `${p.id}\0${p.cutoutSrc ?? ""}\0${p.imageSrc ?? ""}`)
+    .join("\n");
+  const piecesRef = useRef(pieces);
+  piecesRef.current = pieces;
+  const [key, setKey] = useState("");
+  useEffect(() => {
+    if (!refPhoto) {
+      setKey("");
+      return;
+    }
+    let live = true;
+    void tryOnCacheExtra(refPhoto, piecesRef.current).then((extra) => {
+      if (live) setKey(tryOnStorageKey(extra));
+    });
+    return () => {
+      live = false;
+    };
+  }, [lookId, refPhoto, pieceKey]);
+  return key;
+}
+
+/** Dress these cutouts. Never writes a garment photo or the reference photo. */
 export async function dressLook(
   pieces: Garment[],
   occasion?: Occasion,
@@ -68,22 +142,53 @@ export async function dressLook(
   const gurkhaLine = gurkha
     ? "NO drawstring ties at the hem. Gurkha waist. Trousers break on the shoe."
     : "";
-  const res = await onMePreview({
-    data: {
-      refImage,
-      cutouts,
-      pieces: `${list}. ONLY these garments: ${only}. Nothing else.`,
-      tuck: `${tuck} ${gurkhaLine}`.trim(),
+  const grokPayload = {
+    refImage,
+    cutouts,
+    pieces: `${list}. ONLY these garments: ${only}. Nothing else.`,
+    tuck: `${tuck} ${gurkhaLine}`.trim(),
+  };
+  const person = await scaleForTryOn(blob, "person");
+  const candidates: { g: Garment; slot: TryOnSlot; index: number }[] = [];
+  for (let i = 0; i < worn.length; i++) {
+    const g = worn[i]!;
+    const slot = tryOnSlotOf(g);
+    if (!slot) continue;
+    candidates.push({ g, slot, index: i });
+  }
+  const passes: { id: string; image: Awaited<ReturnType<typeof scaleForTryOn>>; category: ReturnType<typeof tryOnCategory> }[] = [];
+  for (const item of tryOnPassOrder(candidates)) {
+    if (item.slot === "shoe") continue;
+    const image = await scaleForTryOn(loaded.blobs[item.index]!, "garment");
+    passes.push({ id: item.g.id, image, category: tryOnCategory(item.slot, item.g.category) });
+  }
+  const tried = await applyTryOnPasses({
+    person,
+    passes,
+    pass: async (input) => {
+      try {
+        return await tryOnPass({ data: input });
+      } catch {
+        return { ok: false as const, fallback: true, error: "Try-on failed." };
+      }
     },
   });
-  if (!res.ok) throw new Error(res.error);
-  if (await isLegsOnlyBody(res.image)) {
-    throw new Error("On you cropped to the legs — keeping the kit.");
+  let image: string;
+  if (tried.ok) {
+    image = tried.image;
+  } else if (tried.fallback) {
+    const res = await onMePreview({ data: grokPayload });
+    if (!res.ok) throw new Error(res.error);
+    image = res.image;
+  } else {
+    throw new Error(tried.error);
   }
-  if (await inventedExtras(res.image, worn)) {
-    throw new Error("On you invented a garment that isn’t in the closet — keeping the kit.");
-  }
-  return res.image;
+  const reason = refuseUnguardedTryOn({
+    legsOnly: await isLegsOnlyBody(image),
+    extras: await inventedExtras(image, worn),
+  });
+  if (reason) throw new Error(reason);
+  return image;
 }
 
 /** True when the top of the plate is empty paper — a feet crop, not Joe. */
@@ -185,29 +290,34 @@ let dressQueue: Promise<unknown> = Promise.resolve();
 /** Every On you entry point gives up after this and shows ON_ME_SLOW. */
 export const ON_ME_CLIENT_MS = 65_000;
 
-function comboExtra(pieces: Garment[]): string {
-  return [...pieces.map((p) => p.id)].sort().join("|");
-}
-
-/** Cache-first On you. One Imagine per look. Card and sheet share the job. */
+/**
+ * Cache-first On you. The stored blob is keyed by the reference photo, the garment
+ * ids and the cover hashes. It is not a garment photo and not the reference photo.
+ * `fresh` skips the read so Try again renders again, then replaces only this cache entry.
+ */
 export async function ensureLookOnMe(
   lookId: string,
   pieces: Garment[],
   ms = ON_ME_CLIENT_MS,
   occasion?: Occasion,
+  opts?: { fresh?: boolean },
 ): Promise<string> {
-  const extra = comboExtra(pieces);
-  const writeKey = lookOnMeKey(lookId, extra);
-  const exact = await getImage(writeKey);
-  if (exact) return blobToDataUrl(exact);
+  void lookId;
+  const refPhoto = useCloset.getState().refPhoto;
+  const extra = refPhoto ? await tryOnCacheExtra(refPhoto, pieces) : "noref";
+  const writeKey = tryOnStorageKey(extra);
+  if (!opts?.fresh) {
+    const exact = await getImage(writeKey);
+    if (exact) return blobToDataUrl(exact);
+  }
   const pending = inflight.get(writeKey);
-  if (pending) return pending;
+  if (pending && !opts?.fresh) return pending;
   const job = (async () => {
     const image = await withTimeout(dressLook(pieces, occasion), ms);
     await putImage(writeKey, dataUrlToBlob(image));
     return image;
   })().finally(() => {
-    inflight.delete(writeKey);
+    if (inflight.get(writeKey) === job) inflight.delete(writeKey);
   });
   inflight.set(writeKey, job);
   return job;
@@ -253,19 +363,22 @@ function useOnMe(pieces: Garment[], occasion?: Occasion) {
   const [busy, setBusy] = useState(false);
   const [image, setImage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [kept, setKept] = useState(false);
 
   useEffect(() => {
     if (refPhoto) return;
     setImage(null);
+    setKept(false);
   }, [refPhoto]);
 
-  const run = async () => {
+  const run = async (fresh = false) => {
     if (!refPhoto || !pieces.length) return;
     setBusy(true);
     setError(null);
+    setKept(false);
     try {
       const plan = cutoutsForOnYou(pieces);
-      const image = await withTimeout(dressLook(pieces, occasion), ON_ME_CLIENT_MS);
+      const image = await ensureLookOnMe("onme", pieces, ON_ME_CLIENT_MS, occasion, { fresh });
       if (useCloset.getState().refPhoto !== refPhoto) return;
       setImage(image);
       if (plan.skipped) setError(`${plan.skipped} has no clean cover.`);
@@ -281,7 +394,9 @@ function useOnMe(pieces: Garment[], occasion?: Occasion) {
     busy,
     image,
     error,
+    kept,
     run,
+    keep: () => setKept(true),
     clear: () => setImage(null),
   };
 }
@@ -317,23 +432,27 @@ export function OnMeButton({ pieces }: { pieces: Garment[] }) {
           <figure className="relative z-10 w-full max-w-md bg-paper border border-hairline">
             <img src={preview.image} alt="Preview on you" className="w-full" />
             <figcaption className="micro px-3 py-2 text-ink-soft border-t border-hairline">
-              Preview drifted — paper tiles are the garment.
+              {preview.kept
+                ? "Kept on screen. Not saved over your photos."
+                : "Not saved over your photos."}
             </figcaption>
             <div className="flex gap-2 px-3 pb-3">
               <button
                 type="button"
-                disabled={preview.busy}
-                onClick={() => void preview.run()}
+                data-try-on-use
+                onClick={() => preview.keep()}
                 className="micro border border-hairline px-3 py-2 text-ink-soft hover:border-hairline-strong"
               >
-                Try again
+                Use
               </button>
               <button
                 type="button"
-                onClick={preview.clear}
-                className="micro border border-hairline px-3 py-2 text-ink-soft hover:border-hairline-strong"
+                data-try-on-again
+                disabled={preview.busy}
+                onClick={() => void preview.run(true)}
+                className="micro border border-hairline px-3 py-2 text-ink-soft hover:border-hairline-strong disabled:opacity-40"
               >
-                Use paper
+                Try again
               </button>
             </div>
           </figure>
@@ -347,11 +466,9 @@ export function OnMeButton({ pieces }: { pieces: Garment[] }) {
 /** Today's "On me" toggle view: the preview lives in the layout, not a modal. */
 export function OnMePanel({
   pieces,
-  onUsePaper,
   occasion,
 }: {
   pieces: Garment[];
-  onUsePaper?: () => void;
   occasion?: Occasion;
 }) {
   const preview = useOnMe(pieces, occasion);
@@ -400,29 +517,30 @@ export function OnMePanel({
       )}
       <p className="micro px-3 py-2 text-ink-soft border-t border-hairline">
         {preview.image
-          ? "Preview drifted — paper tiles are the garment."
+          ? preview.kept
+            ? "Kept on screen. Not saved over your photos."
+            : "Not saved over your photos."
           : "Preview — the paper tiles are the garment."}
       </p>
       {preview.image && (
         <div className="flex gap-2 px-3 pb-3">
           <button
             type="button"
+            data-try-on-use
+            onClick={() => preview.keep()}
+            className="micro border border-hairline px-3 py-2 text-ink-soft hover:border-hairline-strong"
+          >
+            Use
+          </button>
+          <button
+            type="button"
+            data-try-on-again
             disabled={preview.busy}
-            onClick={() => void preview.run()}
+            onClick={() => void preview.run(true)}
             className="micro border border-hairline px-3 py-2 text-ink-soft hover:border-hairline-strong disabled:opacity-40 inline-flex items-center gap-2"
           >
             {preview.busy && <Loader2 className="size-3 animate-spin" />}
             Try again
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              preview.clear();
-              onUsePaper?.();
-            }}
-            className="micro border border-hairline px-3 py-2 text-ink-soft hover:border-hairline-strong"
-          >
-            Use paper
           </button>
         </div>
       )}

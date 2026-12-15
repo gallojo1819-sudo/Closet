@@ -9,9 +9,10 @@ import {
   ON_ME_CLIENT_MS,
   ensureLookOnMe,
   onMeErrorText,
+  useTryOnCacheKey,
 } from "@/components/closet/on-me";
 import { WearButton } from "@/components/closet/wear-button";
-import { dataUrlToBlob, getImage, lookOnMeKey } from "@/lib/images";
+import { dataUrlToBlob, getImage } from "@/lib/images";
 import { openRefPhotoDialog } from "@/components/shell/top-bar";
 import { colorLine } from "@/lib/color";
 import { ideaTitle } from "@/lib/look-collage";
@@ -105,7 +106,7 @@ export function LookSheet({
     [ids, closetById],
   );
   const extra = comboKey(activePieces.map((p) => p.id));
-  const cacheKey = lookOnMeKey(look.id, extra);
+  const cacheKey = useTryOnCacheKey(look.id, activePieces);
   const liveSrc = useImageSrc(cacheKey);
   const cachedSrc = liveSrc;
   const [frame, setFrame] = useState<string | null>(null);
@@ -188,6 +189,7 @@ export function LookSheet({
     setDressing(false);
     let live = true;
     void (async () => {
+      if (!cacheKey) return;
       const hit = await getImage(cacheKey);
       if (!live || n !== gen.current) return;
       if (hit) {
@@ -323,9 +325,9 @@ export function LookSheet({
       }))
     : null;
 
-  const runDress = () => {
+  const runDress = (fresh = false) => {
     if (dressing) return;
-    if (painted && !dressError) {
+    if (!fresh && painted && !dressError) {
       setShowMe((v) => !v);
       return;
     }
@@ -340,6 +342,7 @@ export function LookSheet({
           piecesRef.current,
           ON_ME_CLIENT_MS,
           mapOccasion(look.occasion),
+          fresh ? { fresh: true } : undefined,
         );
         if (n !== gen.current) return;
         if (plan.skipped) setDressError(`${plan.skipped} has no clean cover.`);
@@ -463,7 +466,7 @@ export function LookSheet({
             {refPhoto ? (
               <button
                 type="button"
-                onClick={runDress}
+                onClick={() => runDress()}
                 className={cn(
                   "micro inline-flex items-center gap-2 whitespace-nowrap border px-3 py-2",
                   showMe && painted
@@ -530,6 +533,30 @@ export function LookSheet({
           ) : null}
           {dressing && <p className="micro text-ink-soft">{ON_ME_BUSY_HINT}</p>}
           {dressError && <p className="text-sm text-accent">{dressError}</p>}
+          {showMe && painted ? (
+            <div className="flex flex-col gap-2">
+              <p className="micro text-ink-soft">Not saved over your photos.</p>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  data-try-on-use
+                  onClick={() => setShowMe(true)}
+                  className="micro border border-hairline px-3 py-2 text-ink-soft hover:border-hairline-strong"
+                >
+                  Use
+                </button>
+                <button
+                  type="button"
+                  data-try-on-again
+                  disabled={dressing}
+                  onClick={() => runDress(true)}
+                  className="micro border border-hairline px-3 py-2 text-ink-soft hover:border-hairline-strong disabled:opacity-40"
+                >
+                  Try again
+                </button>
+              </div>
+            </div>
+          ) : null}
           <ul className="flex gap-2 overflow-x-auto">
             {[
               ...activePieces,

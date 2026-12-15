@@ -420,16 +420,14 @@ export const PiecePhoto = memo(function PiecePhoto({
   view,
   coverTick,
   originalSrc,
-  onUsePaper,
 }: {
   garment: Garment;
   view: "print" | "original" | "me";
   coverTick: number;
   originalSrc: string | null;
-  onUsePaper: () => void;
 }) {
   noteSheetRender("cover");
-  if (view === "me") return <OnMeBridge garment={garment} onUsePaper={onUsePaper} />;
+  if (view === "me") return <OnMeBridge garment={garment} />;
   return (
     <div className="bg-paper-deep aspect-page" style={{ viewTransitionName: `piece-${garment.id}` }}>
       <PhotoBody garment={garment} view={view} coverTick={coverTick} originalSrc={originalSrc} />
@@ -437,8 +435,8 @@ export const PiecePhoto = memo(function PiecePhoto({
   );
 });
 
-function OnMeBridge({ garment, onUsePaper }: { garment: Garment; onUsePaper: () => void }) {
-  return <OnMePanel pieces={[garment]} onUsePaper={onUsePaper} />;
+function OnMeBridge({ garment }: { garment: Garment }) {
+  return <OnMePanel pieces={[garment]} />;
 }
 
 function PhotoBody({
