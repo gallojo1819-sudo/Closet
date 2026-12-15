@@ -2,42 +2,48 @@ import { useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { BodyPortal } from "@/components/closet/body-portal";
 import { openRefPhotoDialog } from "@/components/shell/top-bar";
-import { onMePreview, tryOnPass } from "@/lib/ai";
+import { onMePass, tryOnPass } from "@/lib/ai";
+import { liveCoverLoader } from "@/lib/cloud/cover";
 import {
   blobToDataUrl,
   dataUrlToBlob,
   deleteImage,
   getImage,
-  jpegDataUrl,
   putImage,
-  scaleForTryOn,
 } from "@/lib/images";
-import { useCloset } from "@/lib/store";
-import type { Garment, Occasion } from "@/lib/types";
 import { cutoutsForOnYou, kitBand } from "@/lib/look";
 import { noteGarmentCoverBytes } from "@/lib/plate-pass";
-import { coverLoadError, loadPlateCovers, liveCoverLoader } from "@/lib/cloud/cover";
+import { missingRefPhotoMessage } from "@/lib/ref-photo-label";
 import { livePool } from "@/lib/rack";
+import { useCloset } from "@/lib/store";
 import { slotOf } from "@/lib/style";
 import { emptyTaste, tuckHabitIds } from "@/lib/taste";
 import { tryOnCacheExtra } from "@/lib/try-on-cache";
+import { blobHasAlpha, blobToDataUrl as passThroughPerson, canvasEncode, measureBlob } from "@/lib/tryon/encode";
+import { faceDrifted, inventedWhiteFromPixels, legsOnlyFromPixels } from "@/lib/tryon/guards";
+import { tryOnPassPrompt, readTryOnProfile } from "@/lib/tryon/prompt";
+import { buildTryOnRequest } from "@/lib/tryon/request";
+import { loadCleanestTryOnBlob } from "@/lib/tryon/sources";
 import { tuckDressingLines } from "@/lib/tuck";
+import type { Garment, Occasion } from "@/lib/types";
 import {
-  applyTryOnPasses,
-  tryOnCategory,
+  OUTER_PASS_PROVIDER,
   PREVIEW_SOURCE,
   TRYON_FAILED_AGAIN,
   TRYON_PRIVACY_NOTE,
   TRYON_SOURCE,
-  tryOnResultNote,
-  type DressSource,
+  TryOnPartial,
+  applyTryOnPasses,
   refuseUnguardedTryOn,
+  tryOnCategory,
   tryOnFollowup,
   tryOnPartialCountKey,
   tryOnPartialKey,
   tryOnPassOrder,
+  tryOnResultNote,
   tryOnStorageKey,
-  TryOnPartial,
+  type DressSource,
+  type TryOnPassResult,
   type TryOnSlot,
 } from "@/lib/try-on";
 
@@ -61,24 +67,24 @@ function tryOnSlotOf(g: Garment): TryOnSlot | null {
   }
 }
 
-/** Dress these cutouts. Never writes a garment photo or the reference photo. */
+/** Dress these pieces. One pass loop. The provider sits inside that loop. Never writes a garment photo. */
 export async function dressLook(
   pieces: Garment[],
   occasion?: Occasion,
   opts?: { signal?: AbortSignal; resume?: { image: string; done: number } },
-): Promise<{ image: string; source: typeof TRYON_SOURCE | typeof PREVIEW_SOURCE }> {
-  const refPhoto = useCloset.getState().refPhoto;
+): Promise<{ image: string; source: DressSource }> {
+  const state = useCloset.getState();
+  const refPhoto = state.refPhoto;
   if (!refPhoto) {
     openRefPhotoDialog();
-    throw new Error("No reference photo yet. Tap Fit · 5′8 reg up top to add one.");
+    throw new Error(missingRefPhotoMessage());
   }
   const blob = await getImage(refPhoto);
   if (!blob) {
     openRefPhotoDialog();
     throw new Error("Reference photo is missing — set it again.");
   }
-  const refImage = await jpegDataUrl(blob, 768, 0.8);
-  const allowed = new Set(livePool(useCloset.getState().garments).map((g) => g.id));
+  const allowed = new Set(livePool(state.garments).map((g) => g.id));
   const wornPieces = pieces.filter((g) => allowed.has(g.id));
   await Promise.all(wornPieces.map((piece) => noteGarmentCoverBytes(piece)));
   const plan = cutoutsForOnYou(wornPieces);
@@ -87,57 +93,114 @@ export async function dressLook(
   if (worn.length < 3) {
     throw new Error("Incomplete look — keeping the kit.");
   }
-  const loaded = await loadPlateCovers(worn, liveCoverLoader());
-  if (!loaded.ok) {
-    throw new Error(coverLoadError(loaded.name));
-  }
-  const layers: { name: string; category: string; url: string }[] = [];
-  for (let i = 0; i < worn.length; i++) {
-    const g = worn[i]!;
-    const url = await jpegDataUrl(loaded.blobs[i]!, 512, 0.8);
-    layers.push({ name: g.name, category: g.category, url });
-  }
-  const cutouts = layers.map((l) => l.url);
-  const list = layers
-    .map((l, i) => `image ${i + 2} = ${l.name} (${l.category})`)
-    .join(". ");
-  const only = layers.map((l) => l.name).join(", ");
+  const loader = liveCoverLoader();
   const tuck = tuckDressingLines(worn, occasion, tuckHabitIds(useCloset.getState().taste ?? emptyTaste()));
-  const gurkha = worn.some((g) =>
-    /gurkha/.test(`${g.subtype} ${g.notes} ${g.name}`.toLowerCase()),
-  );
-  const gurkhaLine = gurkha
-    ? "NO drawstring ties at the hem. Gurkha waist. Trousers break on the shoe."
-    : "";
-  const grokPayload = {
-    refImage,
-    cutouts,
-    pieces: `${list}. ONLY these garments: ${only}. Nothing else.`,
-    tuck: `${tuck} ${gurkhaLine}`.trim(),
-  };
-  const person = await scaleForTryOn(blob, "person");
-  const candidates: { g: Garment; slot: TryOnSlot; index: number }[] = [];
-  for (let i = 0; i < worn.length; i++) {
-    const g = worn[i]!;
+  const gurkha = worn.some((g) => /gurkha/.test(`${g.subtype} ${g.notes} ${g.name}`.toLowerCase()));
+  const gurkhaLine = gurkha ? "NO drawstring ties at the hem. Gurkha waist. Trousers break on the shoe." : "";
+  const tuckText = `${tuck} ${gurkhaLine}`.trim();
+  const profile = readTryOnProfile(state);
+  const rows: {
+    g: Garment;
+    slot: Exclude<TryOnSlot, "shoe">;
+    blob: Blob;
+    source: "render" | "cutout" | "original";
+    width: number;
+    height: number;
+    hasAlpha: boolean;
+  }[] = [];
+  for (const g of worn) {
     const slot = tryOnSlotOf(g);
-    if (!slot) continue;
-    candidates.push({ g, slot, index: i });
+    if (!slot || slot === "shoe") continue;
+    const loaded = await loadCleanestTryOnBlob(g, loader, getImage);
+    if (!loaded) throw new Error(`${g.name} has no photo to try on.`);
+    const size = await measureBlob(loaded.blob);
+    rows.push({
+      g,
+      slot,
+      blob: loaded.blob,
+      source: loaded.source,
+      width: size.width,
+      height: size.height,
+      hasAlpha: await blobHasAlpha(loaded.blob),
+    });
   }
-  const passes: { id: string; image: Awaited<ReturnType<typeof scaleForTryOn>>; category: ReturnType<typeof tryOnCategory> }[] = [];
-  for (const item of tryOnPassOrder(candidates)) {
-    if (item.slot === "shoe") continue;
-    const image = await scaleForTryOn(loaded.blobs[item.index]!, "garment");
-    passes.push({ id: item.g.id, image, category: tryOnCategory(item.slot, item.g.category) });
-  }
+  const ordered = tryOnPassOrder(rows);
+  const personSize = await measureBlob(blob);
+  const built = await buildTryOnRequest({
+    person: { blob, width: personSize.width, height: personSize.height },
+    garments: ordered.map((row) => ({
+      name: row.g.name,
+      category: row.g.category,
+      slot: row.slot,
+      blob: row.blob,
+      source: row.source,
+      width: row.width,
+      height: row.height,
+      hasAlpha: row.hasAlpha,
+    })),
+    tuck: tuckText,
+    profile,
+    encode: canvasEncode,
+    personDataUrl: passThroughPerson,
+  });
+  const passes = built.garments.map((garment, index) => {
+    const row = ordered[index]!;
+    return {
+      id: row.g.id,
+      image: { dataUrl: garment.image, width: garment.width, height: garment.height },
+      category: tryOnCategory(row.slot, row.g.category),
+      prompt: tryOnPassPrompt({
+        name: row.g.name,
+        slot: row.slot,
+        first: index === 0,
+        profile,
+        tuck: tuckText,
+      }),
+    };
+  });
+  const person = { dataUrl: built.refImage, width: built.personWidth, height: built.personHeight };
+  const promptFor = new Map(passes.map((pass) => [pass.image.dataUrl, pass.prompt]));
+  const short =
+    Math.max(person.width, person.height) < 1024 ||
+    passes.some((pass) => Math.max(pass.image.width, pass.image.height) < 1024);
+  const choice = { grok: OUTER_PASS_PROVIDER === "grok" || short, dedicated: 0 };
   const resume = opts?.resume;
   const resumed = Boolean(resume && resume.done > 0);
   const remaining = resumed ? passes.slice(resume!.done) : passes;
-  const startPerson = resumed
-    ? { dataUrl: resume!.image, width: person.width, height: person.height }
-    : person;
+  const startPerson = resumed ? { dataUrl: resume!.image, width: person.width, height: person.height } : person;
   const ownedCtrl = opts?.signal ? null : new AbortController();
   const signal = opts?.signal ?? ownedCtrl!.signal;
   const ownedTimer = ownedCtrl ? setTimeout(() => ownedCtrl.abort(), ON_ME_TRYON_CLIENT_MS) : undefined;
+  const onePass = async (input: {
+    modelImage: string;
+    garmentImage: string;
+    category: string;
+  }): Promise<TryOnPassResult> => {
+    if (!choice.grok) {
+      let dedicated: TryOnPassResult;
+      try {
+        dedicated = await tryOnPass({ data: input });
+      } catch {
+        dedicated = { ok: false, fallback: true, error: "Try-on failed." };
+      }
+      if (dedicated.ok) {
+        choice.dedicated += 1;
+        return dedicated;
+      }
+      if (!(dedicated.fallback && choice.dedicated === 0)) return dedicated;
+      choice.grok = true;
+    }
+    const prompt = promptFor.get(input.garmentImage) ?? tryOnPassPrompt({ name: "the garment", slot: "top", first: false });
+    try {
+      const grok = await onMePass({
+        data: { personImage: input.modelImage, garmentImage: input.garmentImage, prompt },
+      });
+      if (!grok.ok) return { ok: false, fallback: false, error: grok.error };
+      return { ok: true, image: grok.image };
+    } catch {
+      return { ok: false, fallback: false, error: "Preview failed." };
+    }
+  };
   try {
     const tried = await applyTryOnPasses({
       person: startPerson,
@@ -145,35 +208,31 @@ export async function dressLook(
       signal,
       alreadySucceeded: resumed ? resume!.done : 0,
       trustPerson: resumed,
-      pass: async (input) => {
-        try {
-          return await tryOnPass({ data: input });
-        } catch {
-          return { ok: false as const, fallback: true, error: "Try-on failed." };
-        }
-      },
+      allowShortEdges: choice.grok,
+      pass: onePass,
     });
     const follow = tryOnFollowup(tried);
     let image: string;
-    let fromTryOn = false;
-    if (follow === "keep" && tried.image) {
-      image = tried.image;
-      fromTryOn = true;
-    } else if (follow === "stop") {
-      const partial =
-        tried.succeeded > 0 && tried.image ? { image: tried.image, done: tried.succeeded } : null;
-      throw new TryOnPartial(tried.aborted ? "timeout" : TRYON_FAILED_AGAIN, partial);
-    } else if (signal.aborted) {
-      throw new TryOnPartial("timeout", null);
-    } else {
-      const res = await withTimeout(onMePreview({ data: grokPayload }), ON_ME_CLIENT_MS);
-      if (!res.ok) throw new Error(res.error);
-      image = res.image;
+    const fromTryOn = Boolean(tried.ok && !choice.grok);
+    const partial = tried.succeeded > 0 && tried.image ? { image: tried.image, done: tried.succeeded } : null;
+    switch (follow) {
+      case "keep":
+        if (!tried.image) throw new TryOnPartial(TRYON_FAILED_AGAIN, partial);
+        image = tried.image;
+        break;
+      case "stop":
+      case "grok":
+        throw new TryOnPartial(tried.aborted || signal.aborted ? "timeout" : TRYON_FAILED_AGAIN, partial);
+      default: {
+        const unreachable: never = follow;
+        throw new TryOnPartial(unreachable, null);
+      }
     }
-    const reason = refuseUnguardedTryOn({
-      legsOnly: await isLegsOnlyBody(image),
-      extras: await inventedExtras(image, worn, { fromTryOn }),
-    });
+    const legs = await isLegsOnlyBody(image);
+    const extras = await inventedExtras(image, worn, { fromTryOn });
+    const reason =
+      refuseUnguardedTryOn({ legsOnly: legs, extras }) ??
+      ((await faceDrifted(person.dataUrl, image)) ? "On you changed the face — keeping the kit." : null);
     if (reason) throw new Error(reason);
     return { image, source: fromTryOn ? TRYON_SOURCE : PREVIEW_SOURCE };
   } finally {
@@ -200,17 +259,7 @@ export async function isLegsOnlyBody(dataUrl: string): Promise<boolean> {
     if (!ctx) return false;
     ctx.drawImage(img, 0, 0, w, h);
     const data = ctx.getImageData(0, 0, w, Math.max(1, Math.round(h * 0.2))).data;
-    let person = 0;
-    const n = data.length / 4;
-    for (let i = 0; i < data.length; i += 4) {
-      const r = data[i]!;
-      const g = data[i + 1]!;
-      const b = data[i + 2]!;
-      const paper = Math.abs(r - 244) < 28 && Math.abs(g - 239) < 28 && Math.abs(b - 230) < 28;
-      const white = r > 232 && g > 232 && b > 228;
-      if (!paper && !white) person += 1;
-    }
-    return n > 0 && person / n < 0.03;
+    return legsOnlyFromPixels(data);
   } catch {
     return false;
   }
@@ -250,36 +299,10 @@ export async function inventedExtras(
     ctx.drawImage(img, 0, 0, w, h);
     const y0 = Math.round(h * 0.78);
     const data = ctx.getImageData(0, y0, w, h - y0).data;
-    let white = 0;
-    const n = data.length / 4;
-    for (let i = 0; i < data.length; i += 4) {
-      const r = data[i]!;
-      const g = data[i + 1]!;
-      const b = data[i + 2]!;
-      const paper = Math.abs(r - 244) < 28 && Math.abs(g - 239) < 28 && Math.abs(b - 230) < 28;
-      if (paper) continue;
-      if (r > 220 && g > 220 && b > 210) white += 1;
-    }
-    return n > 0 && white / n > 0.22;
+    return inventedWhiteFromPixels(data);
   } catch {
     return false;
   }
-}
-
-function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const t = window.setTimeout(() => reject(new Error("timeout")), ms);
-    p.then(
-      (v) => {
-        window.clearTimeout(t);
-        resolve(v);
-      },
-      (e) => {
-        window.clearTimeout(t);
-        reject(e);
-      },
-    );
-  });
 }
 
 const inflight = new Map<string, Promise<{ image: string; source: DressSource }>>();
@@ -398,7 +421,7 @@ export function onMeErrorText(msg: string): string {
   return slow ? ON_ME_SLOW : msg;
 }
 
-const NO_REF = "No reference photo yet. Tap Fit · 5′8 reg up top to add one.";
+const NO_REF = missingRefPhotoMessage();
 
 function useOnMe(pieces: Garment[], occasion?: Occasion) {
   const refPhoto = useCloset((s) => s.refPhoto);

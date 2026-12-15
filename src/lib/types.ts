@@ -110,6 +110,7 @@ export type Garment = {
   /**
    * Which stored picture is the cover. Absent means the photo cut-out.
    * "render" shows the opt-in clean-up at imageKey(id, "r"). It never replaces :o or :c.
+   * Optional on old rows. Try-on only reads it.
    */
   coverChoice?: "photo" | "render";
   archived: boolean;

@@ -62,6 +62,13 @@ describe("photo picker: take or choose", () => {
     expect(markup).toContain(`>${TAKE_PHOTO_LABEL}</button>`);
     expect(markup).toContain(`>${CHOOSE_PHOTOS_LABEL}</button>`);
     expect(markup).toContain("Add photo");
+    expect(markup).toContain("Your try-on photo");
+    expect(markup).toContain("Plain wall");
+    expect(markup).toContain("Even light");
+    expect(markup).toContain("Fitted clothes");
+    expect(markup).toContain("Front-facing");
+    expect(markup).toContain("Head near the top. Feet near the bottom. Arms slightly away.");
+    expect(markup).toContain("data-try-on-guide");
     expect(markup).toContain("It never leaves this browser");
   });
 

@@ -71,7 +71,7 @@ if (!/No reference photo yet/i.test(await page.textContent("body"))) fail("on-me
 else ok("on me gated without reference photo");
 
 // set a reference photo via the TopBar chip dialog (synthetic full-body shot)
-await page.getByRole("button", { name: /Fit · 5′8 reg/ }).click();
+await page.getByRole("button", { name: /Try-on photo/ }).click();
 await page.waitForTimeout(300);
 const chooserPromise = page.waitForEvent("filechooser");
 await page.getByRole("button", { name: "Choose photo" }).click();

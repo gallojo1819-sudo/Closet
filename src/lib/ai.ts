@@ -19,7 +19,8 @@ import { askStylistCore, phasesLine, type ChatFn, type StylistAskResult } from "
 import type { TasteMemory } from "./taste";
 import { parseFit } from "./fit-tag";
 import type { Category, Garment, GarmentFit } from "./types";
-import { ONME_TIMEOUT_MS, SERVER_DEADLINE_MS, onMeDownloadMs, onMeRetryMs } from "./ai-budget";
+import { ONME_TIMEOUT_MS, SERVER_DEADLINE_MS, onMeDownloadMs } from "./ai-budget";
+import { IMAGINE_EDIT_URL, imagineEditBody } from "./tryon/model";
 import { runFashnPass, type FashnCategory, type TryOnPassResult } from "./try-on";
 
 export type TagResult = {
@@ -577,57 +578,34 @@ If you leave hanging ties, you failed.`,
 export const onMePreview = createServerFn({ method: "POST" })
   .middleware([closetCaller])
   .validator((input: { refImage: string; cutouts: string[]; pieces: string; tuck?: string }) => input)
-  .handler(async ({ data, context }): Promise<EditResult> => {
-    const start = Date.now();
+  .handler(async ({ context }): Promise<EditResult> => {
     const gate = await callerGate(context, "onMePreview");
     if (!gate.ok) return { ok: false, error: gate.error };
+    /* The chain is one onMePass per garment. This entry does not edit. */
+    return { ok: false, error: "Preview dresses one garment at a time." };
+  });
+
+/** One garment on the current person image. The client chains passes. One quota unit, no retry. */
+export const onMePass = createServerFn({ method: "POST" })
+  .middleware([closetCaller])
+  .validator((input: { personImage: string; garmentImage: string; prompt: string }) => input)
+  .handler(async ({ data, context }): Promise<EditResult> => {
+    const start = Date.now();
+    const gate = await callerGate(context, "onMePass");
+    if (!gate.ok) return { ok: false, error: gate.error };
     if (!process.env.XAI_API_KEY) return { ok: false, error: "Preview needs XAI_API_KEY on the server." };
-    if (!data.refImage) return { ok: false, error: "No reference photo." };
-    const prompt = `Image 1 is THIS man. Same face, hair, beard or none. Forbidden: stock campaign model, different man.
-Images 2+ are the ONLY garments that exist. Wear exactly those plates — nothing else.
-FORBIDDEN unless it is in images 2+: a white shirt, white mules, khaki oxford, extra shoes, a second pair of footwear, any invented knit.
-If image 2 is a cream varsity, dress THAT cream varsity — not a khaki shirt.
-One top, one bottom, one pair of shoes, optional one jacket from the plates. Never extra layers.
-Do NOT copy elbow patches, arm stripes, a collar, a placket, or hardware from garment A onto garment B.
-If no blazer/jacket image was sent, he is NOT wearing a blazer.
-Keep his face, hair, beard or none, skin, 5′8 regular body. Hands EMPTY. Full-body editorial, plain studio #F4EFE6. No text.
-${data.pieces}
-${data.tuck ?? ""}`;
-    const urls = [data.refImage, ...data.cutouts.slice(0, 4)].filter(Boolean);
-    const images = urls.map(imageUrlPart);
-    let r = await xaiFetch(
-      "https://api.x.ai/v1/images/edits",
-      {
-        model: "grok-imagine-image-2.0",
-        prompt,
-        images,
-      },
+    if (!data.personImage || !data.garmentImage) return { ok: false, error: "No photo to dress." };
+    const r = await xaiFetch(
+      IMAGINE_EDIT_URL,
+      imagineEditBody(data.prompt, data.personImage, data.garmentImage),
       ONME_TIMEOUT_MS,
     );
-    let retried = false;
-    /* The 422 retry gets only what is left of the server budget, and none when too little is. */
-    const retryMs = !r.ok && r.status === 422 ? onMeRetryMs(Date.now() - start) : null;
-    if (retryMs !== null) {
-      retried = true;
-      r = await xaiFetch(
-        "https://api.x.ai/v1/images/edits",
-        {
-          model: "grok-imagine-image-2.0",
-          prompt,
-          images: urls,
-        },
-        retryMs,
-      );
-    }
-    /* One line per call: counts and timing only, never the images, prompt or key. */
-    const done = (res: EditResult): EditResult => {
-      console.info("onMePreview", { images: urls.length, ms: Date.now() - start, status: r.status, retried });
-      return res;
-    };
-    if (!r.ok) return done({ ok: false, error: r.error });
+    /* One line per pass: timing only, never the images, prompt or key. */
+    console.info("onMePass", { ms: Date.now() - start, status: r.status });
+    if (!r.ok) return { ok: false, error: r.error };
     const got = finishEdit(await imageFromEditJson(r.json, onMeDownloadMs(Date.now() - start)));
-    if (!got.ok) return done({ ok: false, error: got.error });
-    return done(got);
+    if (!got.ok) return { ok: false, error: got.error };
+    return got;
   });
 
 function asFashnCategory(value: string): FashnCategory | null {

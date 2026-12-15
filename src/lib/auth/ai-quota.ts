@@ -26,6 +26,7 @@ export const AI_FN_BUCKET: Record<string, AiBucket> = {
   recolorCover: "image",
   onMePreview: "image",
   tryOnPass: "tryon",
+  onMePass: "tryon",
   findOfficialCover: "search",
   searchOfficial: "search",
   fetchListing: "search",
@@ -41,7 +42,7 @@ const DEFAULT_LIMITS: Record<AiBucket, AiLimit> = {
   vision: { hour: 300, day: 1500 },
   image: { hour: 150, day: 600 },
   search: { hour: 100, day: 400 },
-  /* One dedicated try-on pass is one unit. A three-piece look is three. */
+  /* One garment pass is one unit, dedicated or grok. A three-piece look is three. */
   tryon: { hour: 30, day: 90 },
   /* One photo check or one look ask is one unit. 20 a day, shared, is the approved cap. */
   outfit_check: { hour: 20, day: 20 },

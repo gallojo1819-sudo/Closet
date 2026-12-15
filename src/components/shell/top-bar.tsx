@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useRouterState } from "@tanstack/react-router";
+import { BodyPortal } from "@/components/closet/body-portal";
 import { AccountChip } from "@/components/shell/account-chip";
+import { TryOnGuide } from "@/components/shell/try-on-guide";
 import { PhotoSourceInputs } from "@/components/ui/photo-source";
 import { CHOOSE_PHOTOS_LABEL, TAKE_PHOTO_LABEL } from "@/lib/camera";
 import { useAccount } from "@/lib/cloud/account";
 import { compressRefBackup, putImage, refImageKey } from "@/lib/images";
-import { refPhotoLabel } from "@/lib/ref-photo-label";
+import { refPhotoLabel, TRYON_PHOTO_BUTTON, TRYON_PHOTO_TITLE } from "@/lib/ref-photo-label";
 import { useCloset } from "@/lib/store";
+import { acceptTryOnFile, acceptTryOnRgba, rgbaFromCanvas } from "@/lib/tryon/encode";
 import { useImageSrc } from "@/lib/use-image";
 import { cn } from "@/lib/utils";
 
@@ -20,9 +23,11 @@ const NAV = [
 const REF_KEY = refImageKey();
 const SAVE_ERR = "Could not save that photo.";
 
+const TIPS = ["Plain wall", "Even light", "Fitted clothes", "Front-facing"];
+
 const refDialogOpeners = new Set<(open: boolean) => void>();
 
-/** Open the On-me reference dialog from Today (or anywhere TopBar is mounted). */
+/** Open the try-on photo sheet from Today (or anywhere TopBar is mounted). */
 export function openRefPhotoDialog() {
   for (const setOpen of refDialogOpeners) setOpen(true);
 }
@@ -46,53 +51,55 @@ function imageFromClipboard(e: ClipboardEvent): File | undefined {
   }
 }
 
-async function fileToJpegBlob(file: File): Promise<Blob> {
-  const dataUrl = await new Promise<string>((resolve, reject) => {
-    const r = new FileReader();
-    r.onload = () => resolve(String(r.result));
-    r.onerror = () => reject(new Error("read"));
-    r.readAsDataURL(file);
-  });
-  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-    const el = new Image();
-    el.onload = () => resolve(el);
-    el.onerror = () => reject(new Error("load"));
-    el.src = dataUrl;
-  });
-  const scale = Math.min(1, 1200 / Math.max(img.naturalWidth, img.naturalHeight));
-  const c = document.createElement("canvas");
-  c.width = Math.max(1, Math.round(img.naturalWidth * scale));
-  c.height = Math.max(1, Math.round(img.naturalHeight * scale));
-  const ctx = c.getContext("2d");
-  if (!ctx) throw new Error("canvas");
-  ctx.drawImage(img, 0, 0, c.width, c.height);
-  const blob = await new Promise<Blob>((resolve, reject) => {
-    c.toBlob(
-      (b) => (b ? resolve(b) : reject(new Error("blob"))),
-      "image/jpeg",
-      0.85,
-    );
-  });
-  return blob;
-}
-
-/** The On-me sheet. Exported for the picker test; TopBar is the only mount. */
+/** The try-on photo sheet. Exported for the picker test; TopBar is the only mount. */
 export function RefPhotoDialog({ onClose }: { onClose: () => void }) {
   const refPhoto = useCloset((s) => s.refPhoto);
   const setRefPhoto = useCloset((s) => s.setRefPhoto);
   const src = useImageSrc(refPhoto);
   const camRef = useRef<HTMLInputElement>(null);
   const libRef = useRef<HTMLInputElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const [live, setLive] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [justSaved, setJustSaved] = useState<string | null>(null);
   const shown = justSaved || src;
 
+  const stopCamera = useCallback(() => {
+    streamRef.current?.getTracks().forEach((track) => track.stop());
+    streamRef.current = null;
+    setLive(false);
+  }, []);
+
   useEffect(() => {
     return () => {
+      streamRef.current?.getTracks().forEach((track) => track.stop());
       if (justSaved) URL.revokeObjectURL(justSaved);
     };
   }, [justSaved]);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    const stream = streamRef.current;
+    if (!live || !video || !stream) return;
+    video.srcObject = stream;
+    void video.play().catch(() => {});
+  }, [live]);
+
+  const saveBlob = useCallback(
+    async (blob: Blob) => {
+      const backup = await compressRefBackup(blob);
+      await putImage(REF_KEY, blob);
+      setRefPhoto(REF_KEY, backup);
+      setJustSaved((prev) => {
+        if (prev) URL.revokeObjectURL(prev);
+        return URL.createObjectURL(blob);
+      });
+      stopCamera();
+    },
+    [setRefPhoto, stopCamera],
+  );
 
   const onFile = useCallback(
     async (file: File | undefined) => {
@@ -104,22 +111,68 @@ export function RefPhotoDialog({ onClose }: { onClose: () => void }) {
       setBusy(true);
       setError(null);
       try {
-        const blob = await fileToJpegBlob(file);
-        const backup = await compressRefBackup(blob);
-        await putImage(REF_KEY, blob);
-        setRefPhoto(REF_KEY, backup);
-        setJustSaved((prev) => {
-          if (prev) URL.revokeObjectURL(prev);
-          return URL.createObjectURL(blob);
-        });
+        const prepared = await acceptTryOnFile(file);
+        if (!prepared.ok) {
+          setError(prepared.fix);
+          return;
+        }
+        await saveBlob(prepared.blob);
       } catch {
         setError(SAVE_ERR);
       } finally {
         setBusy(false);
       }
     },
-    [setRefPhoto],
+    [saveBlob],
   );
+
+  const startCamera = useCallback(async () => {
+    setError(null);
+    if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
+      camRef.current?.click();
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: { facingMode: "user", width: { ideal: 1536 }, height: { ideal: 2048 } },
+      });
+      streamRef.current = stream;
+      setLive(true);
+    } catch {
+      camRef.current?.click();
+    }
+  }, []);
+
+  const captureFrame = useCallback(async () => {
+    const video = videoRef.current;
+    if (!video || video.videoWidth < 2) {
+      setError(SAVE_ERR);
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const canvas = document.createElement("canvas");
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw new Error("canvas");
+      ctx.drawImage(video, 0, 0);
+      const rgba = rgbaFromCanvas(canvas);
+      if (!rgba) throw new Error("rgba");
+      const prepared = await acceptTryOnRgba(rgba);
+      if (!prepared.ok) {
+        setError(prepared.fix);
+        return;
+      }
+      await saveBlob(prepared.blob);
+    } catch {
+      setError(SAVE_ERR);
+    } finally {
+      setBusy(false);
+    }
+  }, [saveBlob]);
 
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
@@ -133,7 +186,7 @@ export function RefPhotoDialog({ onClose }: { onClose: () => void }) {
   }, [onFile]);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center px-4">
+    <div className="fixed inset-0 z-[60] flex items-center justify-center px-4">
       <button
         type="button"
         className="absolute inset-0 bg-ink/40"
@@ -141,7 +194,7 @@ export function RefPhotoDialog({ onClose }: { onClose: () => void }) {
         onClick={onClose}
       />
       <div
-        className="relative z-10 w-full max-w-sm bg-paper border border-hairline p-6"
+        className="relative z-10 w-full max-w-sm max-h-[calc(100dvh-2rem)] overflow-y-auto bg-paper border border-hairline p-5"
         onDragOver={(e) => {
           e.preventDefault();
           e.stopPropagation();
@@ -152,42 +205,71 @@ export function RefPhotoDialog({ onClose }: { onClose: () => void }) {
           void onFile(firstImageFile(e.dataTransfer.files));
         }}
       >
-        <p className="micro text-ink-soft">On me · reference</p>
-        <h2 className="mt-1 font-editorial text-2xl tracking-tight">
-          One photo of you. 5′8, regular.
-        </h2>
+        <p className="micro text-ink-soft">Try-on</p>
+        <h2 className="mt-1 font-editorial text-2xl tracking-tight">{TRYON_PHOTO_TITLE}</h2>
         <p className="mt-2 text-sm text-ink-soft">
-          Full body, plain background. Take a photo, choose one from your
-          library, drop one here, or paste (Ctrl+V). It never leaves this
-          browser — the preview dresses this man, not a stranger.
+          Full body, front-facing, against a plain wall in even light, in fitted
+          clothes. It never leaves this browser.
         </p>
-        {shown ? (
-          <img
-            src={shown}
-            alt="Your reference photo"
-            className="mt-4 w-full aspect-[3/4] object-cover border border-hairline"
-          />
-        ) : (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => libRef.current?.click()}
-            className="mt-4 w-full aspect-[3/4] border border-dashed border-hairline-strong text-sm text-ink-soft"
-          >
-            Drop or paste a full-body photo
-          </button>
+        <ul className="mt-3 flex flex-wrap gap-x-3 gap-y-1 micro text-ink-soft">
+          {TIPS.map((tip) => (
+            <li key={tip}>{tip}</li>
+          ))}
+        </ul>
+        <div className="relative mt-4 w-full aspect-[3/4] max-h-[42dvh] border border-hairline overflow-hidden bg-paper-deep">
+          {live ? (
+            <video
+              ref={videoRef}
+              autoPlay
+              playsInline
+              muted
+              className="h-full w-full object-cover"
+            />
+          ) : shown ? (
+            <img
+              src={shown}
+              alt="Your try-on photo"
+              className="h-full w-full object-cover"
+            />
+          ) : (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => libRef.current?.click()}
+              className="h-full w-full text-sm text-ink-soft"
+            >
+              Drop or paste a full-body photo
+            </button>
+          )}
+          {(live || !shown) && <TryOnGuide />}
+        </div>
+        {(live || !shown) && (
+          <p className="mt-2 text-center micro text-ink-soft">
+            Head near the top. Feet near the bottom. Arms slightly away.
+          </p>
         )}
         {error && <p className="mt-3 micro text-accent">{error}</p>}
         <p className="mt-5 micro text-ink-soft">{refPhotoLabel({ busy, shown })}</p>
         <div className="mt-2 flex flex-wrap gap-2">
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => camRef.current?.click()}
-            className="h-10 bg-accent px-4 text-sm text-paper disabled:opacity-40"
-          >
-            {TAKE_PHOTO_LABEL}
-          </button>
+          {live ? (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void captureFrame()}
+              className="h-10 bg-accent px-4 text-sm text-paper disabled:opacity-40"
+            >
+              Capture
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void startCamera()}
+              className="h-10 bg-accent px-4 text-sm text-paper disabled:opacity-40"
+            >
+              {TAKE_PHOTO_LABEL}
+            </button>
+          )}
           <button
             type="button"
             disabled={busy}
@@ -196,6 +278,15 @@ export function RefPhotoDialog({ onClose }: { onClose: () => void }) {
           >
             {CHOOSE_PHOTOS_LABEL}
           </button>
+          {live && (
+            <button
+              type="button"
+              onClick={stopCamera}
+              className="h-10 border border-hairline px-4 text-sm text-ink-soft"
+            >
+              Cancel
+            </button>
+          )}
           {refPhoto && (
             <button
               type="button"
@@ -282,14 +373,14 @@ export function TopBar() {
           <button
             type="button"
             onClick={() => setRefOpen(true)}
-            title={refPhoto ? "Reference photo set" : "Set your reference photo"}
+            title={refPhoto ? "Try-on photo set" : "Set your try-on photo"}
             className={cn(
               "micro shrink-0 border px-2 py-1",
               "border-hairline text-ink-soft",
               !refPhoto && "border-dashed",
             )}
           >
-            Fit · 5′8 reg
+            {TRYON_PHOTO_BUTTON}
           </button>
           {sample ? (
             <button
@@ -314,7 +405,11 @@ export function TopBar() {
           ) : null}
         </div>
       </div>
-      {refOpen && <RefPhotoDialog onClose={() => setRefOpen(false)} />}
+      {refOpen && (
+        <BodyPortal>
+          <RefPhotoDialog onClose={() => setRefOpen(false)} />
+        </BodyPortal>
+      )}
     </header>
   );
 }

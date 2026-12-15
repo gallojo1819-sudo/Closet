@@ -309,6 +309,11 @@ export async function applyTryOnPasses(args: {
   alreadySucceeded?: number;
   /** A resumed image is a previous output, not a freshly scaled photo. */
   trustPerson?: boolean;
+  /**
+   * The grok pass accepts a still the dedicated pass would refuse for size.
+   * Dedicated calls keep the 1024 floor.
+   */
+  allowShortEdges?: boolean;
 }): Promise<TryOnChain> {
   const already = args.alreadySucceeded ?? 0;
   if (!args.passes.length) {
@@ -317,10 +322,10 @@ export async function applyTryOnPasses(args: {
     }
     return { ok: false, fallback: true, aborted: false, succeeded: 0, calls: 0, error: "Try-on is unavailable." };
   }
-  if (!args.trustPerson && !edgesReady(args.person, args.passes)) {
+  if (!args.allowShortEdges && !args.trustPerson && !edgesReady(args.person, args.passes)) {
     return { ok: false, fallback: already === 0, aborted: false, succeeded: already, calls: 0, error: "Try-on is unavailable.", image: already ? args.person.dataUrl : undefined };
   }
-  if (args.trustPerson && args.passes.some((pass) => longEdge(pass.image) < TRYON_MIN_EDGE)) {
+  if (!args.allowShortEdges && args.trustPerson && args.passes.some((pass) => longEdge(pass.image) < TRYON_MIN_EDGE)) {
     return { ok: false, fallback: false, aborted: false, succeeded: already, calls: 0, error: "Try-on is unavailable.", image: args.person.dataUrl };
   }
   let modelImage = args.person.dataUrl;

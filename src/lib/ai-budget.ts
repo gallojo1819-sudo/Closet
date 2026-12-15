@@ -16,7 +16,7 @@ export const MIN_MODEL_MS = 2000;
 /** One phase of an ask, with the milliseconds it took. For the dev log and the timing test. */
 export type AskPhase = { phase: string; ms: number };
 
-/** One On me image edit (ref photo + up to four cutouts) may take this long. Other xAI calls keep XAI_TIMEOUT_MS. */
+/** One On me image edit may take this long. Other xAI calls keep XAI_TIMEOUT_MS. A multi-pass try-on shares the budget via onMePassMs. */
 export const ONME_TIMEOUT_MS = 50000;
 /** The whole On me server call, both edits if any: under the 60 s function limit. */
 export const ONME_SERVER_BUDGET_MS = 55000;
@@ -35,6 +35,16 @@ export const ONME_DOWNLOAD_DEADLINE_MS = 58000;
 /** Milliseconds left for the result download: whatever remains before 58 s, never under 1 s. */
 export function onMeDownloadMs(elapsedMs: number): number {
   return Math.max(1000, ONME_DOWNLOAD_DEADLINE_MS - elapsedMs);
+}
+
+/**
+ * One pass of a multi-garment try-on. A share of the 55 s budget,
+ * never above the 50 s single-edit cap, never under 1 s.
+ */
+export function onMePassMs(elapsedMs: number, passesLeft: number): number {
+  const left = ONME_SERVER_BUDGET_MS - elapsedMs;
+  const share = Math.floor(left / Math.max(1, passesLeft));
+  return Math.min(ONME_TIMEOUT_MS, Math.max(1000, share));
 }
 
 /** The whole outfit-check server call (one vision call, then the text loop), under the 60 s function limit. */
