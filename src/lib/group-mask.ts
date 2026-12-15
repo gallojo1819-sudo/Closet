@@ -5,9 +5,6 @@ export const GROUP_PAD = 0.04;
 /** Paint is skipped when the other garments cover more than this of the piece. */
 export const GROUP_OVERLAP_SKIP = 0.25;
 
-/** A patterned sheet feathers the painted edge by this many pixels. */
-export const GROUP_FEATHER_PX = 3;
-
 export type Rgb = { r: number; g: number; b: number };
 
 export type BedspreadSample = { colour: Rgb; patterned: boolean };
@@ -119,12 +116,9 @@ export function cropRect(src: Uint8ClampedArray, width: number, height: number, 
   return { data, width: cw, height: ch };
 }
 
-function blend(orig: number, colour: number, t: number): number {
-  return Math.round(orig * (1 - t) + colour * t);
-}
-
 /**
  * Paint other garments only where they fall outside this piece's own box.
+ * A patterned sheet (mad > 12) is not painted. The plain crop goes to the matte.
  * The buffer is already the padded crop, not the whole frame.
  */
 export function maskOnCrop(opts: {
@@ -143,8 +137,8 @@ export function maskOnCrop(opts: {
   bedspread: BedspreadSample;
 }): Uint8ClampedArray {
   const out = opts.data.slice();
+  if (opts.bedspread.patterned) return out;
   if (!paintNeighbours(opts.mine, opts.others, opts.overlaps)) return out;
-  const paint = new Uint8Array(opts.width * opts.height);
   const { colour } = opts.bedspread;
   for (let y = 0; y < opts.height; y++) {
     for (let x = 0; x < opts.width; x++) {
@@ -152,33 +146,10 @@ export function maskOnCrop(opts: {
       const v = (opts.sy + (y + 0.5) * (opts.sh / opts.height)) / opts.frameH;
       if (pointIn(u, v, opts.mine)) continue;
       if (!opts.others.some((box) => pointIn(u, v, box))) continue;
-      paint[y * opts.width + x] = 1;
-    }
-  }
-  const feather = opts.bedspread.patterned ? GROUP_FEATHER_PX : 0;
-  for (let y = 0; y < opts.height; y++) {
-    for (let x = 0; x < opts.width; x++) {
-      const p = y * opts.width + x;
-      if (!paint[p]) continue;
-      let t = 1;
-      if (feather > 0) {
-        let dist = feather;
-        for (let dy = -feather; dy <= feather; dy++) {
-          for (let dx = -feather; dx <= feather; dx++) {
-            const nx = x + dx;
-            const ny = y + dy;
-            const outside =
-              nx < 0 || ny < 0 || nx >= opts.width || ny >= opts.height || !paint[ny * opts.width + nx];
-            if (!outside) continue;
-            dist = Math.min(dist, Math.max(Math.abs(dx), Math.abs(dy)));
-          }
-        }
-        t = dist / feather;
-      }
-      const i = p * 4;
-      out[i] = blend(out[i]!, colour.r, t);
-      out[i + 1] = blend(out[i + 1]!, colour.g, t);
-      out[i + 2] = blend(out[i + 2]!, colour.b, t);
+      const i = (y * opts.width + x) * 4;
+      out[i] = colour.r;
+      out[i + 1] = colour.g;
+      out[i + 2] = colour.b;
       out[i + 3] = 255;
     }
   }

@@ -130,7 +130,7 @@ function countColour(buf: Uint8ClampedArray, colour: Rgb): number {
 }
 
 describe("overlap mask", () => {
-  it("does not erase more than 5% of this piece when a neighbour overlaps", () => {
+  it("paints no pixels when the sheet is patterned", () => {
     const frameW = 200;
     const frameH = 200;
     const mine = { x: 0.1, y: 0.1, w: 0.5, h: 0.6 };
@@ -159,6 +159,7 @@ describe("overlap mask", () => {
       }
     }
     const before = countColour(data, red);
+    const navyBefore = countColour(data, navy);
     const masked = maskOnCrop({
       data,
       width: rect.dw,
@@ -174,9 +175,12 @@ describe("overlap mask", () => {
       overlaps: false,
       bedspread: { colour: { r: 180, g: 160, b: 126 }, patterned: true },
     });
-    const after = countColour(masked, red);
     assert.ok(before > 0);
-    assert.ok(1 - after / before <= 0.05, `erased ${(1 - after / before).toFixed(3)}`);
+    assert.ok(navyBefore > 0);
+    assert.equal(masked.length, data.length);
+    for (let i = 0; i < data.length; i++) assert.equal(masked[i], data[i]);
+    assert.equal(countColour(masked, red), before);
+    assert.equal(countColour(masked, navy), navyBefore);
   });
 });
 
