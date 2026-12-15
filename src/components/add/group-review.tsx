@@ -1,8 +1,9 @@
 import { useRef, useState } from "react";
 import { NameField, TypeTiles } from "@/components/closet/detail-fields";
 import { Button } from "@/components/ui/button";
-import type { GroupCard } from "@/lib/group-upload";
-import type { Category } from "@/lib/types";
+import { markManual } from "@/lib/manual-fields";
+import { CUT_FAILED_NOTE, groupCutLine, type GroupCard } from "@/lib/group-upload";
+import type { Category, ManualField } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 /**
@@ -23,12 +24,21 @@ export function GroupReview({
   const [rows, setRows] = useState(cards);
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
+  const baseline = useRef(new Map(cards.map((card) => [card.index, card.item])));
 
   const update = (index: number, patch: Partial<GroupCard["item"]>) => {
     setRows((cur) => {
-      const next = cur.map((row) =>
-        row.index === index ? { ...row, item: { ...row.item, ...patch } } : row,
-      );
+      const next = cur.map((row) => {
+        if (row.index !== index) return row;
+        const item = { ...row.item, ...patch };
+        const base = baseline.current.get(index);
+        const changed: ManualField[] = [];
+        if (base && item.name !== base.name) changed.push("name");
+        if (base && item.category !== base.category) changed.push("category");
+        if (base && item.subtype !== base.subtype) changed.push("subtype");
+        const marked = markManual({} as { manualFields?: ManualField[] }, changed);
+        return { ...row, item, manualFields: marked.manualFields };
+      });
       rowsRef.current = next;
       return next;
     });
@@ -51,6 +61,11 @@ export function GroupReview({
         <div>
           <h2 className="font-editorial text-3xl tracking-tight">These pieces</h2>
           <p className="mt-1 text-sm text-ink-soft">Nothing is saved until you add them.</p>
+          {groupCutLine(rows) ? (
+            <p data-group-cut-line className="mt-1 text-sm text-ink-soft">
+              {groupCutLine(rows)}
+            </p>
+          ) : null}
         </div>
         <div className="flex gap-2">
           <Button
@@ -79,8 +94,17 @@ export function GroupReview({
               className={cn("space-y-3 border border-hairline p-3", !row.kept && "opacity-40")}
             >
               <div className="bg-paper-deep aspect-page">
-                <img src={row.cutout} alt={row.item.name} className="h-full w-full object-contain p-[8%]" />
+                <img
+                  src={row.failed ? row.original || row.cutout : row.cutout || row.original}
+                  alt={row.item.name}
+                  className="h-full w-full object-contain p-[8%]"
+                />
               </div>
+              {row.failed ? (
+                <p data-group-failed className="text-sm text-ink-soft">
+                  {CUT_FAILED_NOTE}
+                </p>
+              ) : null}
               <div className="[&_input]:text-lg">
                 <NameField
                   name={row.item.name}

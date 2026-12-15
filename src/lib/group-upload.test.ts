@@ -2,18 +2,23 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { AI_FN_BUCKET } from "./auth/ai-quota.ts";
-import { GROUP_PAD, boxPixelRect, cropRect, maskedCrop, type Rgb } from "./group-mask.ts";
-import { GROUP_MIN_AREA, parseGroupScan } from "./group-scan.ts";
+import { bedspreadFromBitmap, cutGroupPiece, groupCropRect } from "./group-cut.ts";
+import { maskOnCrop, mineOverlapFraction, type Rgb } from "./group-mask.ts";
+import { GROUP_IMAGE_MAX, GROUP_MIN_AREA, groupImageInput, parseGroupScan } from "./group-scan.ts";
 import {
   commitKeptGroup,
+  groupCutLine,
+  groupItemsFromBoxes,
   groupReadError,
   groupSkipsAi,
+  isLaidOutGroup,
   photoAlreadySplit,
   prepareGroupCards,
+  prepareSplitCards,
   uploadPath,
 } from "./group-upload.ts";
 import { admitScanFile } from "./images.ts";
-import { collectKnownHashes, padBox, pieceFileHash } from "./scan.ts";
+import { collectKnownHashes, pieceFileHash } from "./scan.ts";
 
 function piece(partial: Record<string, unknown>) {
   return {
@@ -68,7 +73,12 @@ describe("parseGroupScan", () => {
           piece({ name: "Sliver", category: "top", box: { x: 0.1, y: 0.1, w: 0.02, h: 0.9 } }),
           piece({ name: "Pile", category: "top", count: 3 }),
           piece({ name: "Brown loafers", category: "footwear", subtype: "loafers", count: 2 }),
-          piece({ name: "Grey trousers", category: "bottom", subtype: "trousers" }),
+          piece({
+            name: "Grey trousers",
+            category: "bottom",
+            subtype: "trousers",
+            box: { x: 0.55, y: 0.5, w: 0.35, h: 0.4 },
+          }),
         ],
       }),
     );
@@ -109,30 +119,6 @@ describe("parseGroupScan", () => {
   });
 });
 
-function paintBed(width: number, height: number, boxA: { x: number; y: number; w: number; h: number }, boxB: { x: number; y: number; w: number; h: number }) {
-  const data = new Uint8ClampedArray(width * height * 4);
-  const a = boxPixelRect(boxA, width, height);
-  const b = boxPixelRect(boxB, width, height);
-  const red: Rgb = { r: 140, g: 32, b: 36 };
-  const navy: Rgb = { r: 24, g: 40, b: 92 };
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      const check = ((x >> 3) ^ (y >> 3)) & 1;
-      let rgb = check ? { r: 196, g: 176, b: 140 } : { r: 168, g: 146, b: 112 };
-      const inA = x >= a.x0 && x < a.x1 && y >= a.y0 && y < a.y1;
-      const inB = x >= b.x0 && x < b.x1 && y >= b.y0 && y < b.y1;
-      if (inA) rgb = red;
-      if (inB) rgb = navy;
-      const i = (y * width + x) * 4;
-      data[i] = rgb.r;
-      data[i + 1] = rgb.g;
-      data[i + 2] = rgb.b;
-      data[i + 3] = 255;
-    }
-  }
-  return { data, red, navy };
-}
-
 function countColour(buf: Uint8ClampedArray, colour: Rgb): number {
   let n = 0;
   for (let i = 0; i < buf.length; i += 4) {
@@ -142,28 +128,53 @@ function countColour(buf: Uint8ClampedArray, colour: Rgb): number {
 }
 
 describe("overlap mask", () => {
-  it("keeps under a tenth of a neighbour on two sweaters over a patterned sheet", () => {
-    const width = 200;
-    const height = 200;
-    const boxA = { x: 0.08, y: 0.1, w: 0.46, h: 0.62 };
-    const boxB = { x: 0.4, y: 0.18, w: 0.5, h: 0.64 };
-    const { data, red, navy } = paintBed(width, height, boxA, boxB);
-    const navyTotal = countColour(data, navy);
-    const redTotal = countColour(data, red);
-    assert.ok(navyTotal > 0 && redTotal > 0);
-
-    const bareA = cropRect(data, width, height, padBox(boxA, GROUP_PAD));
-    const bareB = cropRect(data, width, height, padBox(boxB, GROUP_PAD));
-    assert.ok(countColour(bareA.data, navy) / navyTotal > 0.1, "the fixture overlaps");
-    assert.ok(countColour(bareB.data, red) / redTotal > 0.1, "the fixture overlaps");
-
-    const cutA = maskedCrop(data, width, height, 0, [boxA, boxB], GROUP_PAD);
-    const cutB = maskedCrop(data, width, height, 1, [boxA, boxB], GROUP_PAD);
-    assert.ok(countColour(cutA.data, navy) / navyTotal <= 0.1);
-    assert.ok(countColour(cutB.data, red) / redTotal <= 0.1);
-    assert.ok(countColour(cutA.data, red) > 0, "the piece itself stays");
-    assert.ok(countColour(cutB.data, navy) > 0, "the piece itself stays");
-    assert.equal(GROUP_PAD, 0.04);
+  it("does not erase more than 5% of this piece when a neighbour overlaps", () => {
+    const frameW = 200;
+    const frameH = 200;
+    const mine = { x: 0.1, y: 0.1, w: 0.5, h: 0.6 };
+    const other = { x: 0.5, y: 0.15, w: 0.4, h: 0.55 };
+    assert.ok(mineOverlapFraction(mine, [other]) <= 0.25);
+    assert.ok(mineOverlapFraction(mine, [other]) > 0);
+    const rect = groupCropRect(frameW, frameH, mine);
+    const red: Rgb = { r: 140, g: 32, b: 36 };
+    const navy: Rgb = { r: 24, g: 40, b: 92 };
+    const data = new Uint8ClampedArray(rect.dw * rect.dh * 4);
+    for (let y = 0; y < rect.dh; y++) {
+      for (let x = 0; x < rect.dw; x++) {
+        const u = (rect.sx + (x + 0.5) * (rect.sw / rect.dw)) / frameW;
+        const v = (rect.sy + (y + 0.5) * (rect.sh / rect.dh)) / frameH;
+        const inMine = u >= mine.x && u < mine.x + mine.w && v >= mine.y && v < mine.y + mine.h;
+        const inOther = u >= other.x && u < other.x + other.w && v >= other.y && v < other.y + other.h;
+        const check = ((x >> 3) ^ (y >> 3)) & 1;
+        let rgb = check ? { r: 196, g: 176, b: 140 } : { r: 168, g: 146, b: 112 };
+        if (inMine) rgb = red;
+        if (inOther && !inMine) rgb = navy;
+        const i = (y * rect.dw + x) * 4;
+        data[i] = rgb.r;
+        data[i + 1] = rgb.g;
+        data[i + 2] = rgb.b;
+        data[i + 3] = 255;
+      }
+    }
+    const before = countColour(data, red);
+    const masked = maskOnCrop({
+      data,
+      width: rect.dw,
+      height: rect.dh,
+      frameW,
+      frameH,
+      sx: rect.sx,
+      sy: rect.sy,
+      sw: rect.sw,
+      sh: rect.sh,
+      mine,
+      others: [other],
+      overlaps: false,
+      bedspread: { colour: { r: 180, g: 160, b: 126 }, patterned: true },
+    });
+    const after = countColour(masked, red);
+    assert.ok(before > 0);
+    assert.ok(1 - after / before <= 0.05, `erased ${(1 - after / before).toFixed(3)}`);
   });
 });
 
@@ -174,7 +185,12 @@ describe("group upload calls", () => {
         items: [0, 1, 2, 3, 4].map((i) =>
           piece({
             name: `Navy knit ${i + 1}`,
-            box: { x: 0.05 + i * 0.02, y: 0.08 + (i % 2) * 0.4, w: 0.28, h: 0.36 },
+            box: {
+              x: 0.02 + (i % 3) * 0.33,
+              y: i < 3 ? 0.02 : 0.52,
+              w: 0.28,
+              h: 0.4,
+            },
             colors: ["navy"],
             material: "wool",
           }),
@@ -189,9 +205,10 @@ describe("group upload calls", () => {
         calls.vision += 1;
         return { ok: true, items: parsed.items };
       },
-      cut: async (_photo, index) => ({
+      cut: async (index) => ({
         cutout: `cutout:${index}`,
         original: `crop:${index}`,
+        failed: false,
       }),
     });
     assert.equal(calls.vision, 1);
@@ -246,6 +263,178 @@ describe("group upload calls", () => {
   });
 });
 
+describe("sharp crop and failed cuts", () => {
+  it("a large box on a 4000x3000 frame is at least 1200px on the long edge", () => {
+    const rect = groupCropRect(4000, 3000, { x: 0.05, y: 0.05, w: 0.8, h: 0.8 });
+    assert.equal(rect.dw, 1600);
+    assert.equal(rect.dh, 1200);
+    assert.ok(rect.long >= 1200);
+  });
+
+  it("a 12MP bitmap never builds a full-frame ImageData", async () => {
+    const reads: { w: number; h: number }[] = [];
+    const canvases: { w: number; h: number }[] = [];
+    const prev = globalThis.document;
+    const fake = {
+      createElement() {
+        let width = 0;
+        let height = 0;
+        const canvas = {
+          get width() {
+            return width;
+          },
+          set width(v: number) {
+            width = v;
+            canvases.push({ w: width, h: height });
+          },
+          get height() {
+            return height;
+          },
+          set height(v: number) {
+            height = v;
+          },
+          getContext() {
+            return {
+              drawImage() {},
+              getImageData(_x: number, _y: number, w: number, h: number) {
+                reads.push({ w, h });
+                return { data: new Uint8ClampedArray(w * h * 4), width: w, height: h };
+              },
+              createImageData(w: number, h: number) {
+                return { data: new Uint8ClampedArray(w * h * 4), width: w, height: h };
+              },
+              putImageData() {},
+            };
+          },
+          toDataURL() {
+            return "data:image/jpeg;base64,aa";
+          },
+        };
+        return canvas;
+      },
+    };
+    (globalThis as { document?: unknown }).document = fake;
+    try {
+      const bitmap = { width: 4000, height: 3000, close() {} } as ImageBitmap;
+      const box = { x: 0.05, y: 0.05, w: 0.8, h: 0.8 };
+      const item = {
+        box,
+        name: "Navy knit",
+        category: "top" as const,
+        subtype: "knit",
+        colors: ["navy"],
+        material: "wool",
+        fit: "regular" as const,
+        count: 1 as const,
+        overlaps: false,
+        slot: "top" as const,
+      };
+      bedspreadFromBitmap(bitmap, [box]);
+      const cut = await cutGroupPiece(bitmap, 0, [item], {
+        colour: { r: 210, g: 196, b: 170 },
+        patterned: false,
+      });
+      assert.ok(cut);
+      assert.equal(cut.failed, true);
+      assert.equal(reads.some((read) => read.w === 4000 && read.h === 3000), false);
+      assert.equal(reads.some((read) => Math.max(read.w, read.h) >= 1200), true);
+      assert.equal(canvases.some((c) => c.w === 4000 && c.h === 3000), false);
+    } finally {
+      if (prev) (globalThis as { document?: unknown }).document = prev;
+      else delete (globalThis as { document?: unknown }).document;
+    }
+  });
+
+  it("a failed cut still makes a card, and two near-identical boxes collapse", async () => {
+    const parsed = parseGroupScan(
+      JSON.stringify({
+        items: [
+          piece({ name: "Navy knit", box: { x: 0.1, y: 0.1, w: 0.5, h: 0.5 } }),
+          piece({ name: "Navy knit again", box: { x: 0.12, y: 0.12, w: 0.48, h: 0.48 } }),
+          piece({ name: "Grey trousers", category: "bottom", subtype: "trousers", box: { x: 0.62, y: 0.15, w: 0.3, h: 0.5 } }),
+        ],
+      }),
+    );
+    assert.deepEqual(
+      parsed.items.map((item) => item.name),
+      ["Navy knit", "Grey trousers"],
+    );
+    const prepared = await prepareGroupCards({
+      photo: "photo://bed",
+      scan: async () => ({ ok: true, items: parsed.items }),
+      cut: async (index) =>
+        index === 0
+          ? { original: "plain:0", cutout: "", failed: true }
+          : { original: "plain:1", cutout: "cut:1", failed: false },
+    });
+    assert.equal(prepared.ok, true);
+    if (!prepared.ok) return;
+    assert.equal(prepared.cards.length, 2);
+    assert.equal(prepared.cards[0]?.failed, true);
+    assert.equal(prepared.cards[0]?.kept, false);
+    assert.equal(prepared.cards[0]?.original, "plain:0");
+    assert.equal(prepared.cards[0]?.cutout, "");
+    assert.equal(groupCutLine(prepared.cards), "1 of 2 pieces were cut out.");
+  });
+
+  it("rejects a remote URL and an oversized string, and keeps an edited name", () => {
+    assert.equal(groupImageInput("https://example.com/a.jpg").ok, false);
+    assert.equal(groupImageInput("data:image/gif;base64,aaaa").ok, false);
+    assert.equal(groupImageInput(`data:image/jpeg;base64,${"a".repeat(GROUP_IMAGE_MAX)}`).ok, false);
+    assert.equal(groupImageInput("data:image/jpeg;base64,aaaa").ok, true);
+    assert.equal(groupImageInput("data:image/png;base64,aaaa").ok, true);
+    assert.equal(groupImageInput("data:image/webp;base64,aaaa").ok, true);
+    const card = {
+      index: 0,
+      kept: true,
+      failed: false,
+      cutout: "cut",
+      original: "plain",
+      manualFields: ["name" as const],
+      item: {
+        box: { x: 0.1, y: 0.1, w: 0.4, h: 0.4 },
+        name: "Navy cable",
+        category: "top" as const,
+        subtype: "knit",
+        colors: ["navy"],
+        material: "wool",
+        fit: "regular" as const,
+        count: 1 as const,
+        overlaps: false,
+        slot: "top" as const,
+      },
+    };
+    const { saved } = commitKeptGroup({ cards: [card], sourceHash: "bed", storedHashes: [] });
+    assert.equal(saved[0]?.name, "Navy cable");
+    assert.deepEqual(saved[0]?.manualFields, ["name"]);
+  });
+});
+
+describe("Split them reuses the boxes", () => {
+  it("builds the review with no extra vision call", async () => {
+    assert.equal(isLaidOutGroup("pieces laid on the bed", 5), true);
+    assert.equal(isLaidOutGroup("a person wearing a coat", 4), false);
+    assert.equal(isLaidOutGroup("laid out", 1), false);
+    const items = groupItemsFromBoxes([
+      { name: "Navy knit", category: "top", slot: "top", box: { x: 0.1, y: 0.1, w: 0.3, h: 0.4 } },
+      { name: "Grey trousers", category: "bottom", slot: "bottom", box: { x: 0.5, y: 0.2, w: 0.35, h: 0.5 } },
+    ]);
+    let scans = 0;
+    const prepared = await prepareSplitCards({
+      items,
+      cut: async (index) => {
+        scans += 0;
+        return { original: `plain:${index}`, cutout: `cut:${index}`, failed: false };
+      },
+    });
+    assert.equal(scans, 0);
+    assert.equal(prepared.visionCalls, 0);
+    assert.equal(prepared.cards.length, 2);
+    assert.equal(prepared.cards[0]?.item.name, "Navy knit");
+    assert.equal(prepared.cards[1]?.item.slot, "bottom");
+  });
+});
+
 describe("single upload stays the default", () => {
   it("the toggle off does not skip the tag or the product shot", () => {
     assert.equal(uploadPath(false), "single");
@@ -279,7 +468,9 @@ describe("group upload wiring", () => {
     assert.equal(upload.includes("closet_meta"), false);
     assert.equal(review.includes("closet.v6"), false);
     assert.equal(review.includes("closet_meta"), false);
-    assert.match(cut, /maskedCrop/);
+    assert.match(cut, /maskOnCrop/);
+    assert.match(cut, /1600/);
+    assert.match(cut, /0\.92/);
     assert.match(cut, /matteToPaper/);
     assert.equal(cut.includes("xaiFetch"), false);
     assert.equal(cut.includes("scanGroup"), false);
@@ -302,6 +493,13 @@ describe("group upload wiring", () => {
   it("Several pieces is opt-in, WornPicker stays, and single upload still tags and prints", () => {
     assert.match(studio, /const \[several, setSeveral\] = useState\(false\)/);
     assert.match(studio, /Several pieces/);
+    assert.match(upload, /Split them\?/);
+    assert.match(upload, /Group photos are added one at a time/);
+    assert.match(studio, /SPLIT_THEM/);
+    assert.match(studio, /GROUP_ONE_AT_A_TIME/);
+    assert.match(studio, /prepareSplitCards/);
+    const splitFn = studio.slice(studio.indexOf("const splitLaidPieces"), studio.indexOf("const scanFiles"));
+    assert.equal(splitFn.includes("scanGroup("), false);
     assert.match(studio, /<WornPicker/);
     assert.match(studio, /data-group-review|GroupReview/);
     const process = studio.slice(studio.indexOf("const processScanFile"), studio.indexOf("const openGroupPhoto"));

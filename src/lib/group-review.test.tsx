@@ -29,7 +29,7 @@ function fiveCards(): GroupCard[] {
   const parsed = parseGroupScan(
     JSON.stringify({
       items: [1, 2, 3, 4, 5].map((n) => ({
-        box: { x: 0.05, y: 0.05 + (n - 1) * 0.02, w: 0.3, h: 0.4 },
+        box: { x: 0.02 + ((n - 1) % 3) * 0.33, y: n < 4 ? 0.02 : 0.52, w: 0.28, h: 0.4 },
         name: `Navy knit ${n}`,
         category: "top",
         subtype: "knit",
@@ -47,6 +47,7 @@ function fiveCards(): GroupCard[] {
     cutout: "data:image/gif;base64,R0lGODlhAQABAAAAACw=",
     original: `crop:${index}`,
     kept: true,
+    failed: false,
   }));
 }
 
@@ -122,6 +123,7 @@ describe("group review", () => {
     expect(saved.some((card) => card.item.name === "Navy knit 2")).toBe(false);
     expect(saved[0]?.item.name).toBe("Navy knit 1");
     expect(saved[0]?.item.category).toBe("bottom");
+    expect(saved[0]?.manualFields).toEqual(["category", "subtype"]);
     expect(saved[0]?.item.colors).toEqual(["navy"]);
     expect(saved[0]?.item.material).toBe("wool");
     expect(markup).not.toMatch(/grok|xai|fashn|photoroom/i);
@@ -143,5 +145,20 @@ describe("group review", () => {
     });
     expect(cancelled).toBe(1);
     expect(added).toBe(0);
+  });
+
+  it("a failed cut stays on the review, dropped, with the plain crop", async () => {
+    const cards = fiveCards();
+    cards[2] = { ...cards[2]!, failed: true, kept: false, cutout: "", original: "data:image/gif;base64,R0lGODlhAQABAAAAACw=" };
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+    await act(async () => {
+      root?.render(<GroupReview cards={cards} onAdd={() => {}} onCancel={() => {}} />);
+    });
+    expect(document.body.textContent).toContain("Couldn't cut this one out. Add it anyway or drop it.");
+    expect(document.body.textContent).toContain("4 of 5 pieces were cut out.");
+    expect(document.querySelector("[data-group-add]")?.textContent).toBe("Add 4 pieces");
+    expect(document.querySelector('[data-group-card="2"] img')?.getAttribute("src")).toContain("data:image/gif");
   });
 });

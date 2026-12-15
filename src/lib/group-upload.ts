@@ -1,11 +1,21 @@
 import { fitFromTag } from "./fit-tag.ts";
+import type { GroupCut } from "./group-cut.ts";
 import {
   parseGroupScan,
   type GroupItem,
   type GroupScanResult,
 } from "./group-scan.ts";
-import { collectKnownHashes, pieceFileHash } from "./scan.ts";
-import type { Category, GarmentFit } from "./types.ts";
+import { markManual } from "./manual-fields.ts";
+import { collectKnownHashes, pieceFileHash, type CropBox, type ScanSlot } from "./scan.ts";
+import type { Category, GarmentFit, ManualField } from "./types.ts";
+
+export type { GroupCut };
+
+export const SPLIT_THEM = "This looks like several pieces. Split them?";
+export const GROUP_ONE_AT_A_TIME = "Group photos are added one at a time. Using the first.";
+export const CUT_FAILED_NOTE = "Couldn't cut this one out. Add it anyway or drop it.";
+
+const PERSON_WORN = /\b(person|people|selfie|wearing)\b/i;
 
 export type { GroupItem, GroupScanResult };
 export { parseGroupScan };
@@ -22,17 +32,24 @@ export function groupSkipsAi(skipAi: boolean | undefined): boolean {
   return skipAi === true;
 }
 
+/** Laid out on a surface, not a person wearing the clothes. The boxes are already in hand. */
+export function isLaidOutGroup(reason: string, boxes: number): boolean {
+  return boxes >= 2 && !PERSON_WORN.test(reason);
+}
+
 export type GroupCard = {
   index: number;
   item: GroupItem;
-  /** Local cut-out on paper. */
+  /** Local cut-out on paper. Empty when the matte could not separate the piece. */
   cutout: string;
-  /** Masked crop of this piece, before the matte. */
+  /** Plain crop of this piece. Not the masked pixels. */
   original: string;
   kept: boolean;
+  /** The matte failed. The card shows the plain crop and starts dropped. */
+  failed: boolean;
+  /** Name, category, or subtype the person changed on the review. */
+  manualFields?: ManualField[];
 };
-
-export type GroupCut = { cutout: string; original: string } | null;
 
 export type GroupSave = {
   name: string;
@@ -45,7 +62,45 @@ export type GroupSave = {
   original: string;
   cutout: string;
   notes: string;
+  manualFields?: ManualField[];
 };
+
+/** "3 of 5 pieces were cut out." Empty when every piece cut cleanly. */
+export function groupCutLine(cards: GroupCard[]): string {
+  const failed = cards.filter((card) => card.failed).length;
+  if (!failed) return "";
+  return `${cards.length - failed} of ${cards.length} pieces were cut out.`;
+}
+
+function cardFromCut(index: number, item: GroupItem, cut: GroupCut): GroupCard {
+  const failed = !cut || cut.failed;
+  return {
+    index,
+    item,
+    cutout: cut?.cutout ?? "",
+    original: cut?.original ?? "",
+    kept: !failed,
+    failed,
+  };
+}
+
+async function layCards(
+  items: GroupItem[],
+  cut: (index: number, items: GroupItem[]) => Promise<GroupCut>,
+): Promise<GroupCard[]> {
+  const cards: GroupCard[] = [];
+  for (let index = 0; index < items.length; index++) {
+    const item = items[index]!;
+    let cutResult: GroupCut = null;
+    try {
+      cutResult = await cut(index, items);
+    } catch {
+      cutResult = null;
+    }
+    cards.push(cardFromCut(index, item, cutResult));
+  }
+  return cards;
+}
 
 /**
  * One scan, then a local cut per item. `visionCalls` is how many times `scan` ran
@@ -54,26 +109,49 @@ export type GroupSave = {
 export async function prepareGroupCards(opts: {
   photo: string;
   scan: (image: string) => Promise<GroupScanResult>;
-  cut: (photo: string, index: number, items: GroupItem[]) => Promise<GroupCut>;
+  cut: (index: number, items: GroupItem[]) => Promise<GroupCut>;
 }): Promise<{ visionCalls: number } & GroupScanResult & { cards: GroupCard[] }> {
   let visionCalls = 0;
   visionCalls += 1;
   const result = await opts.scan(opts.photo);
   if (!result.ok) return { visionCalls, ok: false, error: result.error, cards: [] };
-  const cards: GroupCard[] = [];
-  for (let index = 0; index < result.items.length; index++) {
-    const item = result.items[index]!;
-    const cut = await opts.cut(opts.photo, index, result.items);
-    if (!cut) continue;
-    cards.push({
-      index,
-      item,
-      cutout: cut.cutout,
-      original: cut.original,
-      kept: true,
+  const cards = await layCards(result.items, opts.cut);
+  return { visionCalls, ok: true, items: result.items, cards };
+}
+
+/**
+ * The single-piece scan already returned these boxes. Building the review
+ * does not call the model again.
+ */
+export async function prepareSplitCards(opts: {
+  items: GroupItem[];
+  cut: (index: number, items: GroupItem[]) => Promise<GroupCut>;
+}): Promise<{ visionCalls: number; cards: GroupCard[] }> {
+  const cards = await layCards(opts.items, opts.cut);
+  return { visionCalls: 0, cards };
+}
+
+/** Worn-picker boxes reused as group items. Missing tags stay empty. */
+export function groupItemsFromBoxes(
+  boxes: { name: string; category: Category; box: CropBox | null; slot: ScanSlot }[],
+): GroupItem[] {
+  const items: GroupItem[] = [];
+  for (const box of boxes) {
+    if (!box.box || items.length >= 8) continue;
+    items.push({
+      box: box.box,
+      name: box.name,
+      category: box.category,
+      subtype: "",
+      colors: [],
+      material: "",
+      fit: "regular",
+      count: 1,
+      overlaps: false,
+      slot: box.slot,
     });
   }
-  return { visionCalls, ok: true, items: result.items, cards };
+  return items;
 }
 
 /** The source photo is already in the closet when any piece hash from it is stored. */
@@ -105,6 +183,10 @@ export function commitKeptGroup(opts: {
     if (seen.has(fileHash)) continue;
     seen.add(fileHash);
     const fit = fitFromTag(undefined, card.item.fit).fit ?? card.item.fit;
+    const marked = markManual(
+      {} as { manualFields?: ManualField[] },
+      card.manualFields ?? [],
+    );
     saved.push({
       name: card.item.name,
       category: card.item.category,
@@ -114,8 +196,9 @@ export function commitKeptGroup(opts: {
       fit,
       fileHash,
       original: card.original,
-      cutout: card.cutout,
+      cutout: card.cutout || card.original,
       notes: "",
+      ...(marked.manualFields?.length ? { manualFields: marked.manualFields } : {}),
     });
   }
   return { saved };

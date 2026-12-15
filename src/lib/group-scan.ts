@@ -16,6 +16,14 @@ export const GROUP_MAX = 8;
 /** A box smaller than this fraction of the frame is not a piece. */
 export const GROUP_MIN_AREA = 0.03;
 
+/** Two boxes closer than this are the same garment. The first one stays. */
+export const GROUP_IOU_MAX = 0.6;
+
+/** The client sends a 1024px JPEG. Anything larger is refused before the model. */
+export const GROUP_IMAGE_MAX = 1_800_000;
+
+const GROUP_IMAGE = /^data:image\/(jpeg|png|webp);base64,/i;
+
 export type GroupItem = {
   box: CropBox;
   name: string;
@@ -161,13 +169,40 @@ function itemFromUnknown(raw: unknown): GroupItem | null {
   };
 }
 
-/** Faces, hands, hangers, and tiny boxes are dropped. At most eight items, in model order. */
+/** Intersection over union of two fractional boxes. 0 when they miss. */
+export function boxIou(a: CropBox, b: CropBox): number {
+  const x0 = Math.max(a.x, b.x);
+  const y0 = Math.max(a.y, b.y);
+  const x1 = Math.min(a.x + a.w, b.x + b.w);
+  const y1 = Math.min(a.y + a.h, b.y + b.h);
+  const inter = Math.max(0, x1 - x0) * Math.max(0, y1 - y0);
+  const union = a.w * a.h + b.w * b.h - inter;
+  if (union <= 0) return 0;
+  return inter / union;
+}
+
+/**
+ * A group photo the model may see. Only a jpeg, png, or webp data URL, and
+ * only within the size of the 1024px copy the client sends.
+ */
+export function groupImageInput(
+  image: unknown,
+): { ok: true; image: string } | { ok: false; error: string } {
+  if (typeof image !== "string" || !GROUP_IMAGE.test(image) || image.length > GROUP_IMAGE_MAX) {
+    return { ok: false, error: "Couldn't read the pieces." };
+  }
+  return { ok: true, image };
+}
+
+/** Faces, hands, hangers, tiny boxes, and near-duplicate boxes are dropped. At most eight, in model order. */
 export function sanitizeGroupItems(raw: unknown[]): GroupItem[] {
   const out: GroupItem[] = [];
   for (const row of raw) {
     if (out.length >= GROUP_MAX) break;
     const item = itemFromUnknown(row);
-    if (item) out.push(item);
+    if (!item) continue;
+    if (out.some((prev) => boxIou(prev.box, item.box) > GROUP_IOU_MAX)) continue;
+    out.push(item);
   }
   return out;
 }
