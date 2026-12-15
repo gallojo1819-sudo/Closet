@@ -30,7 +30,7 @@ describe("clean-up panel", () => {
     expect(ask).toContain("Clean it up");
     expect(ask).toContain('data-clean-up="ask"');
     expect(ask).not.toContain("Use this");
-    expect(ask).not.toContain("Use original");
+    expect(ask).not.toContain("Use the cut-out");
     expect(ask).not.toMatch(/grok|xai|photoroom|openai|kling|fashn/i);
   });
 
@@ -42,7 +42,7 @@ describe("clean-up panel", () => {
     expect(compare).toContain("data:image/jpeg;base64,b3JpZw");
     expect(compare).toContain("data:image/jpeg;base64,cmVuZGVy");
     expect(compare).toContain("Use this");
-    expect(compare).toContain("Use original");
+    expect(compare).toContain("Use the cut-out");
     expect(compare).toContain("data-use-render");
     expect(compare).toContain("data-use-original");
     expect(compare).not.toMatch(/grok|xai|photoroom|openai|kling|fashn/i);

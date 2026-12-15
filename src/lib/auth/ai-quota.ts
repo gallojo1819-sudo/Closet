@@ -4,9 +4,12 @@
  * limits, and the in-memory fallback one serverless instance uses when the RPC is missing.
  */
 
-export type AiBucket = "chat" | "vision" | "image" | "search" | "outfit_check";
+export type AiBucket = "chat" | "vision" | "image" | "search" | "outfit_check" | "cleanup";
 
-/** Every server function that spends a key, by the bucket it draws on. aiStatus is gated but not bucketed. */
+/**
+ * Every server function that spends a key, by the bucket it draws on. aiStatus is gated but not bucketed.
+ * `cleanup` is not listed: printGarment stays on `image`, and the cleanup branch takes `cleanup` itself.
+ */
 export const AI_FN_BUCKET: Record<string, AiBucket> = {
   askStylist: "chat",
   trendLayer: "chat",
@@ -38,6 +41,8 @@ const DEFAULT_LIMITS: Record<AiBucket, AiLimit> = {
   search: { hour: 100, day: 400 },
   /* One photo check or one look ask is one unit. 20 a day, shared, is the approved cap. */
   outfit_check: { hour: 20, day: 20 },
+  /* Opt-in clean-up only. About 5¢ each, so 60 a day is about $3. Taken beside the image bucket. */
+  cleanup: { hour: 30, day: 60 },
 };
 
 export const HOUR_SECONDS = 3600;
@@ -45,9 +50,10 @@ export const DAY_SECONDS = 86400;
 
 /**
  * JOE SETS THIS.
- * Monthly Clean it up renders for one account. Each one is about 5¢, so 200 is about $10.
- * A full closet plus a few retries fits under 200. Raise or lower the number here.
- * This is not an environment variable. The image hour and day limits above stay as they are.
+ * Soft extra on top of the durable cleanup bucket (30 an hour, 60 a day, about $3 a day).
+ * This map lives on one server instance: a cold start resets it, and other instances do not share it.
+ * The real ceiling is the cleanup bucket, taken through ai_quota_take. Raise or lower the number here.
+ * This is not an environment variable.
  */
 export const CLEANUP_MONTHLY_CAP = 200;
 
@@ -78,6 +84,24 @@ export function takeCleanupMonth(
   if (used >= cap) return { ok: false };
   store.set(key, used + 1);
   return { ok: true };
+}
+
+/**
+ * Durable day bucket first, then the in-memory month, then the edit.
+ * A denied day never calls the edit.
+ */
+export async function runCleanupPrint<T>(input: {
+  callerId: string | null;
+  takeDay: () => Promise<QuotaTake>;
+  takeMonth: () => { ok: true } | { ok: false; error: string };
+  edit: () => Promise<T>;
+}): Promise<T | { ok: false; error: string }> {
+  if (!input.callerId) return { ok: false, error: SIGNED_OUT };
+  const day = await input.takeDay();
+  if (!day.ok) return { ok: false, error: limitMessage(day.retryAfterSec) };
+  const month = input.takeMonth();
+  if (!month.ok) return month;
+  return input.edit();
 }
 
 function envNumber(name: string): number | null {

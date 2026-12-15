@@ -3,8 +3,9 @@ import { requestCutout, requestThumb } from "@/lib/cloud/blobs";
 import { isCloudSrc } from "@/lib/cloud/src";
 import { backupPhotos } from "@/lib/cloud/sync";
 import { derivedCategory } from "@/lib/garment-category";
-import { coverChoiceOf, shownCoverKey } from "@/lib/clean-up";
+import { coverChoiceOf } from "@/lib/clean-up";
 import { imageKey, isIdbKey } from "@/lib/images";
+import { useHasRender } from "@/lib/use-has-render";
 import { coverBytesKnown, coverHashOf, hasCleanCover } from "@/lib/plate";
 import { noteGarmentCoverBytes } from "@/lib/plate-pass";
 import { useCoverByteRev } from "@/lib/use-clean-cover";
@@ -98,14 +99,15 @@ export function GarmentImg({
 }) {
   const byteRev = useCoverByteRev();
   const clean = hasCleanCover(garment);
-  const chosen = coverChoiceOf(garment) === "render";
+  const hasRender = useHasRender(garment.id);
+  const chosen = coverChoiceOf(garment) === "render" && hasRender;
   const hold = !chosen && clean && !coverBytesKnown(garment);
   useEffect(() => {
     if (!hold) return;
     void noteGarmentCoverBytes(garment);
   }, [hold, garment, byteRev]);
   const show = chosen || (clean && !hold);
-  const fullKey = show ? shownCoverKey(garment) : "";
+  const fullKey = !show ? "" : chosen ? imageKey(garment.id, "r") : (garment.cutoutSrc ?? "");
   const cloudSrc = show && !chosen && isCloudSrc(garment.cutoutSrc) ? garment.cutoutSrc : "";
   const thumbKey =
     !show || chosen

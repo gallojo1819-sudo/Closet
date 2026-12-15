@@ -1,7 +1,7 @@
 /**
- * Server-only monthly Clean it up counter. The number Joe sets is CLEANUP_MONTHLY_CAP
- * in ai-quota.ts. One map per instance, same floor as the hour/day fallback: a new
- * instance starts at zero, and the hour/day image bucket still applies on every call.
+ * Soft monthly extra. One map per instance: a cold start resets it, and it is not shared
+ * across instances. The durable ceiling is the cleanup bucket (30/hour, 60/day) via takeQuota.
+ * The number Joe sets is CLEANUP_MONTHLY_CAP in ai-quota.ts.
  */
 import { CLEANUP_MONTHLY_CAP, takeCleanupMonth } from "./ai-quota.ts";
 

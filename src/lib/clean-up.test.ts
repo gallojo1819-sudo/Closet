@@ -6,7 +6,17 @@
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { CLEANUP_MONTHLY_CAP, takeCleanupMonth } from "./auth/ai-quota.ts";
+import {
+  AI_LIMITS,
+  CLEANUP_MONTHLY_CAP,
+  DAY_SECONDS,
+  HOUR_SECONDS,
+  limitMessage,
+  runCleanupPrint,
+  takeCleanupMonth,
+  takeLocal,
+  windowStart,
+} from "./auth/ai-quota.ts";
 import {
   CLEAN_UP_COST,
   CLEAN_UP_HIDDEN,
@@ -131,12 +141,15 @@ describe("clean-up cost and cap", () => {
     const ai = readFileSync(new URL("./ai.ts", import.meta.url), "utf8");
     const block = ai.slice(ai.indexOf("export const printGarment"), ai.indexOf("const CLASSIFY_PROMPT"));
     const gateAt = block.indexOf("callerGate(");
-    const capAt = block.indexOf("takeCleanupMonthFor");
+    const dayAt = block.indexOf("takeQuota(");
+    const capAt = block.indexOf("takeCleanupMonthFor(");
     const editAt = block.indexOf("imagineEdit(");
-    assert.ok(gateAt > 0 && capAt > gateAt && editAt > capAt);
+    assert.ok(gateAt > 0 && dayAt > gateAt && capAt > dayAt && editAt > capAt);
+    assert.match(block, /takeQuota\(callerId \?\? "", token, "cleanup"\)/);
     assert.match(block, /cleanupEditFields\(\)/);
     assert.match(block, /CLEANUP_FIDELITY/);
-    assert.match(block, /data\.cleanup \? cleanupEditFields\(\) : undefined/);
+    assert.equal(AI_LIMITS.cleanup.hour, 30);
+    assert.equal(AI_LIMITS.cleanup.day, 60);
     const store = new Map<string, number>();
     const now = Date.UTC(2026, 11, 15);
     for (let i = 0; i < 3; i += 1) assert.deepEqual(takeCleanupMonth(store, "acct", now, 3), { ok: true });
@@ -144,6 +157,59 @@ describe("clean-up cost and cap", () => {
     assert.deepEqual(takeCleanupMonth(store, "other", now, 3), { ok: true });
     assert.deepEqual(takeCleanupMonth(store, "acct", Date.UTC(2027, 0, 1), 3), { ok: true });
   });
+
+  it("the 61st clean-up in a day is denied before any image edit", async () => {
+    const store = new Map<string, number>();
+    const start = windowStart(Date.UTC(2026, 11, 15, 12), DAY_SECONDS);
+    let allowed = 0;
+    for (let hour = 0; hour < 3; hour += 1) {
+      for (let i = 0; i < 30; i += 1) {
+        const now = start + hour * HOUR_SECONDS * 1000 + i * 1000;
+        if (takeLocal(store, "acct", "cleanup", now).ok) allowed += 1;
+      }
+    }
+    assert.equal(allowed, 60);
+    const denied = takeLocal(store, "acct", "cleanup", start + 3 * HOUR_SECONDS * 1000);
+    assert.equal(denied.ok, false);
+    let edits = 0;
+    let months = 0;
+    const result = await runCleanupPrint({
+      callerId: "acct",
+      takeDay: async () => denied,
+      takeMonth: () => {
+        months += 1;
+        return { ok: true };
+      },
+      edit: async () => {
+        edits += 1;
+        return { ok: true as const, image: "data:image/jpeg;base64,no" };
+      },
+    });
+    assert.equal(edits, 0);
+    assert.equal(months, 0);
+    assert.equal(result.ok, false);
+    if (!result.ok && "error" in result) {
+      assert.equal(result.error, limitMessage(denied.ok ? 1 : denied.retryAfterSec));
+    }
+  });
+
+  it("a denied cleanup quota makes no image edit", async () => {
+    let edits = 0;
+    const result = await runCleanupPrint({
+      callerId: "acct",
+      takeDay: async () => ({ ok: false, retryAfterSec: 120 }),
+      takeMonth: () => {
+        throw new Error("month runs only after the day bucket allows");
+      },
+      edit: async () => {
+        edits += 1;
+        return { ok: true as const, image: "data:image/jpeg;base64,no" };
+      },
+    });
+    assert.equal(edits, 0);
+    assert.deepEqual(result, { ok: false, error: limitMessage(120) });
+  });
+
 
   it("names no provider in the clean-up copy and does not rewrite the closet wholesale", () => {
     const banned = /grok|xai|x\.ai|photoroom|openai|kling|\bfashn\b|fal\.ai/i;

@@ -10,6 +10,7 @@ import {
   parseCompose,
 } from "./compose";
 import { CLEANUP_FIDELITY, cleanupEditFields } from "./clean-up";
+import { runCleanupPrint } from "./auth/ai-quota";
 import { heldCleanupPrompt } from "./held-prompt";
 import { parseScanClass, type ScanClass, type ScanSlot } from "./scan";
 import type { StylistPageContext } from "./stylist-page";
@@ -375,10 +376,18 @@ export const printGarment = createServerFn({ method: "POST" })
     if (!process.env.XAI_API_KEY) return { ok: false, error: "Set XAI_API_KEY for catalog covers." };
     if (!data.image) return { ok: false, error: "No image to edit." };
     if (data.cleanup) {
+      const { takeQuota } = await import("./auth/closet-caller.server");
       const { takeCleanupMonthFor } = await import("./auth/cleanup-cap.server");
-      const callerId = (context as { callerId?: string | null } | undefined)?.callerId ?? null;
-      const month = takeCleanupMonthFor(callerId);
-      if (!month.ok) return { ok: false, error: month.error };
+      const ctx = context as { callerId?: string | null; sbToken?: string | null } | undefined;
+      const callerId = ctx?.callerId ?? null;
+      const token = ctx?.sbToken ?? null;
+      return runCleanupPrint({
+        callerId,
+        takeDay: () => takeQuota(callerId ?? "", token, "cleanup"),
+        takeMonth: () => takeCleanupMonthFor(callerId),
+        edit: () =>
+          imagineEdit(`${PRINT_PROMPT} ${CLEANUP_FIDELITY}`, data.image, cleanupEditFields()),
+      });
     }
     const prompt = data.held
       ? heldCleanupPrompt({
@@ -388,10 +397,8 @@ export const printGarment = createServerFn({ method: "POST" })
           jacketPrompt: HELD_JACKET_PROMPT,
           jacketRetry: HELD_JACKET_RETRY,
         })
-      : data.cleanup
-        ? `${PRINT_PROMPT} ${CLEANUP_FIDELITY}`
-        : PRINT_PROMPT;
-    return imagineEdit(prompt, data.image, data.cleanup ? cleanupEditFields() : undefined);
+      : PRINT_PROMPT;
+    return imagineEdit(prompt, data.image);
   });
 
 const CLASSIFY_PROMPT =

@@ -15,7 +15,8 @@ export const CLEAN_UP_BUTTON = "Clean it up";
 
 export const USE_RENDER = "Use this";
 
-export const USE_ORIGINAL = "Use original";
+/** Restores the cut-out cover. The raw photo stays the comparison on the left. */
+export const USE_ORIGINAL = "Use the cut-out";
 
 export const CLEAN_UP_HIDDEN = "That cleanup didn't keep this piece. The photo is unchanged.";
 

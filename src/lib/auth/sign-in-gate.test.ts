@@ -48,6 +48,8 @@ const SPENDERS: Record<AiBucket, string[]> = {
   image: ["printGarment", "extractGarment", "recolorCover", "onMePreview"],
   search: ["findOfficialCover", "searchOfficial", "fetchListing"],
   outfit_check: ["checkOutfit", "askAboutLook"],
+  /* Not a server-function name. printGarment takes this bucket only on the cleanup branch. */
+  cleanup: [],
 };
 
 describe("xAI caller gate", () => {
@@ -57,6 +59,7 @@ describe("xAI caller gate", () => {
     image: { hour: 3, day: 5 },
     search: { hour: 3, day: 5 },
     outfit_check: { hour: 3, day: 5 },
+    cleanup: { hour: 3, day: 5 },
   };
   const T0 = Date.UTC(2026, 9, 8, 14, 10, 0);
 

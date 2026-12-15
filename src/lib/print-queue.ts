@@ -6,7 +6,7 @@ import { getAccount } from "./cloud/account.ts";
 import { getSupabase } from "./cloud/client.ts";
 import { garmentV2Fields, garmentWriter, mirrorGarmentFields } from "./data/mirror.ts";
 import { dataUrlToBlob, imageKey, notifyImage, putImage } from "./images.ts";
-import { noteCleanUp, runCleanUp, type CleanUpRun } from "./clean-up.ts";
+import { cleanUpWanted, noteCleanUp, runCleanUp, type CleanUpRun } from "./clean-up.ts";
 import { NEW_PIECE_NAME, withTimeout } from "./ingest.ts";
 import { isFakeName } from "./rack.ts";
 import { judgeHeldPlate } from "./packshot-search.ts";
@@ -319,7 +319,16 @@ export function queueCleanUp(id: string, original: string): Promise<CleanUpRun> 
   return run;
 }
 
-/** Opt-in only. Callers check cleanUpWanted first. Never replaces the cut-out. */
-export function enqueuePrint(id: string, original: string): void {
-  void queueCleanUp(id, original);
+/**
+ * Opt-in only. Returns immediately unless the Add toggle is on, so a caller that
+ * forgets the check cannot start a paid clean-up. Never replaces the cut-out.
+ * `run` defaults to the real queue; tests pass a stand-in so no edit is made.
+ */
+export function enqueuePrint(
+  id: string,
+  original: string,
+  run: (id: string, original: string) => Promise<CleanUpRun> = queueCleanUp,
+): void {
+  if (!cleanUpWanted()) return;
+  void run(id, original);
 }
