@@ -18,6 +18,7 @@ export const AI_FN_BUCKET: Record<string, AiBucket> = {
   describeCover: "chat",
   tagGarment: "vision",
   classifyScan: "vision",
+  scanGroup: "vision",
   judgeHeldPlate: "vision",
   identifyPiece: "vision",
   printGarment: "image",

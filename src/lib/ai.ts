@@ -12,6 +12,7 @@ import {
 import { CLEANUP_FIDELITY, cleanupEditFields } from "./clean-up";
 import { runCleanupPrint } from "./auth/ai-quota";
 import { heldCleanupPrompt } from "./held-prompt";
+import { groupImageInput, parseGroupScan, type GroupScanResult } from "./group-scan";
 import { parseScanClass, type ScanClass, type ScanSlot } from "./scan";
 import type { StylistPageContext } from "./stylist-page";
 import { askStylistCore, phasesLine, type ChatFn, type StylistAskResult } from "./stylist-ask";
@@ -450,6 +451,64 @@ export const classifyScan = createServerFn({ method: "POST" })
       return { ok: true, ...parsed };
     }
     return { ok: false, error: "Could not classify." };
+  });
+
+export const GROUP_SCAN_PROMPT =
+  'Return ONLY JSON: {"items":[{"box":{"x":0.1,"y":0.2,"w":0.3,"h":0.4},"name":"Navy knit","category":"top","subtype":"knit","colors":["navy"],"material":"wool","fit":"regular","count":1,"overlaps":false}]}. ' +
+  "Up to 8 garments laid out in one photo, on a bed, a table, or the floor. Each item is one garment, or one pair of shoes. " +
+  "box x,y,w,h are fractions of the frame from 0 to 1, tight on that garment. " +
+  "category is top, bottom, outerwear, dress, footwear, or accessory. " +
+  "fit is slim, regular, relaxed, or oversized. " +
+  "overlaps is true when this garment touches another garment, else false. count is 1. " +
+  "NEVER a face, head, hand, arm, sleeve, hanger, or the person as an item. NEVER invent a garment that is not clearly visible. " +
+  'If nothing wearable is laid out, return {"items":[]}.';
+
+/**
+ * One vision call for a photo of several laid-out pieces. Boxes and tags together.
+ * Same gate and vision bucket as classifyScan. No image edit.
+ */
+export const scanGroup = createServerFn({ method: "POST" })
+  .middleware([closetCaller])
+  .validator((input: { image?: unknown }) => {
+    const checked = groupImageInput(input?.image);
+    if (!checked.ok) throw new Error(checked.error);
+    return { image: checked.image };
+  })
+  .handler(async ({ data, context }): Promise<GroupScanResult> => {
+    const gate = await callerGate(context, "scanGroup");
+    if (!gate.ok) return { ok: false, error: gate.error };
+    if (!process.env.XAI_API_KEY) return { ok: false, error: "Couldn't read the pieces." };
+    const messages = [
+      {
+        role: "system",
+        content:
+          "You split one photo of laid-out garments into separate pieces. JSON only. Never a face, hand, or hanger. Never invent a garment that is not clearly in the photo.",
+      },
+      {
+        role: "user",
+        content: [
+          { type: "image_url", image_url: { url: data.image } },
+          { type: "text", text: GROUP_SCAN_PROMPT },
+        ],
+      },
+    ];
+    for (const model of ["grok-4.3", "grok-4.5", "grok-4"] as const) {
+      const r = await xaiFetch("https://api.x.ai/v1/chat/completions", {
+        model,
+        max_tokens: 1200,
+        temperature: 0,
+        messages,
+      });
+      if (!r.ok) {
+        if (r.status === 403 || r.status === 404 || r.status === 422) continue;
+        return { ok: false, error: r.error };
+      }
+      const body = r.json as { choices?: { message?: { content?: string } }[] };
+      const text = body.choices?.[0]?.message?.content ?? "";
+      if (!text.trim()) return { ok: false, error: "Couldn't read the pieces." };
+      return { ok: true, ...parseGroupScan(text) };
+    }
+    return { ok: false, error: "Couldn't read the pieces." };
   });
 
 export const extractGarment = createServerFn({ method: "POST" })
