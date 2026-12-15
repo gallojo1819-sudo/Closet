@@ -3,6 +3,7 @@
  * Full data URLs never go back into persist once migrated.
  */
 
+import { edgeForTryOn, type TryOnKind } from "./try-on.ts";
 import { ImageFormatError, takePastedLabel, type PasteSeq } from "./upload-read.ts";
 
 const DB_NAME = "closet-images";
@@ -283,6 +284,40 @@ export async function jpegDataUrl(src: Blob | string, maxEdge: number, quality =
     if (!ctx) throw new Error("canvas");
     ctx.drawImage(img, 0, 0, c.width, c.height);
     return c.toDataURL("image/jpeg", quality);
+  } finally {
+    if (revoke) URL.revokeObjectURL(url);
+  }
+}
+
+/**
+ * One JPEG for try-on. Long edge follows edgeForTryOn (person 1024–1536, garment 1024),
+ * including scaling up a small plate. Quality 0.92, encoded once from this source.
+ */
+export async function scaleForTryOn(
+  src: Blob | string,
+  kind: TryOnKind,
+): Promise<{ dataUrl: string; width: number; height: number }> {
+  const url = typeof src === "string" ? src : URL.createObjectURL(src);
+  const revoke = typeof src !== "string";
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error("try-on image"));
+      el.src = url;
+    });
+    const sourceLong = Math.max(img.naturalWidth, img.naturalHeight, 1);
+    const edge = edgeForTryOn(kind, sourceLong);
+    const scale = edge / sourceLong;
+    const width = Math.max(1, Math.round(img.naturalWidth * scale));
+    const height = Math.max(1, Math.round(img.naturalHeight * scale));
+    const c = document.createElement("canvas");
+    c.width = width;
+    c.height = height;
+    const ctx = c.getContext("2d");
+    if (!ctx) throw new Error("canvas");
+    ctx.drawImage(img, 0, 0, width, height);
+    return { dataUrl: c.toDataURL("image/jpeg", 0.92), width, height };
   } finally {
     if (revoke) URL.revokeObjectURL(url);
   }

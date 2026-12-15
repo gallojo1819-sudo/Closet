@@ -20,6 +20,7 @@ import type { TasteMemory } from "./taste";
 import { parseFit } from "./fit-tag";
 import type { Category, Garment, GarmentFit } from "./types";
 import { ONME_TIMEOUT_MS, SERVER_DEADLINE_MS, onMeDownloadMs, onMeRetryMs } from "./ai-budget";
+import { runFashnPass, type FashnCategory, type TryOnPassResult } from "./try-on";
 
 export type TagResult = {
   ok: true;
@@ -627,6 +628,45 @@ ${data.tuck ?? ""}`;
     const got = finishEdit(await imageFromEditJson(r.json, onMeDownloadMs(Date.now() - start)));
     if (!got.ok) return done({ ok: false, error: got.error });
     return done(got);
+  });
+
+function asFashnCategory(value: string): FashnCategory | null {
+  switch (value) {
+    case "tops":
+    case "bottoms":
+    case "one-pieces":
+      return value;
+    default:
+      return null;
+  }
+}
+
+/** One garment on the current person image. The client chains passes. Shoes are not sent. */
+export const tryOnPass = createServerFn({ method: "POST" })
+  .middleware([closetCaller])
+  .validator((input: { modelImage: string; garmentImage: string; category: string }) => input)
+  .handler(async ({ data, context }): Promise<TryOnPassResult> => {
+    const start = Date.now();
+    const done = (res: TryOnPassResult, status: string, polled: number): TryOnPassResult => {
+      console.info("tryOnPass", { ms: Date.now() - start, status, polled });
+      return res;
+    };
+    const gate = await callerGate(context, "tryOnPass");
+    if (!gate.ok) return done({ ok: false, fallback: false, error: gate.error }, "gate", 0);
+    const apiKey = process.env.FASHN_API_KEY;
+    if (!apiKey) return done({ ok: false, fallback: true, error: "Try-on is unavailable." }, "no-key", 0);
+    const category = asFashnCategory(data.category);
+    if (!category || !data.modelImage || !data.garmentImage) {
+      return done({ ok: false, fallback: true, error: "Try-on is unavailable." }, "error", 0);
+    }
+    const result = await runFashnPass({
+      apiKey,
+      modelImage: data.modelImage,
+      garmentImage: data.garmentImage,
+      category,
+    });
+    if (!result.ok) return done({ ok: false, fallback: true, error: "Try-on failed." }, "error", result.polled);
+    return done({ ok: true, image: result.image }, "ok", result.polled);
   });
 
 export function parseLookLine(text: string, valid: Set<string>): string[] {

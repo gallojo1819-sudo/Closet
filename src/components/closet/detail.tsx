@@ -498,7 +498,6 @@ export function GarmentDetailSheet({
             view={view}
             coverTick={coverTick}
             originalSrc={originalSrc}
-            onUsePaper={() => setView("print")}
           />
           <div className="flex border-t border-hairline">
             {(["print", "original"] as const).map((v) => (

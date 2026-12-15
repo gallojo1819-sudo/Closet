@@ -48,6 +48,7 @@ const SPENDERS: Record<AiBucket, string[]> = {
   image: ["printGarment", "extractGarment", "recolorCover", "onMePreview"],
   search: ["findOfficialCover", "searchOfficial", "fetchListing"],
   outfit_check: ["checkOutfit", "askAboutLook"],
+  tryon: ["tryOnPass"],
   /* Not a server-function name. printGarment takes this bucket only on the cleanup branch. */
   cleanup: [],
 };
@@ -59,6 +60,7 @@ describe("xAI caller gate", () => {
     image: { hour: 3, day: 5 },
     search: { hour: 3, day: 5 },
     outfit_check: { hour: 3, day: 5 },
+    tryon: { hour: 3, day: 5 },
     cleanup: { hour: 3, day: 5 },
   };
   const T0 = Date.UTC(2026, 9, 8, 14, 10, 0);
@@ -99,10 +101,10 @@ describe("xAI caller gate", () => {
     assert.equal([...store.keys()].some((key) => key.endsWith(`|${windowStart(T0, HOUR_SECONDS)}`)), false, "old keys pruned");
   });
 
-  it("every spender has a bucket, and the buckets cover exactly the 19 spenders", () => {
+  it("every spender has a bucket, and the buckets cover exactly the 20 spenders", () => {
     const names = Object.keys(AI_FN_BUCKET).sort();
     const expected = Object.values(SPENDERS).flat().sort();
-    assert.equal(expected.length, 19);
+    assert.equal(expected.length, 20);
     assert.deepEqual(names, expected);
     for (const [bucket, fns] of Object.entries(SPENDERS) as [AiBucket, string[]][]) {
       for (const fn of fns) assert.equal(AI_FN_BUCKET[fn], bucket, fn);
@@ -112,6 +114,11 @@ describe("xAI caller gate", () => {
     assert.equal(SPENDERS.image.length, 4);
     assert.equal(SPENDERS.search.length, 3);
     assert.equal(SPENDERS.outfit_check.length, 2);
+    assert.equal(SPENDERS.tryon.length, 1);
+    assert.equal(AI_FN_BUCKET.tryOnPass, "tryon");
+    assert.equal(AI_FN_BUCKET.onMePreview, "image");
+    assert.equal(AI_LIMITS.tryon.hour, 30);
+    assert.equal(AI_LIMITS.tryon.day, 90);
     assert.equal(AI_FN_BUCKET.checkOutfit, "outfit_check");
     assert.equal(AI_FN_BUCKET.askAboutLook, "outfit_check");
     assert.equal(AI_LIMITS.outfit_check.hour, 20);
