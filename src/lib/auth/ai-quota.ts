@@ -43,6 +43,43 @@ const DEFAULT_LIMITS: Record<AiBucket, AiLimit> = {
 export const HOUR_SECONDS = 3600;
 export const DAY_SECONDS = 86400;
 
+/**
+ * JOE SETS THIS.
+ * Monthly Clean it up renders for one account. Each one is about 5¢, so 200 is about $10.
+ * A full closet plus a few retries fits under 200. Raise or lower the number here.
+ * This is not an environment variable. The image hour and day limits above stay as they are.
+ */
+export const CLEANUP_MONTHLY_CAP = 200;
+
+/** UTC month, so the cap resets on the first of the month. */
+export function cleanupMonthKey(now: number): string {
+  const d = new Date(now);
+  const month = String(d.getUTCMonth() + 1).padStart(2, "0");
+  return `${d.getUTCFullYear()}-${month}`;
+}
+
+/**
+ * One Clean it up render against the monthly cap. Increments only when allowed.
+ * Drops other months so the map does not grow. The server holds the map; this function is pure.
+ */
+export function takeCleanupMonth(
+  store: Map<string, number>,
+  userId: string,
+  now: number,
+  cap: number = CLEANUP_MONTHLY_CAP,
+): { ok: true } | { ok: false } {
+  const month = cleanupMonthKey(now);
+  const suffix = `|${month}`;
+  for (const key of [...store.keys()]) {
+    if (!key.endsWith(suffix)) store.delete(key);
+  }
+  const key = `${userId}|cleanup|${month}`;
+  const used = store.get(key) ?? 0;
+  if (used >= cap) return { ok: false };
+  store.set(key, used + 1);
+  return { ok: true };
+}
+
 function envNumber(name: string): number | null {
   if (typeof process === "undefined" || !process.env) return null;
   const raw = process.env[name];

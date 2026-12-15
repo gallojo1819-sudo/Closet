@@ -5,13 +5,13 @@ import { CAMERA_TAG_MS, decideCameraTag, type CameraPatch, type CameraTag, type 
 import { getAccount } from "./cloud/account.ts";
 import { getSupabase } from "./cloud/client.ts";
 import { garmentV2Fields, garmentWriter, mirrorGarmentFields } from "./data/mirror.ts";
-import { dataUrlToBlob, imageKey, putImage, putThumb } from "./images.ts";
+import { dataUrlToBlob, imageKey, notifyImage, putImage } from "./images.ts";
+import { noteCleanUp, runCleanUp, type CleanUpRun } from "./clean-up.ts";
 import { NEW_PIECE_NAME, withTimeout } from "./ingest.ts";
 import { isFakeName } from "./rack.ts";
 import { judgeHeldPlate } from "./packshot-search.ts";
-import { cropHeldPhoto, guardedPlatePatch, noteGarmentCoverBytes } from "./plate-pass.ts";
-import { hasCleanCover, keptPlateKey } from "./plate.ts";
-import { holderCheckerText, looksLikeFace, placeHeldGarment } from "./scan.ts";
+import { guardedPlatePatch } from "./plate-pass.ts";
+import { holderCheckerText, looksLikeFace } from "./scan.ts";
 import type { Category, Garment } from "./types.ts";
 import { singleGarmentNoun } from "./single-garment.ts";
 import { useCloset } from "./store.ts";
@@ -253,64 +253,73 @@ export function enqueueTag(
   return run;
 }
 
+/**
+ * One opt-in clean-up. Saves the render at :r only after judgeHeldPlate and the
+ * single-garment check both pass. Does not write :o or :c, and does not change coverChoice.
+ */
+export async function startCleanUp(id: string, original: string): Promise<CleanUpRun> {
+  const started = useCloset.getState().garments.find((item) => item.id === id);
+  if (!started || !original) return { printCalls: 0, offered: false, writtenKey: null };
+  try {
+    const shrunk = await shrinkJpeg(original, 1024);
+    const run = await runCleanUp({
+      id,
+      original: shrunk,
+      print: async (image) => {
+        try {
+          const res = await printGarment({ data: { image, cleanup: true } });
+          if (!res.ok) return { ok: false, error: res.error };
+          return { ok: true, image: res.image };
+        } catch {
+          return { ok: false, error: "print" };
+        }
+      },
+      judge: async (plate) => {
+        try {
+          const image = await shrinkJpeg(plate, 768);
+          const verdict = await withTimeout(
+            judgeHeldPlate({ data: { image } }).catch(() => null),
+            4000,
+          );
+          return holderCheckerText(verdict);
+        } catch {
+          return "";
+        }
+      },
+      guard: async (plate) => {
+        const patch = await guardedPlatePatch({
+          id,
+          photoSrc: started.imageSrc,
+          written: { reprint: false, cutoutSrc: plate },
+          plateKey: imageKey(id, "r"),
+          noun: singleGarmentNoun(started),
+        });
+        return patch.matteQuality === "clean";
+      },
+      saveRender: async (key, dataUrl) => {
+        const jpeg = await shrinkJpeg(await toLocalDataUrl(dataUrl), 900, 0.85);
+        await putImage(key, dataUrlToBlob(jpeg));
+        notifyImage(key);
+      },
+    });
+    if (useCloset.getState().garments.some((item) => item.id === id)) noteCleanUp(id, run.offered);
+    return run;
+  } catch {
+    return { printCalls: 0, offered: false, writtenKey: null };
+  }
+}
+
+/** Serial with other clean-ups. The cover is unchanged until Use this. */
+export function queueCleanUp(id: string, original: string): Promise<CleanUpRun> {
+  const run = chain.then(() => startCleanUp(id, original));
+  chain = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  return run;
+}
+
+/** Opt-in only. Callers check cleanUpWanted first. Never replaces the cut-out. */
 export function enqueuePrint(id: string, original: string): void {
-  chain = chain.then(async () => {
-    const started = useCloset.getState().garments.find((item) => item.id === id);
-    if (!started) return;
-    await noteGarmentCoverBytes(started);
-    const g = useCloset.getState().garments.find((item) => item.id === id) ?? started;
-    const previous = keptPlateKey(g);
-    try {
-      const written = await placeHeldGarment({
-        photo: original,
-        previous,
-        crop: () => cropHeldPhoto(original),
-        print: async (src, attempt) => {
-          try {
-            const image = await shrinkJpeg(src, 1024);
-            const retry = Boolean(attempt?.retry);
-            return await printGarment({ data: { image, held: retry, retry } });
-          } catch {
-            return { ok: false, error: "print" };
-          }
-        },
-        check: async (plate) => {
-          try {
-            const image = await shrinkJpeg(plate, 768);
-            const verdict = await withTimeout(
-              judgeHeldPlate({ data: { image } }).catch(() => null),
-              4000,
-            );
-            return holderCheckerText(verdict);
-          } catch {
-            return "";
-          }
-        },
-        showTile: () => {},
-        save: () => {},
-      });
-      if (!useCloset.getState().garments.some((item) => item.id === id)) return;
-      const plateKey = imageKey(id, "c");
-      const patch = await guardedPlatePatch({
-        id,
-        photoSrc: g.imageSrc,
-        written,
-        plateKey,
-        previous,
-        noun: singleGarmentNoun(g),
-      });
-      if (patch.matteQuality === "clean" && written.cutoutSrc.startsWith("data:")) {
-        const cutout = await shrinkJpeg(await toLocalDataUrl(written.cutoutSrc), 900, 0.85);
-        await putImage(plateKey, dataUrlToBlob(cutout));
-        await putThumb(id, cutout).catch(() => {});
-        useCloset.getState().updateGarment(id, patch);
-        return;
-      }
-      const current = useCloset.getState().garments.find((item) => item.id === id);
-      if (current && hasCleanCover(current)) return;
-      useCloset.getState().updateGarment(id, patch);
-    } catch {
-      /* keep the matte */
-    }
-  });
+  void queueCleanUp(id, original);
 }

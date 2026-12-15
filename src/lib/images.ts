@@ -25,7 +25,8 @@ function open(): Promise<IDBDatabase> {
   return dbPromise;
 }
 
-export function imageKey(id: string, kind: "o" | "c" | "t"): string {
+/** o original, c cutout, t thumb. r is the opt-in clean-up render, IndexedDB only. */
+export function imageKey(id: string, kind: "o" | "c" | "t" | "r"): string {
   return `${KEY_PREFIX}${id}:${kind}`;
 }
 

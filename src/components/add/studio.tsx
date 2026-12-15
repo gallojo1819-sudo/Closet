@@ -39,6 +39,7 @@ import {
   withTimeout,
 } from "@/lib/ingest";
 import { imageBorderIsCleanStudio, matteToPaper, NO_GARMENT_REASON, readAsImageSrc } from "@/lib/matte";
+import { CLEAN_UP_COST, CLEAN_UP_TOGGLE, cleanUpWanted, setCleanUpWanted } from "@/lib/clean-up";
 import { enqueuePrint, enqueueTag, singleBoxHint } from "@/lib/print-queue";
 import { WornPicker } from "@/components/add/worn-picker";
 import { classifyScan, printGarment, readAiStatus, tagGarment } from "@/lib/ai";
@@ -155,6 +156,11 @@ export function Studio() {
   const [wornQueue, setWornQueue] = useState<WornPick[]>([]);
   const [extractingBox, setExtractingBox] = useState<string | null>(null);
   const [canPrint, setCanPrint] = useState<boolean | null>(null);
+  const [cleanPhotos, setCleanPhotos] = useState(false);
+  useEffect(() => {
+    setCleanUpWanted(cleanPhotos);
+    return () => setCleanUpWanted(false);
+  }, [cleanPhotos]);
   const [url, setUrl] = useState("");
   const [picker, setPicker] = useState<{
     original: string;
@@ -329,7 +335,8 @@ export function Studio() {
         },
       });
       mirrorAdded(opts.id);
-      enqueuePrint(opts.id, opts.original);
+      /* Opt-in only. The local cutout stays the cover. Group adds read the same flag. */
+      if (cleanUpWanted()) enqueuePrint(opts.id, opts.original);
       return {
         id: opts.id,
         name,
@@ -937,6 +944,7 @@ export function Studio() {
               void writeJpeg(jpeg).catch(() => {});
               void nameCameraPiece(id, jpeg, hash).catch(() => {});
             }
+            if (cleanUpWanted()) enqueuePrint(id, original);
           },
         });
       } catch (e) {
@@ -1279,6 +1287,18 @@ export function Studio() {
 
   return (
     <div className="space-y-8">
+      <label className="flex items-center gap-3 text-sm text-ink" data-clean-up-toggle>
+        <input
+          type="checkbox"
+          checked={cleanPhotos}
+          onChange={(e) => setCleanPhotos(e.target.checked)}
+          aria-describedby="clean-up-cost"
+        />
+        <span>{CLEAN_UP_TOGGLE}</span>
+        <span id="clean-up-cost" className="micro text-ink-soft">
+          {CLEAN_UP_COST}
+        </span>
+      </label>
       <div className="flex flex-col sm:flex-row gap-3">
         <label className="inline-flex h-12 cursor-pointer items-center justify-center gap-2 bg-accent px-5 text-sm text-paper">
           <Camera className="size-4" />

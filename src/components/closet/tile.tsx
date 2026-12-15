@@ -1,6 +1,7 @@
 import type { MouseEvent } from "react";
 import { GarmentImg } from "@/components/closet/gimg";
 import { derivedCategory } from "@/lib/garment-category";
+import { coverChoiceOf } from "@/lib/clean-up";
 import { hasCleanCover, needsReprintTile, REPRINT_CAPTION } from "@/lib/plate";
 import { useCoverByteRev } from "@/lib/use-clean-cover";
 import { pieceLabel } from "@/lib/piece-label";
@@ -25,7 +26,7 @@ export function GarmentTile({
   const pool = useCloset((s) => s.garments);
   useCoverByteRev();
   const reprint = needsReprintTile(garment);
-  const paper = !hasCleanCover(garment);
+  const paper = !hasCleanCover(garment) && coverChoiceOf(garment) !== "render";
   return (
     <button
       type="button"

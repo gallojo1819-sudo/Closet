@@ -9,6 +9,7 @@ import {
   COMPOSE_TEMPERATURE,
   parseCompose,
 } from "./compose";
+import { CLEANUP_FIDELITY, cleanupEditFields } from "./clean-up";
 import { heldCleanupPrompt } from "./held-prompt";
 import { parseScanClass, type ScanClass, type ScanSlot } from "./scan";
 import type { StylistPageContext } from "./stylist-page";
@@ -280,12 +281,17 @@ export function finishEdit(got: EditResult): EditResult {
   return got;
 }
 
-async function imagineEdit(prompt: string, url: string): Promise<EditResult> {
+async function imagineEdit(
+  prompt: string,
+  url: string,
+  size?: { resolution: "1k"; quality: "low" },
+): Promise<EditResult> {
   if (!url) return { ok: false, error: "No image to edit." };
   const r = await xaiFetch("https://api.x.ai/v1/images/edits", {
     model: "grok-imagine-image-2.0",
     prompt,
     image: imageUrlPart(url),
+    ...(size ? { resolution: size.resolution, quality: size.quality } : {}),
   });
   if (!r.ok) return { ok: false, error: r.error };
   const got = finishEdit(await imageFromEditJson(r.json));
@@ -353,13 +359,27 @@ export const HELD_JACKET_RETRY =
 export const printGarment = createServerFn({ method: "POST" })
   .middleware([closetCaller])
   .validator(
-    (input: { image: string; held?: boolean; retry?: boolean; category?: string; noun?: string }) =>
-      input,
+    (input: {
+      image: string;
+      held?: boolean;
+      retry?: boolean;
+      category?: string;
+      noun?: string;
+      /** Opt-in Clean it up. 1K low, fidelity prompt, monthly cap. */
+      cleanup?: boolean;
+    }) => input,
   )
   .handler(async ({ data, context }): Promise<EditResult> => {
     const gate = await callerGate(context, "printGarment");
     if (!gate.ok) return { ok: false, error: gate.error };
     if (!process.env.XAI_API_KEY) return { ok: false, error: "Set XAI_API_KEY for catalog covers." };
+    if (!data.image) return { ok: false, error: "No image to edit." };
+    if (data.cleanup) {
+      const { takeCleanupMonthFor } = await import("./auth/cleanup-cap.server");
+      const callerId = (context as { callerId?: string | null } | undefined)?.callerId ?? null;
+      const month = takeCleanupMonthFor(callerId);
+      if (!month.ok) return { ok: false, error: month.error };
+    }
     const prompt = data.held
       ? heldCleanupPrompt({
           category: data.category,
@@ -368,8 +388,10 @@ export const printGarment = createServerFn({ method: "POST" })
           jacketPrompt: HELD_JACKET_PROMPT,
           jacketRetry: HELD_JACKET_RETRY,
         })
-      : PRINT_PROMPT;
-    return imagineEdit(prompt, data.image);
+      : data.cleanup
+        ? `${PRINT_PROMPT} ${CLEANUP_FIDELITY}`
+        : PRINT_PROMPT;
+    return imagineEdit(prompt, data.image, data.cleanup ? cleanupEditFields() : undefined);
   });
 
 const CLASSIFY_PROMPT =
