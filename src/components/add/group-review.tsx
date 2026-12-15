@@ -1,0 +1,150 @@
+import { useRef, useState } from "react";
+import { NameField, TypeTiles } from "@/components/closet/detail-fields";
+import { Button } from "@/components/ui/button";
+import type { GroupCard } from "@/lib/group-upload";
+import type { Category } from "@/lib/types";
+import { cn } from "@/lib/utils";
+
+/**
+ * N cards from one group photo. Keep or drop, edit the name and the type,
+ * then add. Nothing is written until Add.
+ */
+export function GroupReview({
+  cards,
+  busy,
+  onAdd,
+  onCancel,
+}: {
+  cards: GroupCard[];
+  busy?: boolean;
+  onAdd: (kept: GroupCard[]) => void;
+  onCancel: () => void;
+}) {
+  const [rows, setRows] = useState(cards);
+  const rowsRef = useRef(rows);
+  rowsRef.current = rows;
+
+  const update = (index: number, patch: Partial<GroupCard["item"]>) => {
+    setRows((cur) => {
+      const next = cur.map((row) =>
+        row.index === index ? { ...row, item: { ...row.item, ...patch } } : row,
+      );
+      rowsRef.current = next;
+      return next;
+    });
+  };
+
+  const toggle = (index: number) => {
+    setRows((cur) => {
+      const next = cur.map((row) => (row.index === index ? { ...row, kept: !row.kept } : row));
+      rowsRef.current = next;
+      return next;
+    });
+  };
+
+  const kept = rows.filter((row) => row.kept).length;
+  const addLabel = `Add ${kept} ${kept === 1 ? "piece" : "pieces"}`;
+
+  return (
+    <section data-group-review className="space-y-4 border border-hairline bg-card p-4">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h2 className="font-editorial text-3xl tracking-tight">These pieces</h2>
+          <p className="mt-1 text-sm text-ink-soft">Nothing is saved until you add them.</p>
+        </div>
+        <div className="flex gap-2">
+          <Button
+            type="button"
+            data-group-add
+            disabled={busy || kept === 0}
+            onClick={() => {
+              if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+              onAdd(rowsRef.current.filter((row) => row.kept));
+            }}
+          >
+            {addLabel}
+          </Button>
+          <Button type="button" variant="ghost" data-group-cancel disabled={busy} onClick={onCancel}>
+            Cancel
+          </Button>
+        </div>
+      </div>
+      <ul className="grid grid-cols-1 gap-4">
+        {rows.map((row) => {
+          const tags = [row.item.material, ...row.item.colors].filter(Boolean).join(" · ");
+          return (
+            <li
+              key={row.index}
+              data-group-card={row.index}
+              className={cn("space-y-3 border border-hairline p-3", !row.kept && "opacity-40")}
+            >
+              <div className="bg-paper-deep aspect-page">
+                <img src={row.cutout} alt={row.item.name} className="h-full w-full object-contain p-[8%]" />
+              </div>
+              <div className="[&_input]:text-lg">
+                <NameField
+                  name={row.item.name}
+                  garmentId={`group-${row.index}`}
+                  autoFocus={false}
+                  onCommit={(name) => {
+                    const next = name.replace(/\s+/g, " ").trim().slice(0, 48);
+                    if (next) update(row.index, { name: next });
+                  }}
+                />
+              </div>
+              <TypeTiles
+                category={row.item.category}
+                subtype={row.item.subtype}
+                garmentId={`group-${row.index}`}
+                onCategory={(category: Category) =>
+                  update(row.index, {
+                    category,
+                    subtype: category === row.item.category ? row.item.subtype : "",
+                    slot: slotFor(category),
+                  })
+                }
+                onSubtype={(subtype) => update(row.index, { subtype })}
+                onSubtypeText={(subtype) => update(row.index, { subtype })}
+              />
+              {tags ? (
+                <p data-group-tags className="text-xs text-ink-soft">
+                  {tags}
+                </p>
+              ) : null}
+              <button
+                type="button"
+                data-group-keep={row.index}
+                aria-pressed={row.kept}
+                onClick={() => toggle(row.index)}
+                className="min-h-11 border border-hairline px-3 py-2 text-sm"
+              >
+                {row.kept ? "Keep" : "Drop"}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+function slotFor(category: Category): GroupCard["item"]["slot"] {
+  switch (category) {
+    case "bottom":
+      return "bottom";
+    case "footwear":
+      return "footwear";
+    case "outerwear":
+      return "outerwear";
+    case "accessory":
+      return "accessory";
+    case "top":
+    case "dress":
+    case "other":
+      return "top";
+    default: {
+      const neverCategory: never = category;
+      return neverCategory;
+    }
+  }
+}
