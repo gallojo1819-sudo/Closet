@@ -94,7 +94,7 @@ export async function dressLook(
     throw new Error("Incomplete look — keeping the kit.");
   }
   const loader = liveCoverLoader();
-  const tuck = tuckDressingLines(worn, occasion, tuckHabitIds(state.taste ?? emptyTaste()));
+  const tuck = tuckDressingLines(worn, occasion, tuckHabitIds(useCloset.getState().taste ?? emptyTaste()));
   const gurkha = worn.some((g) => /gurkha/.test(`${g.subtype} ${g.notes} ${g.name}`.toLowerCase()));
   const gurkhaLine = gurkha ? "NO drawstring ties at the hem. Gurkha waist. Trousers break on the shoe." : "";
   const tuckText = `${tuck} ${gurkhaLine}`.trim();
