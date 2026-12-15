@@ -24,12 +24,19 @@ export const TRYON_LEGS_KIT = "On you cropped to the legs — keeping the kit.";
 export const TRYON_EXTRAS_KIT = "On you invented a garment that isn’t in the closet — keeping the kit.";
 export const TRYON_FAILED_AGAIN = "Try-on failed. Tap to try again.";
 export const TRYON_SHOES_NOTE = "Shoes aren't shown in this preview.";
+export const TRYON_SAVED_NOTE = "Not saved over your photos.";
 export const TRYON_PRIVACY_NOTE = "Your photo is sent to our try-on service to make this preview.";
 /** CDN host for a completed output URL. Anything else is dropped. */
 export const TRYON_OUTPUT_HOST = "cdn.fashn.ai";
 export const TRYON_SOURCE = "fashn" as const;
 export const PREVIEW_SOURCE = "grok" as const;
 export type DressSource = typeof TRYON_SOURCE | typeof PREVIEW_SOURCE;
+
+/** The shoes line is only true of a dedicated try-on. A preview fallback can include them. */
+export function tryOnResultNote(source: DressSource | null): string {
+  if (source === TRYON_SOURCE) return `${TRYON_SAVED_NOTE} ${TRYON_SHOES_NOTE}`;
+  return TRYON_SAVED_NOTE;
+}
 
 export type TryOnSlot = "bottom" | "top" | "outer" | "shoe";
 export type FashnCategory = "tops" | "bottoms" | "one-pieces";
@@ -106,6 +113,12 @@ export function tryOnPassOrder<T extends { slot: TryOnSlot }>(pieces: readonly T
   }
   return kept.sort((a, b) => slotRank(a.slot) - slotRank(b.slot));
 }
+
+/**
+ * Outer still goes out as tops. A grok outer pass is only to be built if a paid
+ * test shows the FASHN outer pass replacing the shirt.
+ */
+export const OUTER_PASS_PROVIDER: "fashn" | "grok" = "fashn";
 
 export function tryOnCategory(slot: Exclude<TryOnSlot, "shoe">, category?: string): FashnCategory {
   switch (slot) {

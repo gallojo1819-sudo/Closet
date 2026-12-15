@@ -28,8 +28,9 @@ import {
   PREVIEW_SOURCE,
   TRYON_FAILED_AGAIN,
   TRYON_PRIVACY_NOTE,
-  TRYON_SHOES_NOTE,
   TRYON_SOURCE,
+  tryOnResultNote,
+  type DressSource,
   refuseUnguardedTryOn,
   tryOnFollowup,
   tryOnPartialCountKey,
@@ -281,7 +282,7 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
   });
 }
 
-const inflight = new Map<string, Promise<string>>();
+const inflight = new Map<string, Promise<{ image: string; source: DressSource }>>();
 let dressQueue: Promise<unknown> = Promise.resolve();
 
 /** The preview fallback (one edit) gives up after this and shows ON_ME_SLOW. */
@@ -311,8 +312,8 @@ async function clearPartial(token: string): Promise<void> {
 /**
  * Cache-first On you. The stored blob is keyed by the reference photo, the garment
  * ids, the cover hashes, and the dedicated try-on. A preview fallback is not stored.
- * Try again skips a finished render. A partial chain is resumed so finished passes
- * are not billed again. Nothing here is a garment photo or the reference photo.
+ * Try again skips a finished render and a stored partial, and starts at the first pass.
+ * A timeout resume keeps finished passes. Nothing here is a garment photo or the reference photo.
  */
 export async function ensureLookOnMe(
   lookId: string,
@@ -320,19 +321,24 @@ export async function ensureLookOnMe(
   ms = ON_ME_TRYON_CLIENT_MS,
   occasion?: Occasion,
   opts?: { fresh?: boolean },
-): Promise<string> {
+): Promise<{ image: string; source: DressSource }> {
   void lookId;
   const refPhoto = useCloset.getState().refPhoto;
   const extra = refPhoto ? await tryOnCacheExtra(refPhoto, pieces) : "noref";
   const writeKey = tryOnStorageKey(extra);
   if (!opts?.fresh) {
     const exact = await getImage(writeKey);
-    if (exact) return blobToDataUrl(exact);
+    if (exact) return { image: await blobToDataUrl(exact), source: TRYON_SOURCE };
   }
   const pending = inflight.get(writeKey);
   if (pending && !opts?.fresh) return pending;
   const job = (async () => {
-    const resume = await readPartial(extra);
+    let resume: { image: string; done: number } | undefined;
+    if (opts?.fresh) {
+      await clearPartial(extra);
+    } else {
+      resume = (await readPartial(extra)) ?? undefined;
+    }
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), ms);
     try {
@@ -341,7 +347,7 @@ export async function ensureLookOnMe(
         await putImage(writeKey, dataUrlToBlob(dressed.image));
         await clearPartial(extra);
       }
-      return dressed.image;
+      return dressed;
     } catch (e) {
       if (e instanceof TryOnPartial && e.partialImage && e.done > 0) {
         await writePartial(extra, e.partialImage, e.done);
@@ -366,7 +372,9 @@ export function queueLookOnMe(
 ): Promise<string | null> {
   if (!useCloset.getState().refPhoto) return Promise.resolve(null);
   const job = dressQueue.then(() =>
-    ensureLookOnMe(lookId, pieces, ms, occasion).catch(() => null),
+    ensureLookOnMe(lookId, pieces, ms, occasion)
+      .then((dressed) => dressed.image)
+      .catch(() => null),
   );
   dressQueue = job.then(() => undefined);
   return job;
@@ -396,10 +404,12 @@ function useOnMe(pieces: Garment[], occasion?: Occasion) {
   const refPhoto = useCloset((s) => s.refPhoto);
   const [busy, setBusy] = useState(false);
   const [image, setImage] = useState<string | null>(null);
+  const [source, setSource] = useState<DressSource | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     if (refPhoto) return;
     setImage(null);
+    setSource(null);
   }, [refPhoto]);
 
   const run = async (fresh = false) => {
@@ -408,9 +418,10 @@ function useOnMe(pieces: Garment[], occasion?: Occasion) {
     setError(null);
     try {
       const plan = cutoutsForOnYou(pieces);
-      const image = await ensureLookOnMe("onme", pieces, ON_ME_TRYON_CLIENT_MS, occasion, { fresh });
+      const dressed = await ensureLookOnMe("onme", pieces, ON_ME_TRYON_CLIENT_MS, occasion, { fresh });
       if (useCloset.getState().refPhoto !== refPhoto) return;
-      setImage(image);
+      setImage(dressed.image);
+      setSource(dressed.source);
       if (plan.skipped) setError(`${plan.skipped} has no clean cover.`);
     } catch (e) {
       setError(e instanceof Error ? onMeErrorText(e.message) : "Preview failed.");
@@ -423,6 +434,7 @@ function useOnMe(pieces: Garment[], occasion?: Occasion) {
     refPhoto,
     busy,
     image,
+    source,
     error,
     run,
     clear: () => setImage(null),
@@ -461,7 +473,7 @@ export function OnMeButton({ pieces }: { pieces: Garment[] }) {
           <figure className="relative z-10 w-full max-w-md bg-paper border border-hairline">
             <img src={preview.image} alt="Preview on you" className="w-full" />
             <figcaption className="micro px-3 py-2 text-ink-soft border-t border-hairline">
-              Not saved over your photos. {TRYON_SHOES_NOTE}
+              {tryOnResultNote(preview.source)}
             </figcaption>
             <div className="flex gap-2 px-3 pb-3">
               <button
@@ -536,9 +548,7 @@ export function OnMePanel({
         </div>
       )}
       <p className="micro px-3 py-2 text-ink-soft border-t border-hairline">
-        {preview.image
-          ? `Not saved over your photos. ${TRYON_SHOES_NOTE}`
-          : "Preview — the paper tiles are the garment."}
+        {preview.image ? tryOnResultNote(preview.source) : "Preview — the paper tiles are the garment."}
       </p>
       {preview.image && (
         <div className="flex gap-2 px-3 pb-3">

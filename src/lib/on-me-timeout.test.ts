@@ -11,25 +11,45 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import type { Garment } from "./types.ts";
 
 const sent: { refImage: string; cutouts: string[]; pieces: string; tuck?: string }[] = [];
-const imageState = vi.hoisted(() => ({ puts: 0 }));
+const imageState = vi.hoisted(() => ({
+  puts: 0,
+  deleted: [] as string[],
+  models: [] as string[],
+  holdPartial: false,
+}));
 
 vi.mock("@/lib/ai", () => ({
   onMePreview: vi.fn(async ({ data }: { data: (typeof sent)[number] }) => {
     sent.push(data);
     return { ok: true, image: "data:image/png;base64,AAAA" };
   }),
-  tryOnPass: vi.fn(async () => ({ ok: false, fallback: true, error: "unavailable" })),
+  tryOnPass: vi.fn(async ({ data }: { data: { modelImage: string } }) => {
+    imageState.models.push(data.modelImage);
+    return { ok: false, fallback: true, error: "unavailable" };
+  }),
 }));
 vi.mock("@/components/shell/top-bar", () => ({ openRefPhotoDialog: () => {} }));
 vi.mock("@/lib/images", () => ({
-  getImage: async (key: string) => (key === "ref-photo" ? new Blob(["ref"]) : null),
+  getImage: async (key: string) => {
+    if (key === "ref-photo") return new Blob(["ref"]);
+    if (!imageState.holdPartial) return null;
+    if (key.endsWith(":partial") && !imageState.deleted.some((item) => item.endsWith(":partial"))) {
+      return new Blob(["partial-image"]);
+    }
+    if (key.endsWith(":done") && !imageState.deleted.some((item) => item.endsWith(":done"))) {
+      return new Blob(["1"]);
+    }
+    return null;
+  },
   putImage: async () => {
     imageState.puts += 1;
   },
   jpegDataUrl: async (blob: Blob, size: number, q: number) => `jpeg:${await blob.text()}:${size}:${q}`,
-  blobToDataUrl: async () => "",
+  blobToDataUrl: async (blob: Blob) => `url:${await blob.text()}`,
   dataUrlToBlob: () => new Blob([]),
-  deleteImage: async () => {},
+  deleteImage: async (key: string) => {
+    imageState.deleted.push(key);
+  },
   lookOnMeKey: (id: string, extra: string) => `onme:${id}:${extra}`,
   fileFingerprint: async () => "refhash",
   isIdbKey: (src: string) => typeof src === "string" && src.startsWith("idb:"),
@@ -88,6 +108,9 @@ afterAll(() => {
 });
 beforeEach(() => {
   sent.length = 0;
+  imageState.deleted = [];
+  imageState.models = [];
+  imageState.holdPartial = false;
   useCloset.setState({ refPhoto: "ref-photo", garments: CLOSET });
 });
 
@@ -272,6 +295,14 @@ describe("Today and Lookbook send one payload", () => {
       globalThis.document = prevDocument;
       globalThis.Image = PrevImage;
     }
+  });
+
+  it("Try again clears a stored partial and starts at the first pass", async () => {
+    imageState.holdPartial = true;
+    await ensureLookOnMe("fresh-look", LOOK, ON_ME_TRYON_CLIENT_MS, "out", { fresh: true });
+    expect(imageState.deleted.some((key) => key.endsWith(":partial"))).toBe(true);
+    expect(imageState.deleted.some((key) => key.endsWith(":done"))).toBe(true);
+    expect(imageState.models[0]).toBe("scaled:person");
   });
 
   it("a chain that fails on the second pass does not call the preview fallback", async () => {

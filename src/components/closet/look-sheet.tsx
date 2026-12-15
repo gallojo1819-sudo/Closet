@@ -32,7 +32,7 @@ import { mapOccasion, occasionLabel } from "@/lib/types";
 import { slotOf } from "@/lib/style";
 import { useCloset } from "@/lib/store";
 import type { Garment, Look } from "@/lib/types";
-import { TRYON_PRIVACY_NOTE, TRYON_SHOES_NOTE } from "@/lib/try-on";
+import { TRYON_PRIVACY_NOTE, TRYON_SOURCE, tryOnResultNote, type DressSource } from "@/lib/try-on";
 import { useTryOnCacheKey } from "@/lib/try-on-cache";
 import { useImageSrc } from "@/lib/use-image";
 import { cn } from "@/lib/utils";
@@ -111,6 +111,7 @@ export function LookSheet({
   const liveSrc = useImageSrc(cacheKey);
   const cachedSrc = liveSrc;
   const [frame, setFrame] = useState<string | null>(null);
+  const [dressSource, setDressSource] = useState<DressSource | null>(null);
   const [showMe, setShowMe] = useState(false);
   const [dressing, setDressing] = useState(false);
   const [dressError, setDressError] = useState<string | null>(null);
@@ -195,9 +196,11 @@ export function LookSheet({
       if (!live || n !== gen.current) return;
       if (hit) {
         setShowMe(true);
+        setDressSource(TRYON_SOURCE);
         return;
       }
       setShowMe(false);
+      setDressSource(null);
     })();
     return () => {
       live = false;
@@ -338,7 +341,7 @@ export function LookSheet({
     void (async () => {
       try {
         const plan = cutoutsForOnYou(piecesRef.current);
-        const image = await ensureLookOnMe(
+        const dressed = await ensureLookOnMe(
           look.id,
           piecesRef.current,
           ON_ME_TRYON_CLIENT_MS,
@@ -347,7 +350,8 @@ export function LookSheet({
         );
         if (n !== gen.current) return;
         if (plan.skipped) setDressError(`${plan.skipped} has no clean cover.`);
-        const url = URL.createObjectURL(dataUrlToBlob(image));
+        setDressSource(dressed.source);
+        const url = URL.createObjectURL(dataUrlToBlob(dressed.image));
         setFrame((prev) => {
           if (prev) URL.revokeObjectURL(prev);
           return url;
@@ -537,7 +541,7 @@ export function LookSheet({
           <p className="micro text-ink-soft">{TRYON_PRIVACY_NOTE}</p>
           {showMe && painted ? (
             <div className="flex flex-col gap-2">
-              <p className="micro text-ink-soft">Not saved over your photos. {TRYON_SHOES_NOTE}</p>
+              <p className="micro text-ink-soft">{tryOnResultNote(dressSource)}</p>
               <div className="flex gap-2">
                 <button
                   type="button"

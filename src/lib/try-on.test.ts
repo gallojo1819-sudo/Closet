@@ -24,7 +24,11 @@ import {
   runDedicatedTryOn,
   runFashnPass,
   storeTryOnIfGuarded,
+  OUTER_PASS_PROVIDER,
+  PREVIEW_SOURCE,
   TRYON_FAILED_AGAIN,
+  TRYON_SOURCE,
+  tryOnResultNote,
   tryOnCacheToken,
   tryOnFollowup,
   tryOnOutputUrl,
@@ -84,6 +88,10 @@ describe("try-on request size", () => {
     assert.equal(tryOnCategory("top", "dress"), "one-pieces");
     assert.equal(tryOnCategory("top", "top"), "tops");
     assert.equal(tryOnCategory("outer"), "tops");
+    assert.equal(OUTER_PASS_PROVIDER, "fashn");
+    assert.equal(tryOnResultNote(TRYON_SOURCE), "Not saved over your photos. Shoes aren't shown in this preview.");
+    assert.equal(tryOnResultNote(PREVIEW_SOURCE), "Not saved over your photos.");
+    assert.equal(tryOnResultNote(null).includes("Shoes"), false);
   });
 });
 
@@ -450,7 +458,7 @@ describe("try-on guards", () => {
       assert.equal(/fashn|kling|fal\.ai|photoroom/i.test(src), false, src.slice(0, 80));
       assert.equal(src.includes("data-try-on-use"), false);
       assert.match(src, /Try again/);
-      assert.match(src, /TRYON_SHOES_NOTE/);
+      assert.match(src, /tryOnResultNote/);
       assert.match(src, /TRYON_PRIVACY_NOTE/);
     }
     const planner = readFileSync(new URL("./try-on.ts", import.meta.url), "utf8");
