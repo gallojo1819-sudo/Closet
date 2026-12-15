@@ -22,6 +22,14 @@ export const TRYON_POLL_INTERVAL_MS = 2_000;
 
 export const TRYON_LEGS_KIT = "On you cropped to the legs — keeping the kit.";
 export const TRYON_EXTRAS_KIT = "On you invented a garment that isn’t in the closet — keeping the kit.";
+export const TRYON_FAILED_AGAIN = "Try-on failed. Tap to try again.";
+export const TRYON_SHOES_NOTE = "Shoes aren't shown in this preview.";
+export const TRYON_PRIVACY_NOTE = "Your photo is sent to our try-on service to make this preview.";
+/** CDN host for a completed output URL. Anything else is dropped. */
+export const TRYON_OUTPUT_HOST = "cdn.fashn.ai";
+export const TRYON_SOURCE = "fashn" as const;
+export const PREVIEW_SOURCE = "grok" as const;
+export type DressSource = typeof TRYON_SOURCE | typeof PREVIEW_SOURCE;
 
 export type TryOnSlot = "bottom" | "top" | "outer" | "shoe";
 export type FashnCategory = "tops" | "bottoms" | "one-pieces";
@@ -106,6 +114,7 @@ export function tryOnCategory(slot: Exclude<TryOnSlot, "shoe">, category?: strin
     case "top":
       return category === "dress" ? "one-pieces" : "tops";
     case "outer":
+      /* The documented categories are auto, tops, bottoms, and one-pieces. tops is the upper-body slot. */
       return "tops";
     default: {
       const neverSlot: never = slot;
@@ -131,8 +140,30 @@ export function tryOnCacheToken(
   return `${ref}~${rows.map((row) => `${row.id}@${row.coverHash || "nocover"}`).join(",")}`;
 }
 
+/** Full render from the dedicated try-on only. A preview fallback is not stored here. */
 export function tryOnStorageKey(token: string): string {
-  return `idb:tryon:v1:${token}`;
+  return `idb:tryon:v1:fashn:${token}`;
+}
+
+/** Last finished pass when the chain stops early, so Try again does not repeat it. */
+export function tryOnPartialKey(token: string): string {
+  return `${tryOnStorageKey(token)}:partial`;
+}
+
+export function tryOnPartialCountKey(token: string): string {
+  return `${tryOnPartialKey(token)}:done`;
+}
+
+/** A stopped chain. `partialImage` is the last finished pass, when one finished. */
+export class TryOnPartial extends Error {
+  readonly partialImage: string | null;
+  readonly done: number;
+  constructor(message: string, partial: { image: string; done: number } | null) {
+    super(message);
+    this.name = "TryOnPartial";
+    this.partialImage = partial?.image ?? null;
+    this.done = partial?.done ?? 0;
+  }
 }
 
 export function refuseUnguardedTryOn(flags: { legsOnly: boolean; extras: boolean }): string | null {
@@ -194,7 +225,7 @@ export type FashnRunBody = {
     garment_photo_type: "flat-lay";
     mode: "balanced";
     num_samples: 1;
-    output_format: "png";
+    output_format: "jpeg";
     return_base64: true;
   };
 };
@@ -213,7 +244,7 @@ export function buildFashnRunBody(input: {
       garment_photo_type: "flat-lay",
       mode: "balanced",
       num_samples: 1,
-      output_format: "png",
+      output_format: "jpeg",
       return_base64: true,
     },
   };
@@ -233,21 +264,67 @@ function edgesReady(person: ScaledTryOnImage, passes: readonly PassCall[]): bool
   return true;
 }
 
+export type TryOnChain = {
+  ok: boolean;
+  fallback: boolean;
+  aborted: boolean;
+  succeeded: number;
+  calls: number;
+  error: string;
+  image?: string;
+};
+
+/**
+ * After the chain: keep a finished render, use the preview fallback only when
+ * nothing was billed, or stop (kit stays) once a pass has succeeded or the
+ * client budget has cancelled the rest.
+ */
+export function tryOnFollowup(chain: TryOnChain): "keep" | "grok" | "stop" {
+  if (chain.ok) return "keep";
+  if (chain.aborted || chain.succeeded > 0) return "stop";
+  if (chain.fallback) return "grok";
+  return "stop";
+}
+
 /** Chain passes. The next model image is the previous result. Stops at the first failure. */
 export async function applyTryOnPasses(args: {
   person: ScaledTryOnImage;
   passes: readonly PassCall[];
   pass: (input: { modelImage: string; garmentImage: string; category: FashnCategory }) => Promise<TryOnPassResult>;
-}): Promise<
-  | { ok: true; image: string; calls: number }
-  | { ok: false; fallback: boolean; error: string; calls: number }
-> {
-  if (!args.passes.length || !edgesReady(args.person, args.passes)) {
-    return { ok: false, fallback: true, error: "Try-on is unavailable.", calls: 0 };
+  signal?: AbortSignal;
+  /** Passes already finished on a resumed chain. They count as billed. */
+  alreadySucceeded?: number;
+  /** A resumed image is a previous output, not a freshly scaled photo. */
+  trustPerson?: boolean;
+}): Promise<TryOnChain> {
+  const already = args.alreadySucceeded ?? 0;
+  if (!args.passes.length) {
+    if (already > 0) {
+      return { ok: true, fallback: false, aborted: false, succeeded: already, calls: 0, error: "", image: args.person.dataUrl };
+    }
+    return { ok: false, fallback: true, aborted: false, succeeded: 0, calls: 0, error: "Try-on is unavailable." };
+  }
+  if (!args.trustPerson && !edgesReady(args.person, args.passes)) {
+    return { ok: false, fallback: already === 0, aborted: false, succeeded: already, calls: 0, error: "Try-on is unavailable.", image: already ? args.person.dataUrl : undefined };
+  }
+  if (args.trustPerson && args.passes.some((pass) => longEdge(pass.image) < TRYON_MIN_EDGE)) {
+    return { ok: false, fallback: false, aborted: false, succeeded: already, calls: 0, error: "Try-on is unavailable.", image: args.person.dataUrl };
   }
   let modelImage = args.person.dataUrl;
   let calls = 0;
+  let succeeded = already;
   for (const pass of args.passes) {
+    if (args.signal?.aborted) {
+      return {
+        ok: false,
+        fallback: false,
+        aborted: true,
+        succeeded,
+        calls,
+        error: "timeout",
+        image: succeeded > 0 ? modelImage : undefined,
+      };
+    }
     calls += 1;
     let result: TryOnPassResult;
     try {
@@ -257,12 +334,46 @@ export async function applyTryOnPasses(args: {
         category: pass.category,
       });
     } catch {
-      return { ok: false, fallback: true, error: "Try-on failed.", calls };
+      return {
+        ok: false,
+        fallback: succeeded === 0,
+        aborted: false,
+        succeeded,
+        calls,
+        error: "Try-on failed.",
+        image: succeeded > 0 ? modelImage : undefined,
+      };
     }
-    if (!result.ok) return { ...result, calls };
+    if (args.signal?.aborted) {
+      if (result.ok) {
+        succeeded += 1;
+        modelImage = result.image;
+      }
+      return {
+        ok: false,
+        fallback: false,
+        aborted: true,
+        succeeded,
+        calls,
+        error: "timeout",
+        image: succeeded > 0 ? modelImage : undefined,
+      };
+    }
+    if (!result.ok) {
+      return {
+        ok: false,
+        fallback: result.fallback && succeeded === 0,
+        aborted: false,
+        succeeded,
+        calls,
+        error: result.error,
+        image: succeeded > 0 ? modelImage : undefined,
+      };
+    }
     modelImage = result.image;
+    succeeded += 1;
   }
-  return { ok: true, image: modelImage, calls };
+  return { ok: true, fallback: false, aborted: false, succeeded, calls, error: "", image: modelImage };
 }
 
 type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
@@ -279,15 +390,29 @@ function bytesToBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
+/** A data URI, or an https URL on the output CDN. Other hosts are refused. */
+export function tryOnOutputUrl(output: string): string | null {
+  if (output.startsWith("data:image/")) return output;
+  let url: URL;
+  try {
+    url = new URL(output);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "https:" || url.hostname !== TRYON_OUTPUT_HOST) return null;
+  return output;
+}
+
 async function imageFromOutput(
   output: string,
   fetchImpl: FetchLike,
   timeoutMs: number,
 ): Promise<string | null> {
-  if (output.startsWith("data:image/")) return output;
-  if (!output.startsWith("https://")) return null;
+  const allowed = tryOnOutputUrl(output);
+  if (!allowed) return null;
+  if (allowed.startsWith("data:image/")) return allowed;
   try {
-    const res = await fetchImpl(output, { signal: AbortSignal.timeout(timeoutMs) });
+    const res = await fetchImpl(allowed, { signal: AbortSignal.timeout(timeoutMs) });
     if (!res.ok) return null;
     const mime = (res.headers.get("content-type") ?? "image/png").split(";")[0] ?? "image/png";
     const bytes = new Uint8Array(await res.arrayBuffer());
@@ -426,9 +551,11 @@ export async function runDedicatedTryOn(args: {
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
 }): Promise<DedicatedTryOnResult> {
-  const token = tryOnCacheToken(
-    args.refHash,
-    args.pieces.map((piece) => ({ id: piece.id, coverHash: piece.coverHash })),
+  const token = tryOnStorageKey(
+    tryOnCacheToken(
+      args.refHash,
+      args.pieces.map((piece) => ({ id: piece.id, coverHash: piece.coverHash })),
+    ),
   );
   if (args.cacheGet) {
     const hit = await args.cacheGet(token);
@@ -454,13 +581,13 @@ export async function runDedicatedTryOn(args: {
       now: args.now,
     }),
   });
-  if (applied.ok) {
+  const follow = tryOnFollowup(applied);
+  if (follow === "keep" && applied.image) {
     if (args.cacheSet) await args.cacheSet(token, applied.image);
     return { ok: true, image: applied.image, runs: applied.calls, fromCache: false };
   }
-  if (!applied.fallback) return { ok: false, error: applied.error, runs: applied.calls };
+  if (follow === "stop") return { ok: false, error: applied.aborted ? "timeout" : TRYON_FAILED_AGAIN, runs: applied.calls };
   const grok = await args.grok();
   if (!grok.ok) return { ok: false, error: grok.error, runs: applied.calls };
-  if (args.cacheSet) await args.cacheSet(token, grok.image);
   return { ok: true, image: grok.image, runs: applied.calls, fromCache: false };
 }

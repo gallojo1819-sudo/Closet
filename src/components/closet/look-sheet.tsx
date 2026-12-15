@@ -6,10 +6,9 @@ import { Overlay } from "@/components/closet/overlay";
 import {
   ON_ME_BUSY_HINT,
   ON_ME_BUSY_SHORT,
-  ON_ME_CLIENT_MS,
+  ON_ME_TRYON_CLIENT_MS,
   ensureLookOnMe,
   onMeErrorText,
-  useTryOnCacheKey,
 } from "@/components/closet/on-me";
 import { WearButton } from "@/components/closet/wear-button";
 import { dataUrlToBlob, getImage } from "@/lib/images";
@@ -33,6 +32,8 @@ import { mapOccasion, occasionLabel } from "@/lib/types";
 import { slotOf } from "@/lib/style";
 import { useCloset } from "@/lib/store";
 import type { Garment, Look } from "@/lib/types";
+import { TRYON_PRIVACY_NOTE, TRYON_SHOES_NOTE } from "@/lib/try-on";
+import { useTryOnCacheKey } from "@/lib/try-on-cache";
 import { useImageSrc } from "@/lib/use-image";
 import { cn } from "@/lib/utils";
 
@@ -340,7 +341,7 @@ export function LookSheet({
         const image = await ensureLookOnMe(
           look.id,
           piecesRef.current,
-          ON_ME_CLIENT_MS,
+          ON_ME_TRYON_CLIENT_MS,
           mapOccasion(look.occasion),
           fresh ? { fresh: true } : undefined,
         );
@@ -533,18 +534,11 @@ export function LookSheet({
           ) : null}
           {dressing && <p className="micro text-ink-soft">{ON_ME_BUSY_HINT}</p>}
           {dressError && <p className="text-sm text-accent">{dressError}</p>}
+          <p className="micro text-ink-soft">{TRYON_PRIVACY_NOTE}</p>
           {showMe && painted ? (
             <div className="flex flex-col gap-2">
-              <p className="micro text-ink-soft">Not saved over your photos.</p>
+              <p className="micro text-ink-soft">Not saved over your photos. {TRYON_SHOES_NOTE}</p>
               <div className="flex gap-2">
-                <button
-                  type="button"
-                  data-try-on-use
-                  onClick={() => setShowMe(true)}
-                  className="micro border border-hairline px-3 py-2 text-ink-soft hover:border-hairline-strong"
-                >
-                  Use
-                </button>
                 <button
                   type="button"
                   data-try-on-again

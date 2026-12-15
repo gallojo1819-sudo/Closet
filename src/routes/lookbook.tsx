@@ -15,7 +15,7 @@ import { rackLine, sittingPieceId } from "@/lib/gaps";
 import { draftStamp, effectiveIds, readJacketDraft, subscribeJacketDrafts, jacketDraftVersion } from "@/lib/jacket-draft";
 import { lastResortNote } from "@/lib/jacket-edit";
 import { assistantConditions, pageJacketWeather } from "@/lib/jacket-weather";
-import { useTryOnCacheKey } from "@/components/closet/on-me";
+import { useTryOnCacheKey } from "@/lib/try-on-cache";
 import { useImageSrc } from "@/lib/use-image";
 import {
   capScreenLooks,

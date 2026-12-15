@@ -45,9 +45,10 @@ describe("resolveSignInGateState", () => {
 const SPENDERS: Record<AiBucket, string[]> = {
   chat: ["askStylist", "trendLayer", "composeChapter", "judgeChapter", "describeCover"],
   vision: ["tagGarment", "classifyScan", "judgeHeldPlate", "identifyPiece"],
-  image: ["printGarment", "extractGarment", "recolorCover", "onMePreview", "tryOnPass"],
+  image: ["printGarment", "extractGarment", "recolorCover", "onMePreview"],
   search: ["findOfficialCover", "searchOfficial", "fetchListing"],
   outfit_check: ["checkOutfit", "askAboutLook"],
+  tryon: ["tryOnPass"],
 };
 
 describe("xAI caller gate", () => {
@@ -57,6 +58,7 @@ describe("xAI caller gate", () => {
     image: { hour: 3, day: 5 },
     search: { hour: 3, day: 5 },
     outfit_check: { hour: 3, day: 5 },
+    tryon: { hour: 3, day: 5 },
   };
   const T0 = Date.UTC(2026, 9, 8, 14, 10, 0);
 
@@ -106,9 +108,14 @@ describe("xAI caller gate", () => {
     }
     assert.equal(SPENDERS.chat.length, 5);
     assert.equal(SPENDERS.vision.length, 4);
-    assert.equal(SPENDERS.image.length, 5);
+    assert.equal(SPENDERS.image.length, 4);
     assert.equal(SPENDERS.search.length, 3);
     assert.equal(SPENDERS.outfit_check.length, 2);
+    assert.equal(SPENDERS.tryon.length, 1);
+    assert.equal(AI_FN_BUCKET.tryOnPass, "tryon");
+    assert.equal(AI_FN_BUCKET.onMePreview, "image");
+    assert.equal(AI_LIMITS.tryon.hour, 30);
+    assert.equal(AI_LIMITS.tryon.day, 90);
     assert.equal(AI_FN_BUCKET.checkOutfit, "outfit_check");
     assert.equal(AI_FN_BUCKET.askAboutLook, "outfit_check");
     assert.equal(AI_LIMITS.outfit_check.hour, 20);

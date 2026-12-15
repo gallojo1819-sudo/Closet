@@ -16,6 +16,7 @@ import {
   TRYON_EXTRAS_KIT,
   TRYON_LEGS_KIT,
   TRYON_MIN_EDGE,
+  applyTryOnPasses,
   buildTryOnInputs,
   edgeForTryOn,
   tryOnCategory,
@@ -23,7 +24,10 @@ import {
   runDedicatedTryOn,
   runFashnPass,
   storeTryOnIfGuarded,
+  TRYON_FAILED_AGAIN,
   tryOnCacheToken,
+  tryOnFollowup,
+  tryOnOutputUrl,
   tryOnPassOrder,
   tryOnStorageKey,
   type DedicatedPiece,
@@ -108,6 +112,7 @@ describe("dedicated try-on passes", () => {
         assert.equal(body.inputs.prompt, undefined);
         assert.equal(body.inputs.num_samples, 1);
         assert.equal(body.inputs.return_base64, true);
+        assert.equal(body.inputs.output_format, "jpeg");
         assert.equal((init?.headers as { Authorization: string }).Authorization, "Bearer present");
         posts.push({
           model: String(body.inputs.model_image),
@@ -227,7 +232,7 @@ describe("dedicated try-on passes", () => {
       "refhash",
       pieces.map((piece) => ({ id: piece.id, coverHash: piece.coverHash })),
     );
-    assert.equal(tryOnStorageKey(token).startsWith("idb:tryon:v1:"), true);
+    assert.equal(tryOnStorageKey(token).startsWith("idb:tryon:v1:fashn:"), true);
     const again = tryOnCacheToken("refhash", [...pieces].reverse());
     assert.equal(again, token);
     let fetches = 0;
@@ -237,7 +242,7 @@ describe("dedicated try-on passes", () => {
       person: { dataUrl: "data:image/jpeg;base64,person", width: 768, height: 1024 },
       pieces,
       refHash: "refhash",
-      cacheGet: async (key) => (key === token ? "data:image/png;base64,CACHED" : null),
+      cacheGet: async (key) => (key === tryOnStorageKey(token) ? "data:image/png;base64,CACHED" : null),
       fetchImpl: async () => {
         fetches += 1;
         return json({});
@@ -276,6 +281,115 @@ describe("dedicated try-on passes", () => {
     });
     assert.equal(result.ok, false);
     assert.ok(polls >= 2 && polls < 8, `polls ${polls}`);
+  });
+
+  it("does not call the preview fallback after a later pass fails", async () => {
+    let posts = 0;
+    let grokCalls = 0;
+    const result = await runDedicatedTryOn({
+      apiKey: "present",
+      person: { dataUrl: "data:image/jpeg;base64,person", width: 768, height: 1024 },
+      pieces: piecesFrom(LOOK),
+      refHash: "refhash",
+      fetchImpl: async (url: string) => {
+        if (url === FASHN_RUN_URL) {
+          posts += 1;
+          if (posts === 2) return json({ error: "no" }, 500);
+          return json({ id: `p${posts}`, error: null });
+        }
+        if (url.startsWith(FASHN_STATUS_BASE)) {
+          return json({
+            id: "p1",
+            status: "completed",
+            output: ["data:image/jpeg;base64,p1"],
+            error: null,
+          });
+        }
+        throw new Error(url);
+      },
+      grok: async () => {
+        grokCalls += 1;
+        return { ok: true, image: "data:image/png;base64,GROK" };
+      },
+    });
+    assert.equal(posts, 2, "pass 2 fails and pass 3 is not sent");
+    assert.equal(grokCalls, 0, "a billed pass does not fall back");
+    assert.equal(result.ok, false);
+    if (result.ok) return;
+    assert.equal(result.error, TRYON_FAILED_AGAIN);
+  });
+
+  it("does not start another pass after the client budget aborts", async () => {
+    const ctrl = new AbortController();
+    let calls = 0;
+    const chain = await applyTryOnPasses({
+      person: { dataUrl: "data:image/jpeg;base64,person", width: 768, height: 1024 },
+      passes: [
+        { id: "bottom", image: { dataUrl: "data:image/jpeg;base64,b", width: 1024, height: 1024 }, category: "bottoms" },
+        { id: "top", image: { dataUrl: "data:image/jpeg;base64,t", width: 1024, height: 1024 }, category: "tops" },
+        { id: "outer", image: { dataUrl: "data:image/jpeg;base64,o", width: 1024, height: 1024 }, category: "tops" },
+      ],
+      signal: ctrl.signal,
+      pass: async () => {
+        calls += 1;
+        ctrl.abort();
+        return { ok: true, image: "data:image/jpeg;base64,ONE" };
+      },
+    });
+    assert.equal(calls, 1, "timeout stops further passes");
+    assert.equal(chain.aborted, true);
+    assert.equal(chain.succeeded, 1);
+    assert.equal(tryOnFollowup(chain), "stop");
+    assert.equal(tryOnFollowup({ ok: false, fallback: true, aborted: false, succeeded: 0, calls: 1, error: "run" }), "grok");
+  });
+
+  it("downloads an output only from the documented CDN host", async () => {
+    assert.equal(tryOnOutputUrl("https://cdn.fashn.ai/a/output_0.jpg"), "https://cdn.fashn.ai/a/output_0.jpg");
+    assert.equal(tryOnOutputUrl("https://evil.example/output_0.jpg"), null);
+    assert.equal(tryOnOutputUrl("http://cdn.fashn.ai/a/output_0.jpg"), null);
+    let fetched = "";
+    const blocked = await runFashnPass({
+      apiKey: "present",
+      modelImage: "data:image/jpeg;base64,person",
+      garmentImage: "data:image/jpeg;base64,top",
+      category: "tops",
+      fetchImpl: async (url: string) => {
+        if (url === FASHN_RUN_URL) return json({ id: "out1", error: null });
+        if (url.startsWith(FASHN_STATUS_BASE)) {
+          return json({
+            id: "out1",
+            status: "completed",
+            output: ["https://evil.example/output_0.jpg"],
+            error: null,
+          });
+        }
+        fetched = url;
+        return new Response(new Uint8Array([1]), { status: 200, headers: { "content-type": "image/jpeg" } });
+      },
+    });
+    assert.equal(blocked.ok, false);
+    assert.equal(fetched, "");
+    const allowed = await runFashnPass({
+      apiKey: "present",
+      modelImage: "data:image/jpeg;base64,person",
+      garmentImage: "data:image/jpeg;base64,top",
+      category: "tops",
+      fetchImpl: async (url: string) => {
+        if (url === FASHN_RUN_URL) return json({ id: "out2", error: null });
+        if (url.startsWith(FASHN_STATUS_BASE)) {
+          return json({
+            id: "out2",
+            status: "completed",
+            output: ["https://cdn.fashn.ai/out2/output_0.jpg"],
+            error: null,
+          });
+        }
+        assert.equal(url, "https://cdn.fashn.ai/out2/output_0.jpg");
+        return new Response(new Uint8Array([9, 9]), { status: 200, headers: { "content-type": "image/jpeg" } });
+      },
+    });
+    assert.equal(allowed.ok, true);
+    if (allowed.ok) assert.match(allowed.image, /^data:image\/jpeg;base64,/);
   });
 });
 
@@ -323,7 +437,7 @@ describe("try-on guards", () => {
     assert.equal(dress.includes("imageSrc"), false);
     assert.ok(dress.includes("isLegsOnlyBody"));
     assert.ok(dress.includes("inventedExtras"));
-    assert.ok(dress.indexOf("refuseUnguardedTryOn") < dress.lastIndexOf("return image"));
+    assert.ok(dress.indexOf("refuseUnguardedTryOn") < dress.lastIndexOf("return { image"));
     assert.ok(dress.indexOf("tryOnPassOrder") < dress.indexOf("onMePreview"));
     const ensure = onMe.slice(onMe.indexOf("export async function ensureLookOnMe"), onMe.indexOf("export function queueLookOnMe"));
     assert.ok(ensure.indexOf("getImage") < ensure.indexOf("dressLook"));
@@ -333,18 +447,16 @@ describe("try-on guards", () => {
     assert.equal(ensure.includes("imageKey("), false);
     assert.match(ensure, /putImage\(writeKey/);
     for (const src of [onMe, sheet]) {
-      assert.equal(/fashn|kling|fal\.ai|photoroom/i.test(src), false, src.slice(0, 40));
-      assert.match(src, /data-try-on-use/);
+      assert.equal(/fashn|kling|fal\.ai|photoroom/i.test(src), false, src.slice(0, 80));
+      assert.equal(src.includes("data-try-on-use"), false);
       assert.match(src, /Try again/);
-      const uses = src.match(/data-try-on-use[\s\S]{0,120}/g) ?? [];
-      assert.ok(uses.length >= 1);
-      for (const use of uses) {
-        assert.equal(use.includes("putImage"), false);
-        assert.equal(use.includes("updateGarment"), false);
-        assert.equal(use.includes("setRefPhoto"), false);
-      }
+      assert.match(src, /TRYON_SHOES_NOTE/);
+      assert.match(src, /TRYON_PRIVACY_NOTE/);
     }
     const planner = readFileSync(new URL("./try-on.ts", import.meta.url), "utf8");
     assert.equal(planner.includes("console."), false);
+    assert.match(planner, /Shoes aren't shown in this preview\./);
+    assert.match(planner, /Your photo is sent to our try-on service to make this preview\./);
+    assert.match(planner, /output_format: "jpeg"/);
   });
 });

@@ -29,6 +29,7 @@ vi.mock("@/lib/images", () => ({
   jpegDataUrl: async (blob: Blob, size: number, q: number) => `jpeg:${await blob.text()}:${size}:${q}`,
   blobToDataUrl: async () => "",
   dataUrlToBlob: () => new Blob([]),
+  deleteImage: async () => {},
   lookOnMeKey: (id: string, extra: string) => `onme:${id}:${extra}`,
   fileFingerprint: async () => "refhash",
   isIdbKey: (src: string) => typeof src === "string" && src.startsWith("idb:"),
@@ -55,6 +56,7 @@ const {
   ON_ME_BUSY_HINT,
   ON_ME_BUSY_SHORT,
   ON_ME_CLIENT_MS,
+  ON_ME_TRYON_CLIENT_MS,
   ON_ME_SLOW,
   dressLook,
   ensureLookOnMe,
@@ -176,15 +178,17 @@ describe("On me timeout copy", () => {
     const sheet = readFileSync(new URL("../components/closet/look-sheet.tsx", import.meta.url), "utf8");
     const onMe = readFileSync(new URL("../components/closet/on-me.tsx", import.meta.url), "utf8");
     expect(sheet).toContain("setDressError(onMeErrorText(msg));");
-    expect(sheet).toMatch(/ON_ME_CLIENT_MS,\s*mapOccasion\(look\.occasion\),/);
+    expect(sheet).toMatch(/ON_ME_TRYON_CLIENT_MS,\s*mapOccasion\(look\.occasion\),/);
     expect(sheet).not.toContain("45_000");
     expect(sheet).not.toContain("Imagine timed out");
     expect(sheet).not.toMatch(/65_000|65000/);
     expect(ON_ME_CLIENT_MS).toBe(65_000);
+    expect(ON_ME_TRYON_CLIENT_MS).toBe(150_000);
     expect(onMe.match(/65_000|65000/g)).toEqual(["65_000"]);
-    expect(onMe).toMatch(/withTimeout\(dressLook\(pieces, occasion\), ms\)/);
-    expect(onMe).toMatch(/ensureLookOnMe\("onme", pieces, ON_ME_CLIENT_MS, occasion, \{ fresh \}\)/);
-    expect(onMe.match(/ms = ON_ME_CLIENT_MS/g)).toHaveLength(2);
+    expect(onMe).toMatch(/withTimeout\(onMePreview\(\{ data: grokPayload \}\), ON_ME_CLIENT_MS\)/);
+    expect(onMe).toMatch(/ctrl\.abort\(\), ms\)/);
+    expect(onMe).toMatch(/ensureLookOnMe\("onme", pieces, ON_ME_TRYON_CLIENT_MS, occasion, \{ fresh \}\)/);
+    expect(onMe.match(/ms = ON_ME_TRYON_CLIENT_MS/g)).toHaveLength(2);
     const runAt = onMe.indexOf("const run = async");
     const run = onMe.slice(runAt, onMe.indexOf("return {", runAt));
     expect(run).toMatch(/onMeErrorText\(e\.message\)/);
@@ -268,6 +272,16 @@ describe("Today and Lookbook send one payload", () => {
       globalThis.document = prevDocument;
       globalThis.Image = PrevImage;
     }
+  });
+
+  it("a chain that fails on the second pass does not call the preview fallback", async () => {
+    const ai = await import("@/lib/ai");
+    const before = sent.length;
+    vi.mocked(ai.tryOnPass)
+      .mockResolvedValueOnce({ ok: true, image: "data:image/jpeg;base64,PASS1" })
+      .mockResolvedValueOnce({ ok: false, fallback: true, error: "Try-on failed." });
+    await expect(dressLook(LOOK, "out")).rejects.toThrow("Try-on failed. Tap to try again.");
+    expect(sent.length).toBe(before);
   });
 
   it("a dinner look sends the tuck text of out", async () => {

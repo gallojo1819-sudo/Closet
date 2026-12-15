@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { BodyPortal } from "@/components/closet/body-portal";
 import { openRefPhotoDialog } from "@/components/shell/top-bar";
@@ -6,9 +6,8 @@ import { onMePreview, tryOnPass } from "@/lib/ai";
 import {
   blobToDataUrl,
   dataUrlToBlob,
-  fileFingerprint,
+  deleteImage,
   getImage,
-  isIdbKey,
   jpegDataUrl,
   putImage,
   scaleForTryOn,
@@ -16,21 +15,28 @@ import {
 import { useCloset } from "@/lib/store";
 import type { Garment, Occasion } from "@/lib/types";
 import { cutoutsForOnYou, kitBand } from "@/lib/look";
-import { coverHashOf } from "@/lib/plate";
 import { noteGarmentCoverBytes } from "@/lib/plate-pass";
 import { coverLoadError, loadPlateCovers, liveCoverLoader } from "@/lib/cloud/cover";
 import { livePool } from "@/lib/rack";
 import { slotOf } from "@/lib/style";
 import { emptyTaste, tuckHabitIds } from "@/lib/taste";
+import { tryOnCacheExtra } from "@/lib/try-on-cache";
 import { tuckDressingLines } from "@/lib/tuck";
 import {
   applyTryOnPasses,
   tryOnCategory,
+  PREVIEW_SOURCE,
+  TRYON_FAILED_AGAIN,
+  TRYON_PRIVACY_NOTE,
+  TRYON_SHOES_NOTE,
+  TRYON_SOURCE,
   refuseUnguardedTryOn,
-  shortToken,
-  tryOnCacheToken,
+  tryOnFollowup,
+  tryOnPartialCountKey,
+  tryOnPartialKey,
   tryOnPassOrder,
   tryOnStorageKey,
+  TryOnPartial,
   type TryOnSlot,
 } from "@/lib/try-on";
 
@@ -54,52 +60,12 @@ function tryOnSlotOf(g: Garment): TryOnSlot | null {
   }
 }
 
-/** Ref-photo hash plus each piece's cover hash. Re-opening that tuple reads the cache. */
-export async function tryOnCacheExtra(refKey: string, pieces: Garment[]): Promise<string> {
-  await Promise.all(pieces.map((g) => noteGarmentCoverBytes(g)));
-  const refBlob = await getImage(refKey);
-  const refHash = refBlob ? await fileFingerprint(refBlob) : "noref";
-  const rows: { id: string; coverHash: string }[] = [];
-  for (const g of pieces) {
-    let coverHash = coverHashOf(g.cutoutSrc) || coverHashOf(g.imageSrc);
-    if (!coverHash && isIdbKey(g.cutoutSrc)) {
-      const blob = await getImage(g.cutoutSrc);
-      if (blob) coverHash = await fileFingerprint(blob);
-    }
-    rows.push({ id: g.id, coverHash: coverHash || shortToken(g.cutoutSrc || g.id) });
-  }
-  return tryOnCacheToken(refHash, rows);
-}
-
-export function useTryOnCacheKey(lookId: string, pieces: Garment[]): string {
-  const refPhoto = useCloset((s) => s.refPhoto);
-  const pieceKey = pieces
-    .map((p) => `${p.id}\0${p.cutoutSrc ?? ""}\0${p.imageSrc ?? ""}`)
-    .join("\n");
-  const piecesRef = useRef(pieces);
-  piecesRef.current = pieces;
-  const [key, setKey] = useState("");
-  useEffect(() => {
-    if (!refPhoto) {
-      setKey("");
-      return;
-    }
-    let live = true;
-    void tryOnCacheExtra(refPhoto, piecesRef.current).then((extra) => {
-      if (live) setKey(tryOnStorageKey(extra));
-    });
-    return () => {
-      live = false;
-    };
-  }, [lookId, refPhoto, pieceKey]);
-  return key;
-}
-
 /** Dress these cutouts. Never writes a garment photo or the reference photo. */
 export async function dressLook(
   pieces: Garment[],
   occasion?: Occasion,
-): Promise<string> {
+  opts?: { signal?: AbortSignal; resume?: { image: string; done: number } },
+): Promise<{ image: string; source: typeof TRYON_SOURCE | typeof PREVIEW_SOURCE }> {
   const refPhoto = useCloset.getState().refPhoto;
   if (!refPhoto) {
     openRefPhotoDialog();
@@ -162,33 +128,56 @@ export async function dressLook(
     const image = await scaleForTryOn(loaded.blobs[item.index]!, "garment");
     passes.push({ id: item.g.id, image, category: tryOnCategory(item.slot, item.g.category) });
   }
-  const tried = await applyTryOnPasses({
-    person,
-    passes,
-    pass: async (input) => {
-      try {
-        return await tryOnPass({ data: input });
-      } catch {
-        return { ok: false as const, fallback: true, error: "Try-on failed." };
-      }
-    },
-  });
-  let image: string;
-  if (tried.ok) {
-    image = tried.image;
-  } else if (tried.fallback) {
-    const res = await onMePreview({ data: grokPayload });
-    if (!res.ok) throw new Error(res.error);
-    image = res.image;
-  } else {
-    throw new Error(tried.error);
+  const resume = opts?.resume;
+  const resumed = Boolean(resume && resume.done > 0);
+  const remaining = resumed ? passes.slice(resume!.done) : passes;
+  const startPerson = resumed
+    ? { dataUrl: resume!.image, width: person.width, height: person.height }
+    : person;
+  const ownedCtrl = opts?.signal ? null : new AbortController();
+  const signal = opts?.signal ?? ownedCtrl!.signal;
+  const ownedTimer = ownedCtrl ? setTimeout(() => ownedCtrl.abort(), ON_ME_TRYON_CLIENT_MS) : undefined;
+  try {
+    const tried = await applyTryOnPasses({
+      person: startPerson,
+      passes: remaining,
+      signal,
+      alreadySucceeded: resumed ? resume!.done : 0,
+      trustPerson: resumed,
+      pass: async (input) => {
+        try {
+          return await tryOnPass({ data: input });
+        } catch {
+          return { ok: false as const, fallback: true, error: "Try-on failed." };
+        }
+      },
+    });
+    const follow = tryOnFollowup(tried);
+    let image: string;
+    let fromTryOn = false;
+    if (follow === "keep" && tried.image) {
+      image = tried.image;
+      fromTryOn = true;
+    } else if (follow === "stop") {
+      const partial =
+        tried.succeeded > 0 && tried.image ? { image: tried.image, done: tried.succeeded } : null;
+      throw new TryOnPartial(tried.aborted ? "timeout" : TRYON_FAILED_AGAIN, partial);
+    } else if (signal.aborted) {
+      throw new TryOnPartial("timeout", null);
+    } else {
+      const res = await withTimeout(onMePreview({ data: grokPayload }), ON_ME_CLIENT_MS);
+      if (!res.ok) throw new Error(res.error);
+      image = res.image;
+    }
+    const reason = refuseUnguardedTryOn({
+      legsOnly: await isLegsOnlyBody(image),
+      extras: await inventedExtras(image, worn, { fromTryOn }),
+    });
+    if (reason) throw new Error(reason);
+    return { image, source: fromTryOn ? TRYON_SOURCE : PREVIEW_SOURCE };
+  } finally {
+    if (ownedTimer) clearTimeout(ownedTimer);
   }
-  const reason = refuseUnguardedTryOn({
-    legsOnly: await isLegsOnlyBody(image),
-    extras: await inventedExtras(image, worn),
-  });
-  if (reason) throw new Error(reason);
-  return image;
 }
 
 /** True when the top of the plate is empty paper — a feet crop, not Joe. */
@@ -226,8 +215,16 @@ export async function isLegsOnlyBody(dataUrl: string): Promise<boolean> {
   }
 }
 
-/** Extra white footwear (or similar) that was not in the sent plates. */
-export async function inventedExtras(dataUrl: string, worn: Garment[]): Promise<boolean> {
+/**
+ * Extra white footwear (or similar) that was not in the sent plates.
+ * A dedicated try-on leaves the shoes from the photo, so that strip is not an invented piece.
+ */
+export async function inventedExtras(
+  dataUrl: string,
+  worn: Garment[],
+  opts?: { fromTryOn?: boolean },
+): Promise<boolean> {
+  if (opts?.fromTryOn) return false;
   if (typeof document === "undefined") return false;
   const sentWhiteShoe = worn.some((g) => {
     const shoe = slotOf(g) === "footwear";
@@ -287,18 +284,40 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
 const inflight = new Map<string, Promise<string>>();
 let dressQueue: Promise<unknown> = Promise.resolve();
 
-/** Every On you entry point gives up after this and shows ON_ME_SLOW. */
+/** The preview fallback (one edit) gives up after this and shows ON_ME_SLOW. */
 export const ON_ME_CLIENT_MS = 65_000;
+/** The dedicated chain: several passes, cancelled so a later pass does not start. */
+export const ON_ME_TRYON_CLIENT_MS = 150_000;
+
+async function readPartial(token: string): Promise<{ image: string; done: number } | null> {
+  const imageBlob = await getImage(tryOnPartialKey(token));
+  const doneBlob = await getImage(tryOnPartialCountKey(token));
+  if (!imageBlob || !doneBlob) return null;
+  const done = Number(await doneBlob.text());
+  if (!Number.isInteger(done) || done < 1) return null;
+  return { image: await blobToDataUrl(imageBlob), done };
+}
+
+async function writePartial(token: string, image: string, done: number): Promise<void> {
+  await putImage(tryOnPartialKey(token), dataUrlToBlob(image));
+  await putImage(tryOnPartialCountKey(token), new Blob([String(done)], { type: "text/plain" }));
+}
+
+async function clearPartial(token: string): Promise<void> {
+  await deleteImage(tryOnPartialKey(token)).catch(() => {});
+  await deleteImage(tryOnPartialCountKey(token)).catch(() => {});
+}
 
 /**
  * Cache-first On you. The stored blob is keyed by the reference photo, the garment
- * ids and the cover hashes. It is not a garment photo and not the reference photo.
- * `fresh` skips the read so Try again renders again, then replaces only this cache entry.
+ * ids, the cover hashes, and the dedicated try-on. A preview fallback is not stored.
+ * Try again skips a finished render. A partial chain is resumed so finished passes
+ * are not billed again. Nothing here is a garment photo or the reference photo.
  */
 export async function ensureLookOnMe(
   lookId: string,
   pieces: Garment[],
-  ms = ON_ME_CLIENT_MS,
+  ms = ON_ME_TRYON_CLIENT_MS,
   occasion?: Occasion,
   opts?: { fresh?: boolean },
 ): Promise<string> {
@@ -313,9 +332,24 @@ export async function ensureLookOnMe(
   const pending = inflight.get(writeKey);
   if (pending && !opts?.fresh) return pending;
   const job = (async () => {
-    const image = await withTimeout(dressLook(pieces, occasion), ms);
-    await putImage(writeKey, dataUrlToBlob(image));
-    return image;
+    const resume = await readPartial(extra);
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), ms);
+    try {
+      const dressed = await dressLook(pieces, occasion, { signal: ctrl.signal, resume: resume ?? undefined });
+      if (dressed.source === TRYON_SOURCE) {
+        await putImage(writeKey, dataUrlToBlob(dressed.image));
+        await clearPartial(extra);
+      }
+      return dressed.image;
+    } catch (e) {
+      if (e instanceof TryOnPartial && e.partialImage && e.done > 0) {
+        await writePartial(extra, e.partialImage, e.done);
+      }
+      throw e;
+    } finally {
+      clearTimeout(timer);
+    }
   })().finally(() => {
     if (inflight.get(writeKey) === job) inflight.delete(writeKey);
   });
@@ -327,7 +361,7 @@ export async function ensureLookOnMe(
 export function queueLookOnMe(
   lookId: string,
   pieces: Garment[],
-  ms = ON_ME_CLIENT_MS,
+  ms = ON_ME_TRYON_CLIENT_MS,
   occasion?: Occasion,
 ): Promise<string | null> {
   if (!useCloset.getState().refPhoto) return Promise.resolve(null);
@@ -363,22 +397,18 @@ function useOnMe(pieces: Garment[], occasion?: Occasion) {
   const [busy, setBusy] = useState(false);
   const [image, setImage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [kept, setKept] = useState(false);
-
   useEffect(() => {
     if (refPhoto) return;
     setImage(null);
-    setKept(false);
   }, [refPhoto]);
 
   const run = async (fresh = false) => {
     if (!refPhoto || !pieces.length) return;
     setBusy(true);
     setError(null);
-    setKept(false);
     try {
       const plan = cutoutsForOnYou(pieces);
-      const image = await ensureLookOnMe("onme", pieces, ON_ME_CLIENT_MS, occasion, { fresh });
+      const image = await ensureLookOnMe("onme", pieces, ON_ME_TRYON_CLIENT_MS, occasion, { fresh });
       if (useCloset.getState().refPhoto !== refPhoto) return;
       setImage(image);
       if (plan.skipped) setError(`${plan.skipped} has no clean cover.`);
@@ -394,9 +424,7 @@ function useOnMe(pieces: Garment[], occasion?: Occasion) {
     busy,
     image,
     error,
-    kept,
     run,
-    keep: () => setKept(true),
     clear: () => setImage(null),
   };
 }
@@ -419,6 +447,7 @@ export function OnMeButton({ pieces }: { pieces: Garment[] }) {
         {preview.busy && <Loader2 className="size-3 animate-spin" />}
         On me
       </button>
+      <p className="micro text-ink-soft">{TRYON_PRIVACY_NOTE}</p>
       {preview.error && <p className="micro text-accent">{preview.error}</p>}
       {preview.image && (
         <BodyPortal>
@@ -432,19 +461,9 @@ export function OnMeButton({ pieces }: { pieces: Garment[] }) {
           <figure className="relative z-10 w-full max-w-md bg-paper border border-hairline">
             <img src={preview.image} alt="Preview on you" className="w-full" />
             <figcaption className="micro px-3 py-2 text-ink-soft border-t border-hairline">
-              {preview.kept
-                ? "Kept on screen. Not saved over your photos."
-                : "Not saved over your photos."}
+              Not saved over your photos. {TRYON_SHOES_NOTE}
             </figcaption>
             <div className="flex gap-2 px-3 pb-3">
-              <button
-                type="button"
-                data-try-on-use
-                onClick={() => preview.keep()}
-                className="micro border border-hairline px-3 py-2 text-ink-soft hover:border-hairline-strong"
-              >
-                Use
-              </button>
               <button
                 type="button"
                 data-try-on-again
@@ -512,26 +531,17 @@ export function OnMePanel({
                   : "Set reference photo"}
             </button>
             {preview.busy && <p className="micro text-ink-soft">{ON_ME_BUSY_HINT}</p>}
+            <p className="micro text-ink-soft">{TRYON_PRIVACY_NOTE}</p>
           </div>
         </div>
       )}
       <p className="micro px-3 py-2 text-ink-soft border-t border-hairline">
         {preview.image
-          ? preview.kept
-            ? "Kept on screen. Not saved over your photos."
-            : "Not saved over your photos."
+          ? `Not saved over your photos. ${TRYON_SHOES_NOTE}`
           : "Preview — the paper tiles are the garment."}
       </p>
       {preview.image && (
         <div className="flex gap-2 px-3 pb-3">
-          <button
-            type="button"
-            data-try-on-use
-            onClick={() => preview.keep()}
-            className="micro border border-hairline px-3 py-2 text-ink-soft hover:border-hairline-strong"
-          >
-            Use
-          </button>
           <button
             type="button"
             data-try-on-again
