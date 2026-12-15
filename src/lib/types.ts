@@ -89,6 +89,11 @@ export type Garment = {
   plated?: boolean;
   /** Single-garment check of the cut-out at cutoutSrc. Absent: never checked. */
   cutoutCheck?: CutoutCheck;
+  /**
+   * Which still is the cover. Absent means the photo. "render" is an approved
+   * product still stored beside the cutout. Optional on old rows; nothing here writes it.
+   */
+  coverChoice?: "photo" | "render";
   demo: boolean;
   wornOn: string[];
   paid?: number;

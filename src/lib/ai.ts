@@ -16,7 +16,9 @@ import { askStylistCore, phasesLine, type ChatFn, type StylistAskResult } from "
 import type { TasteMemory } from "./taste";
 import { parseFit } from "./fit-tag";
 import type { Category, Garment, GarmentFit } from "./types";
-import { ONME_TIMEOUT_MS, SERVER_DEADLINE_MS, onMeDownloadMs, onMeRetryMs } from "./ai-budget";
+import { SERVER_DEADLINE_MS, onMeDownloadMs, onMePassMs, onMeRetryMs } from "./ai-budget";
+import { imagineEditBody } from "./tryon/model";
+import { runTryOnPasses, type TryOnPreviewInput } from "./tryon/passes";
 
 export type TagResult = {
   ok: true;
@@ -487,58 +489,53 @@ If you leave hanging ties, you failed.`,
 
 export const onMePreview = createServerFn({ method: "POST" })
   .middleware([closetCaller])
-  .validator((input: { refImage: string; cutouts: string[]; pieces: string; tuck?: string }) => input)
+  .validator((input: TryOnPreviewInput) => input)
   .handler(async ({ data, context }): Promise<EditResult> => {
     const start = Date.now();
     const gate = await callerGate(context, "onMePreview");
     if (!gate.ok) return { ok: false, error: gate.error };
     if (!process.env.XAI_API_KEY) return { ok: false, error: "Preview needs XAI_API_KEY on the server." };
     if (!data.refImage) return { ok: false, error: "No reference photo." };
-    const prompt = `Image 1 is THIS man. Same face, hair, beard or none. Forbidden: stock campaign model, different man.
-Images 2+ are the ONLY garments that exist. Wear exactly those plates — nothing else.
-FORBIDDEN unless it is in images 2+: a white shirt, white mules, khaki oxford, extra shoes, a second pair of footwear, any invented knit.
-If image 2 is a cream varsity, dress THAT cream varsity — not a khaki shirt.
-One top, one bottom, one pair of shoes, optional one jacket from the plates. Never extra layers.
-Do NOT copy elbow patches, arm stripes, a collar, a placket, or hardware from garment A onto garment B.
-If no blazer/jacket image was sent, he is NOT wearing a blazer.
-Keep his face, hair, beard or none, skin, 5′8 regular body. Hands EMPTY. Full-body editorial, plain studio #F4EFE6. No text.
-${data.pieces}
-${data.tuck ?? ""}`;
-    const urls = [data.refImage, ...data.cutouts.slice(0, 4)].filter(Boolean);
-    const images = urls.map(imageUrlPart);
-    let r = await xaiFetch(
-      "https://api.x.ai/v1/images/edits",
-      {
-        model: "grok-imagine-image-2.0",
-        prompt,
-        images,
-      },
-      ONME_TIMEOUT_MS,
-    );
+    let calls = 0;
     let retried = false;
-    /* The 422 retry gets only what is left of the server budget, and none when too little is. */
-    const retryMs = !r.ok && r.status === 422 ? onMeRetryMs(Date.now() - start) : null;
-    if (retryMs !== null) {
-      retried = true;
-      r = await xaiFetch(
-        "https://api.x.ai/v1/images/edits",
-        {
-          model: "grok-imagine-image-2.0",
-          prompt,
-          images: urls,
-        },
-        retryMs,
-      );
-    }
-    /* One line per call: counts and timing only, never the images, prompt or key. */
+    let status = 0;
+    /* One line per preview: counts and timing only, never the images, prompt or key. */
     const done = (res: EditResult): EditResult => {
-      console.info("onMePreview", { images: urls.length, ms: Date.now() - start, status: r.status, retried });
+      console.info("onMePreview", { images: calls, ms: Date.now() - start, status, retried });
       return res;
     };
-    if (!r.ok) return done({ ok: false, error: r.error });
-    const got = finishEdit(await imageFromEditJson(r.json, onMeDownloadMs(Date.now() - start)));
-    if (!got.ok) return done({ ok: false, error: got.error });
-    return done(got);
+    const ran = await runTryOnPasses(data, async (pass) => {
+      calls += 1;
+      const prompt = pass.prompt;
+      const urls = [pass.personImage, pass.garmentImage];
+      const timeoutMs = onMePassMs(Date.now() - start, pass.remaining);
+      let r = await xaiFetch(
+        "https://api.x.ai/v1/images/edits",
+        imagineEditBody(prompt, urls[0]!, urls[1]!),
+        timeoutMs,
+      );
+      /* The 422 retry gets only what is left of the server budget, and none when too little is. */
+      const retryMs = !r.ok && r.status === 422 ? onMeRetryMs(Date.now() - start) : null;
+      if (retryMs !== null) {
+        retried = true;
+        r = await xaiFetch(
+          "https://api.x.ai/v1/images/edits",
+          {
+            model: "grok-imagine-image-2.0",
+            prompt,
+            images: urls,
+          },
+          retryMs,
+        );
+      }
+      status = r.status;
+      if (!r.ok) return { ok: false, error: r.error };
+      const got = finishEdit(await imageFromEditJson(r.json, onMeDownloadMs(Date.now() - start)));
+      if (!got.ok) return { ok: false, error: got.error };
+      return got;
+    });
+    if (!ran.ok) return done({ ok: false, error: ran.error });
+    return done({ ok: true, image: ran.image });
   });
 
 export function parseLookLine(text: string, valid: Set<string>): string[] {

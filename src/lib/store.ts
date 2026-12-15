@@ -76,8 +76,13 @@ type ClosetState = {
   journal: WearEntry[];
   avoid: Record<string, number>;
   hydrated: boolean;
-  /** IDB key for Joe's full-body reference photo ("On me"), metadata only. */
+  /** IDB key for the full-body try-on photo, metadata only. */
   refPhoto: string | null;
+  /**
+   * Optional height and build for try-on, when a profile already has them.
+   * Not in partialize, so this file does not write the field into closet.v6.
+   */
+  profile?: { height?: string; build?: string };
   /** Compressed JPEG data URL backup of the body photo. */
   refPhotoBackup: string | null;
   /** Combo keys shown in Lookbook, per chapter. closet.v6 extra. */

@@ -27,7 +27,7 @@ else ok("On me tab hidden without reference");
 await page.getByText("Close", { exact: true }).click();
 
 // set reference photo via TopBar chip
-await page.getByRole("button", { name: /Fit · 5′8 reg/ }).click();
+await page.getByRole("button", { name: /Try-on photo/ }).click();
 await page.waitForTimeout(300);
 const chooserPromise = page.waitForEvent("filechooser");
 await page.getByRole("button", { name: "Choose photo" }).click();

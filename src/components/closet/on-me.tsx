@@ -3,41 +3,67 @@ import { Loader2 } from "lucide-react";
 import { BodyPortal } from "@/components/closet/body-portal";
 import { openRefPhotoDialog } from "@/components/shell/top-bar";
 import { onMePreview } from "@/lib/ai";
+import { liveCoverLoader } from "@/lib/cloud/cover";
 import {
   blobToDataUrl,
   dataUrlToBlob,
   getImage,
-  jpegDataUrl,
   lookOnMeKey,
   putImage,
 } from "@/lib/images";
-import { useCloset } from "@/lib/store";
-import type { Garment, Occasion } from "@/lib/types";
-import { cutoutsForOnYou } from "@/lib/look";
+import { kitBand, cutoutsForOnYou } from "@/lib/look";
 import { noteGarmentCoverBytes } from "@/lib/plate-pass";
-import { coverLoadError, loadPlateCovers, liveCoverLoader } from "@/lib/cloud/cover";
+import { missingRefPhotoMessage } from "@/lib/ref-photo-label";
 import { livePool } from "@/lib/rack";
+import { useCloset } from "@/lib/store";
 import { slotOf } from "@/lib/style";
 import { emptyTaste, tuckHabitIds } from "@/lib/taste";
+import { blobToDataUrl as passThroughPerson, canvasEncode, measureBlob } from "@/lib/tryon/encode";
+import { tryOnGuardFailure, inventedWhiteFromPixels, legsOnlyFromPixels, histogramsDrift } from "@/lib/tryon/guards";
+import type { TryOnSlot } from "@/lib/tryon/model";
+import { readTryOnProfile } from "@/lib/tryon/prompt";
+import { buildTryOnRequest } from "@/lib/tryon/request";
+import { loadCleanestTryOnBlob } from "@/lib/tryon/sources";
 import { tuckDressingLines } from "@/lib/tuck";
+import type { Garment, Occasion } from "@/lib/types";
 
-/** Dress Joe in these exact cutouts. Never writes cutoutSrc. */
+function tryOnSlot(g: Garment): TryOnSlot | null {
+  const band = kitBand(g);
+  switch (band) {
+    case "bottom":
+      return "bottom";
+    case "top":
+      return "top";
+    case "jacket":
+      return "outer";
+    case "shoe":
+      return "shoe";
+    case null:
+      return null;
+    default: {
+      const neverBand: never = band;
+      return neverBand;
+    }
+  }
+}
+
+/** Dress the try-on photo in these pieces. Never writes a garment cover. */
 export async function dressLook(
   pieces: Garment[],
   occasion?: Occasion,
 ): Promise<string> {
-  const refPhoto = useCloset.getState().refPhoto;
+  const state = useCloset.getState();
+  const refPhoto = state.refPhoto;
   if (!refPhoto) {
     openRefPhotoDialog();
-    throw new Error("No reference photo yet. Tap Fit · 5′8 reg up top to add one.");
+    throw new Error(missingRefPhotoMessage());
   }
   const blob = await getImage(refPhoto);
   if (!blob) {
     openRefPhotoDialog();
     throw new Error("Reference photo is missing — set it again.");
   }
-  const refImage = await jpegDataUrl(blob, 768, 0.8);
-  const allowed = new Set(livePool(useCloset.getState().garments).map((g) => g.id));
+  const allowed = new Set(livePool(state.garments).map((g) => g.id));
   const wornPieces = pieces.filter((g) => allowed.has(g.id));
   await Promise.all(wornPieces.map((piece) => noteGarmentCoverBytes(piece)));
   const plan = cutoutsForOnYou(wornPieces);
@@ -46,43 +72,68 @@ export async function dressLook(
   if (worn.length < 3) {
     throw new Error("Incomplete look — keeping the kit.");
   }
-  const loaded = await loadPlateCovers(worn, liveCoverLoader());
-  if (!loaded.ok) {
-    throw new Error(coverLoadError(loaded.name));
+  const loader = liveCoverLoader();
+  const rows: {
+    name: string;
+    category: string;
+    slot: TryOnSlot;
+    blob: Blob;
+    source: "render" | "cutout" | "original";
+    width: number;
+    height: number;
+  }[] = [];
+  for (const g of worn) {
+    const slot = tryOnSlot(g);
+    if (!slot || slot === "shoe") continue;
+    const loaded = await loadCleanestTryOnBlob(g, loader, getImage);
+    if (!loaded) throw new Error(`${g.name} has no photo to try on.`);
+    const size = await measureBlob(loaded.blob);
+    rows.push({
+      name: g.name,
+      category: g.category,
+      slot,
+      blob: loaded.blob,
+      source: loaded.source,
+      width: size.width,
+      height: size.height,
+    });
   }
-  const layers: { name: string; category: string; url: string }[] = [];
-  for (let i = 0; i < worn.length; i++) {
-    const g = worn[i]!;
-    const url = await jpegDataUrl(loaded.blobs[i]!, 512, 0.8);
-    layers.push({ name: g.name, category: g.category, url });
-  }
-  const cutouts = layers.map((l) => l.url);
-  const list = layers
-    .map((l, i) => `image ${i + 2} = ${l.name} (${l.category})`)
-    .join(". ");
-  const only = layers.map((l) => l.name).join(", ");
-  const tuck = tuckDressingLines(worn, occasion, tuckHabitIds(useCloset.getState().taste ?? emptyTaste()));
+  const person = await measureBlob(blob);
+  const tuck = tuckDressingLines(worn, occasion, tuckHabitIds(state.taste ?? emptyTaste()));
   const gurkha = worn.some((g) =>
     /gurkha/.test(`${g.subtype} ${g.notes} ${g.name}`.toLowerCase()),
   );
   const gurkhaLine = gurkha
     ? "NO drawstring ties at the hem. Gurkha waist. Trousers break on the shoe."
     : "";
+  const built = await buildTryOnRequest({
+    person: { blob, width: person.width, height: person.height },
+    garments: rows,
+    tuck: `${tuck} ${gurkhaLine}`.trim(),
+    profile: readTryOnProfile(state),
+    encode: canvasEncode,
+    personDataUrl: passThroughPerson,
+  });
   const res = await onMePreview({
     data: {
-      refImage,
-      cutouts,
-      pieces: `${list}. ONLY these garments: ${only}. Nothing else.`,
-      tuck: `${tuck} ${gurkhaLine}`.trim(),
+      refImage: built.refImage,
+      garments: built.garments.map((g) => ({
+        name: g.name,
+        category: g.category,
+        slot: g.slot,
+        image: g.image,
+      })),
+      tuck: built.tuck,
+      profile: built.profile,
     },
   });
   if (!res.ok) throw new Error(res.error);
-  if (await isLegsOnlyBody(res.image)) {
-    throw new Error("On you cropped to the legs — keeping the kit.");
-  }
-  if (await inventedExtras(res.image, worn)) {
-    throw new Error("On you invented a garment that isn’t in the closet — keeping the kit.");
-  }
+  const guard = tryOnGuardFailure({
+    legs: await isLegsOnlyBody(res.image),
+    extras: await inventedExtras(res.image, worn),
+    face: await faceDrifted(built.refImage, res.image),
+  });
+  if (guard) throw new Error(guard);
   return res.image;
 }
 
@@ -105,17 +156,7 @@ export async function isLegsOnlyBody(dataUrl: string): Promise<boolean> {
     if (!ctx) return false;
     ctx.drawImage(img, 0, 0, w, h);
     const data = ctx.getImageData(0, 0, w, Math.max(1, Math.round(h * 0.2))).data;
-    let person = 0;
-    const n = data.length / 4;
-    for (let i = 0; i < data.length; i += 4) {
-      const r = data[i]!;
-      const g = data[i + 1]!;
-      const b = data[i + 2]!;
-      const paper = Math.abs(r - 244) < 28 && Math.abs(g - 239) < 28 && Math.abs(b - 230) < 28;
-      const white = r > 232 && g > 232 && b > 228;
-      if (!paper && !white) person += 1;
-    }
-    return n > 0 && person / n < 0.03;
+    return legsOnlyFromPixels(data);
   } catch {
     return false;
   }
@@ -147,17 +188,7 @@ export async function inventedExtras(dataUrl: string, worn: Garment[]): Promise<
     ctx.drawImage(img, 0, 0, w, h);
     const y0 = Math.round(h * 0.78);
     const data = ctx.getImageData(0, y0, w, h - y0).data;
-    let white = 0;
-    const n = data.length / 4;
-    for (let i = 0; i < data.length; i += 4) {
-      const r = data[i]!;
-      const g = data[i + 1]!;
-      const b = data[i + 2]!;
-      const paper = Math.abs(r - 244) < 28 && Math.abs(g - 239) < 28 && Math.abs(b - 230) < 28;
-      if (paper) continue;
-      if (r > 220 && g > 220 && b > 210) white += 1;
-    }
-    return n > 0 && white / n > 0.22;
+    return inventedWhiteFromPixels(data);
   } catch {
     return false;
   }
@@ -189,7 +220,41 @@ function comboExtra(pieces: Garment[]): string {
   return [...pieces.map((p) => p.id)].sort().join("|");
 }
 
-/** Cache-first On you. One Imagine per look. Card and sheet share the job. */
+/** A downscaled face crop of the result does not match the reference. Unknown images pass. */
+export async function faceDrifted(refUrl: string, resultUrl: string): Promise<boolean> {
+  if (typeof document === "undefined") return false;
+  try {
+    const ref = await faceSample(refUrl);
+    const out = await faceSample(resultUrl);
+    if (!ref || !out) return false;
+    return histogramsDrift(ref, out);
+  } catch {
+    return false;
+  }
+}
+
+async function faceSample(dataUrl: string): Promise<Uint8ClampedArray | null> {
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const el = new Image();
+    el.onload = () => resolve(el);
+    el.onerror = () => reject(new Error("image"));
+    el.src = dataUrl;
+  });
+  const w = 48;
+  const h = 60;
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext("2d", { willReadFrequently: true });
+  if (!ctx) return null;
+  ctx.drawImage(img, 0, 0, w, h);
+  const y1 = Math.max(1, Math.round(h * 0.28));
+  const x0 = Math.round(w * 0.25);
+  const x1 = Math.round(w * 0.75);
+  return ctx.getImageData(x0, 0, Math.max(1, x1 - x0), y1).data;
+}
+
+/** Cache-first On you. One preview per look. Card and sheet share the job. */
 export async function ensureLookOnMe(
   lookId: string,
   pieces: Garment[],
@@ -231,7 +296,7 @@ export function queueLookOnMe(
 /** Shown on the busy button. The hint sits under it, so the button stays one line. */
 export const ON_ME_BUSY_SHORT = "Dressing you…";
 export const ON_ME_BUSY_HINT = "This can take up to a minute";
-/** Shown while an On me edit runs: a five-image edit can take most of a minute. */
+/** Shown while an On me edit runs: one garment at a time can take most of a minute. */
 export const ON_ME_BUSY = "Dressing you… this can take up to a minute";
 /** The client cap ("timeout"), a gateway timeout, and the server's xAI abort read the same. */
 export const ON_ME_SLOW = "The image service was slow — tap to try again.";
@@ -246,7 +311,7 @@ export function onMeErrorText(msg: string): string {
   return slow ? ON_ME_SLOW : msg;
 }
 
-const NO_REF = "No reference photo yet. Tap Fit · 5′8 reg up top to add one.";
+const NO_REF = missingRefPhotoMessage();
 
 function useOnMe(pieces: Garment[], occasion?: Occasion) {
   const refPhoto = useCloset((s) => s.refPhoto);

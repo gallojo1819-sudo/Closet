@@ -72,8 +72,10 @@ describe("cutoutsForOnYou", () => {
     );
     assert.ok(dress.indexOf("plan.blocked") < dress.indexOf("onMePreview"));
     assert.ok(dress.indexOf("cutoutsForOnYou") < dress.indexOf("onMePreview"));
-    assert.match(dress, /loadPlateCovers/);
+    assert.match(dress, /loadCleanestTryOnBlob/);
     assert.equal(dress.includes("loadLookCovers"), false);
+    assert.equal(dress.includes("loadPlateCovers"), false);
+    assert.equal(dress.includes("jpegDataUrl"), false);
     assert.equal(dress.includes("imageSrc"), false);
   });
 });
