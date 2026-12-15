@@ -48,6 +48,21 @@ export async function canvasEncode(blob: Blob, spec: TryOnEncodeSpec): Promise<s
   }
 }
 
+/** True when the still has a transparent pixel. Opaque photos stay JPEG. */
+export async function blobHasAlpha(blob: Blob): Promise<boolean> {
+  try {
+    const rgba = await fileToRgba(blob);
+    const pixels = rgba.data.length / 4;
+    const step = Math.max(1, Math.floor(pixels / 4000));
+    for (let p = 0; p < pixels; p += step) {
+      if (rgba.data[p * 4 + 3]! < 250) return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 export async function fileToRgba(file: Blob): Promise<Rgba> {
   const url = URL.createObjectURL(file);
   try {

@@ -58,28 +58,87 @@ export type TryOnEdit = (
   pass: TryOnPass,
 ) => Promise<{ ok: true; image: string } | { ok: false; error: string }>;
 
+export type TryOnPartial = { image: string; done: number };
+
+export type TryOnRun =
+  | { ok: true; image: string; calls: number }
+  | { ok: false; error: string; calls: number; aborted: boolean; partial: TryOnPartial | null };
+
+/** A stopped chain. The partial is the last finished pass, so a retry does not repay it. */
+export class TryOnStopped extends Error {
+  readonly partial: TryOnPartial | null;
+  constructor(message: string, partial: TryOnPartial | null) {
+    super(message);
+    this.name = "TryOnStopped";
+    this.partial = partial;
+  }
+}
+
 /**
- * One garment per pass. Each pass is handed the previous result as the person.
- * The edit function is the provider: this loop does not know which one.
+ * One garment per pass, on the client. Each pass is handed the previous result
+ * as the person. The edit function is one server call (one quota unit). A later
+ * provider plugs in here the same way: the loop does not know which edit it runs.
+ * Nothing starts after `signal` aborts, and a failed pass does not start the next.
  */
 export async function runTryOnPasses(
   input: TryOnPreviewInput,
   edit: TryOnEdit,
-): Promise<{ ok: true; image: string } | { ok: false; error: string }> {
+  opts?: { signal?: AbortSignal; skip?: number; startImage?: string },
+): Promise<TryOnRun> {
   const planned = planTryOnPasses(input);
-  if (!planned.length) return { ok: false, error: "No garment to try on." };
-  let personImage = input.refImage;
-  for (let i = 0; i < planned.length; i++) {
+  const skip = Math.max(0, opts?.skip ?? 0);
+  if (!planned.length) {
+    return { ok: false, error: "No garment to try on.", calls: 0, aborted: false, partial: null };
+  }
+  if (skip >= planned.length && opts?.startImage) {
+    return { ok: true, image: opts.startImage, calls: 0 };
+  }
+  let personImage = skip > 0 && opts?.startImage ? opts.startImage : input.refImage;
+  let done = skip > 0 && opts?.startImage ? skip : 0;
+  let calls = 0;
+  for (let i = done; i < planned.length; i++) {
+    if (opts?.signal?.aborted) {
+      return {
+        ok: false,
+        error: "timeout",
+        calls,
+        aborted: true,
+        partial: done > 0 ? { image: personImage, done } : null,
+      };
+    }
     const pass = planned[i]!;
+    calls += 1;
     const res = await edit({
       ...pass,
       personImage,
       remaining: planned.length - i,
     });
-    if (!res.ok) return res;
+    if (opts?.signal?.aborted) {
+      if (res.ok) {
+        done += 1;
+        personImage = res.image;
+      }
+      return {
+        ok: false,
+        error: "timeout",
+        calls,
+        aborted: true,
+        partial: done > 0 ? { image: personImage, done } : null,
+      };
+    }
+    if (!res.ok) {
+      return {
+        ok: false,
+        error: res.error,
+        calls,
+        aborted: false,
+        partial: done > 0 ? { image: personImage, done } : null,
+      };
+    }
     personImage = res.image;
+    done += 1;
   }
-  return { ok: true, image: personImage };
+  return { ok: true, image: personImage, calls };
 }
 
 export { imagineEditBody };

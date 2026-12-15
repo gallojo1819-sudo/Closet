@@ -2,11 +2,12 @@ import { useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { BodyPortal } from "@/components/closet/body-portal";
 import { openRefPhotoDialog } from "@/components/shell/top-bar";
-import { onMePreview } from "@/lib/ai";
+import { onMePass } from "@/lib/ai";
 import { liveCoverLoader } from "@/lib/cloud/cover";
 import {
   blobToDataUrl,
   dataUrlToBlob,
+  deleteImage,
   getImage,
   lookOnMeKey,
   putImage,
@@ -18,9 +19,10 @@ import { livePool } from "@/lib/rack";
 import { useCloset } from "@/lib/store";
 import { slotOf } from "@/lib/style";
 import { emptyTaste, tuckHabitIds } from "@/lib/taste";
-import { blobToDataUrl as passThroughPerson, canvasEncode, measureBlob } from "@/lib/tryon/encode";
-import { tryOnGuardFailure, inventedWhiteFromPixels, legsOnlyFromPixels, histogramsDrift } from "@/lib/tryon/guards";
+import { blobHasAlpha, blobToDataUrl as passThroughPerson, canvasEncode, measureBlob } from "@/lib/tryon/encode";
+import { faceDrifted, inventedWhiteFromPixels, legsOnlyFromPixels, tryOnGuardFailure } from "@/lib/tryon/guards";
 import type { TryOnSlot } from "@/lib/tryon/model";
+import { TryOnStopped, runTryOnPasses } from "@/lib/tryon/passes";
 import { readTryOnProfile } from "@/lib/tryon/prompt";
 import { buildTryOnRequest } from "@/lib/tryon/request";
 import { loadCleanestTryOnBlob } from "@/lib/tryon/sources";
@@ -51,6 +53,7 @@ function tryOnSlot(g: Garment): TryOnSlot | null {
 export async function dressLook(
   pieces: Garment[],
   occasion?: Occasion,
+  opts?: { signal?: AbortSignal; resume?: { image: string; done: number } },
 ): Promise<string> {
   const state = useCloset.getState();
   const refPhoto = state.refPhoto;
@@ -81,6 +84,7 @@ export async function dressLook(
     source: "render" | "cutout" | "original";
     width: number;
     height: number;
+    hasAlpha: boolean;
   }[] = [];
   for (const g of worn) {
     const slot = tryOnSlot(g);
@@ -96,6 +100,7 @@ export async function dressLook(
       source: loaded.source,
       width: size.width,
       height: size.height,
+      hasAlpha: await blobHasAlpha(loaded.blob),
     });
   }
   const person = await measureBlob(blob);
@@ -114,27 +119,38 @@ export async function dressLook(
     encode: canvasEncode,
     personDataUrl: passThroughPerson,
   });
-  const res = await onMePreview({
-    data: {
-      refImage: built.refImage,
-      garments: built.garments.map((g) => ({
-        name: g.name,
-        category: g.category,
-        slot: g.slot,
-        image: g.image,
-      })),
-      tuck: built.tuck,
-      profile: built.profile,
-    },
-  });
-  if (!res.ok) throw new Error(res.error);
-  const guard = tryOnGuardFailure({
-    legs: await isLegsOnlyBody(res.image),
-    extras: await inventedExtras(res.image, worn),
-    face: await faceDrifted(built.refImage, res.image),
-  });
-  if (guard) throw new Error(guard);
-  return res.image;
+  const owned = !opts?.signal;
+  const ctrl = owned ? new AbortController() : null;
+  const signal = opts?.signal ?? ctrl!.signal;
+  const timer = owned ? setTimeout(() => ctrl!.abort(), ON_ME_CLIENT_MS) : undefined;
+  const resume = opts?.resume;
+  try {
+    const ran = await runTryOnPasses(
+      {
+        refImage: resume?.image ?? built.refImage,
+        garments: built.garments.map((g) => ({
+          name: g.name,
+          category: g.category,
+          slot: g.slot,
+          image: g.image,
+        })),
+        tuck: built.tuck,
+        profile: built.profile,
+      },
+      async (pass) => onMePass({ data: { personImage: pass.personImage, garmentImage: pass.garmentImage, prompt: pass.prompt } }),
+      { signal, skip: resume?.done ?? 0, startImage: resume?.image },
+    );
+    if (!ran.ok) throw new TryOnStopped(ran.aborted ? "timeout" : ran.error, ran.partial);
+    const guard = tryOnGuardFailure({
+      legs: await isLegsOnlyBody(ran.image),
+      extras: await inventedExtras(ran.image, worn),
+      face: await faceDrifted(built.refImage, ran.image),
+    });
+    if (guard) throw new Error(guard);
+    return ran.image;
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
 }
 
 /** True when the top of the plate is empty paper — a feet crop, not Joe. */
@@ -194,22 +210,6 @@ export async function inventedExtras(dataUrl: string, worn: Garment[]): Promise<
   }
 }
 
-function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const t = window.setTimeout(() => reject(new Error("timeout")), ms);
-    p.then(
-      (v) => {
-        window.clearTimeout(t);
-        resolve(v);
-      },
-      (e) => {
-        window.clearTimeout(t);
-        reject(e);
-      },
-    );
-  });
-}
-
 const inflight = new Map<string, Promise<string>>();
 let dressQueue: Promise<unknown> = Promise.resolve();
 
@@ -220,59 +220,68 @@ function comboExtra(pieces: Garment[]): string {
   return [...pieces.map((p) => p.id)].sort().join("|");
 }
 
-/** A downscaled face crop of the result does not match the reference. Unknown images pass. */
-export async function faceDrifted(refUrl: string, resultUrl: string): Promise<boolean> {
-  if (typeof document === "undefined") return false;
-  try {
-    const ref = await faceSample(refUrl);
-    const out = await faceSample(resultUrl);
-    if (!ref || !out) return false;
-    return histogramsDrift(ref, out);
-  } catch {
-    return false;
-  }
+function partialImageKey(writeKey: string): string {
+  return `${writeKey}:partial`;
 }
 
-async function faceSample(dataUrl: string): Promise<Uint8ClampedArray | null> {
-  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-    const el = new Image();
-    el.onload = () => resolve(el);
-    el.onerror = () => reject(new Error("image"));
-    el.src = dataUrl;
-  });
-  const w = 48;
-  const h = 60;
-  const c = document.createElement("canvas");
-  c.width = w;
-  c.height = h;
-  const ctx = c.getContext("2d", { willReadFrequently: true });
-  if (!ctx) return null;
-  ctx.drawImage(img, 0, 0, w, h);
-  const y1 = Math.max(1, Math.round(h * 0.28));
-  const x0 = Math.round(w * 0.25);
-  const x1 = Math.round(w * 0.75);
-  return ctx.getImageData(x0, 0, Math.max(1, x1 - x0), y1).data;
+function partialDoneKey(writeKey: string): string {
+  return `${writeKey}:partial:done`;
 }
 
-/** Cache-first On you. One preview per look. Card and sheet share the job. */
+async function readPartial(writeKey: string): Promise<{ image: string; done: number } | null> {
+  const imageBlob = await getImage(partialImageKey(writeKey));
+  const doneBlob = await getImage(partialDoneKey(writeKey));
+  if (!imageBlob || !doneBlob) return null;
+  const done = Number(await doneBlob.text());
+  if (!Number.isInteger(done) || done < 1) return null;
+  return { image: await blobToDataUrl(imageBlob), done };
+}
+
+async function writePartial(writeKey: string, image: string, done: number): Promise<void> {
+  await putImage(partialImageKey(writeKey), dataUrlToBlob(image));
+  await putImage(partialDoneKey(writeKey), new Blob([String(done)], { type: "text/plain" }));
+}
+
+async function clearPartial(writeKey: string): Promise<void> {
+  await deleteImage(partialImageKey(writeKey)).catch(() => {});
+  await deleteImage(partialDoneKey(writeKey)).catch(() => {});
+}
+
+/** Cache-first On you. A finished pass is kept so Try again does not pay for it again. */
 export async function ensureLookOnMe(
   lookId: string,
   pieces: Garment[],
   ms = ON_ME_CLIENT_MS,
   occasion?: Occasion,
+  opts?: { fresh?: boolean },
 ): Promise<string> {
   const extra = comboExtra(pieces);
   const writeKey = lookOnMeKey(lookId, extra);
-  const exact = await getImage(writeKey);
-  if (exact) return blobToDataUrl(exact);
+  if (!opts?.fresh) {
+    const exact = await getImage(writeKey);
+    if (exact) return blobToDataUrl(exact);
+  }
   const pending = inflight.get(writeKey);
-  if (pending) return pending;
+  if (pending && !opts?.fresh) return pending;
   const job = (async () => {
-    const image = await withTimeout(dressLook(pieces, occasion), ms);
-    await putImage(writeKey, dataUrlToBlob(image));
-    return image;
+    const resume = await readPartial(writeKey);
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), ms);
+    try {
+      const image = await dressLook(pieces, occasion, { signal: ctrl.signal, resume: resume ?? undefined });
+      await clearPartial(writeKey);
+      await putImage(writeKey, dataUrlToBlob(image));
+      return image;
+    } catch (e) {
+      if (e instanceof TryOnStopped && e.partial) {
+        await writePartial(writeKey, e.partial.image, e.partial.done);
+      }
+      throw e;
+    } finally {
+      clearTimeout(timer);
+    }
   })().finally(() => {
-    inflight.delete(writeKey);
+    if (inflight.get(writeKey) === job) inflight.delete(writeKey);
   });
   inflight.set(writeKey, job);
   return job;
@@ -330,9 +339,9 @@ function useOnMe(pieces: Garment[], occasion?: Occasion) {
     setError(null);
     try {
       const plan = cutoutsForOnYou(pieces);
-      const image = await withTimeout(dressLook(pieces, occasion), ON_ME_CLIENT_MS);
+      const next = await ensureLookOnMe("today", pieces, ON_ME_CLIENT_MS, occasion, { fresh: image !== null });
       if (useCloset.getState().refPhoto !== refPhoto) return;
-      setImage(image);
+      setImage(next);
       if (plan.skipped) setError(`${plan.skipped} has no clean cover.`);
     } catch (e) {
       setError(e instanceof Error ? onMeErrorText(e.message) : "Preview failed.");

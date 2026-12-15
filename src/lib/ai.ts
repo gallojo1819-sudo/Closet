@@ -16,9 +16,8 @@ import { askStylistCore, phasesLine, type ChatFn, type StylistAskResult } from "
 import type { TasteMemory } from "./taste";
 import { parseFit } from "./fit-tag";
 import type { Category, Garment, GarmentFit } from "./types";
-import { SERVER_DEADLINE_MS, onMeDownloadMs, onMePassMs, onMeRetryMs } from "./ai-budget";
-import { imagineEditBody } from "./tryon/model";
-import { runTryOnPasses, type TryOnPreviewInput } from "./tryon/passes";
+import { ONME_TIMEOUT_MS, SERVER_DEADLINE_MS, onMeDownloadMs } from "./ai-budget";
+import { IMAGINE_EDIT_URL, imagineEditBody } from "./tryon/model";
 
 export type TagResult = {
   ok: true;
@@ -489,53 +488,35 @@ If you leave hanging ties, you failed.`,
 
 export const onMePreview = createServerFn({ method: "POST" })
   .middleware([closetCaller])
-  .validator((input: TryOnPreviewInput) => input)
-  .handler(async ({ data, context }): Promise<EditResult> => {
-    const start = Date.now();
+  .validator((input: { refImage: string; cutouts: string[]; pieces: string; tuck?: string }) => input)
+  .handler(async ({ context }): Promise<EditResult> => {
     const gate = await callerGate(context, "onMePreview");
     if (!gate.ok) return { ok: false, error: gate.error };
+    /* The chain is one onMePass per garment. This entry does not edit. */
+    return { ok: false, error: "Preview dresses one garment at a time." };
+  });
+
+/** One garment on the current person image. The client chains passes. One quota unit, no retry. */
+export const onMePass = createServerFn({ method: "POST" })
+  .middleware([closetCaller])
+  .validator((input: { personImage: string; garmentImage: string; prompt: string }) => input)
+  .handler(async ({ data, context }): Promise<EditResult> => {
+    const start = Date.now();
+    const gate = await callerGate(context, "onMePass");
+    if (!gate.ok) return { ok: false, error: gate.error };
     if (!process.env.XAI_API_KEY) return { ok: false, error: "Preview needs XAI_API_KEY on the server." };
-    if (!data.refImage) return { ok: false, error: "No reference photo." };
-    let calls = 0;
-    let retried = false;
-    let status = 0;
-    /* One line per preview: counts and timing only, never the images, prompt or key. */
-    const done = (res: EditResult): EditResult => {
-      console.info("onMePreview", { images: calls, ms: Date.now() - start, status, retried });
-      return res;
-    };
-    const ran = await runTryOnPasses(data, async (pass) => {
-      calls += 1;
-      const prompt = pass.prompt;
-      const urls = [pass.personImage, pass.garmentImage];
-      const timeoutMs = onMePassMs(Date.now() - start, pass.remaining);
-      let r = await xaiFetch(
-        "https://api.x.ai/v1/images/edits",
-        imagineEditBody(prompt, urls[0]!, urls[1]!),
-        timeoutMs,
-      );
-      /* The 422 retry gets only what is left of the server budget, and none when too little is. */
-      const retryMs = !r.ok && r.status === 422 ? onMeRetryMs(Date.now() - start) : null;
-      if (retryMs !== null) {
-        retried = true;
-        r = await xaiFetch(
-          "https://api.x.ai/v1/images/edits",
-          {
-            model: "grok-imagine-image-2.0",
-            prompt,
-            images: urls,
-          },
-          retryMs,
-        );
-      }
-      status = r.status;
-      if (!r.ok) return { ok: false, error: r.error };
-      const got = finishEdit(await imageFromEditJson(r.json, onMeDownloadMs(Date.now() - start)));
-      if (!got.ok) return { ok: false, error: got.error };
-      return got;
-    });
-    if (!ran.ok) return done({ ok: false, error: ran.error });
-    return done({ ok: true, image: ran.image });
+    if (!data.personImage || !data.garmentImage) return { ok: false, error: "No photo to dress." };
+    const r = await xaiFetch(
+      IMAGINE_EDIT_URL,
+      imagineEditBody(data.prompt, data.personImage, data.garmentImage),
+      ONME_TIMEOUT_MS,
+    );
+    /* One line per pass: timing only, never the images, prompt or key. */
+    console.info("onMePass", { ms: Date.now() - start, status: r.status });
+    if (!r.ok) return { ok: false, error: r.error };
+    const got = finishEdit(await imageFromEditJson(r.json, onMeDownloadMs(Date.now() - start)));
+    if (!got.ok) return { ok: false, error: got.error };
+    return got;
   });
 
 export function parseLookLine(text: string, valid: Set<string>): string[] {

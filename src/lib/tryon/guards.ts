@@ -73,3 +73,37 @@ export function tryOnGuardFailure(flags: {
   if (flags.face) return "On you changed the face — keeping the kit.";
   return null;
 }
+
+async function faceSample(dataUrl: string): Promise<Uint8ClampedArray | null> {
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const el = new Image();
+    el.onload = () => resolve(el);
+    el.onerror = () => reject(new Error("image"));
+    el.src = dataUrl;
+  });
+  const w = 48;
+  const h = 60;
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext("2d", { willReadFrequently: true });
+  if (!ctx) return null;
+  ctx.drawImage(img, 0, 0, w, h);
+  const y1 = Math.max(1, Math.round(h * 0.28));
+  const x0 = Math.round(w * 0.25);
+  const x1 = Math.round(w * 0.75);
+  return ctx.getImageData(x0, 0, Math.max(1, x1 - x0), y1).data;
+}
+
+/** A downscaled face crop of the result does not match the reference. Unknown images pass. */
+export async function faceDrifted(refUrl: string, resultUrl: string): Promise<boolean> {
+  if (typeof document === "undefined") return false;
+  try {
+    const ref = await faceSample(refUrl);
+    const out = await faceSample(resultUrl);
+    if (!ref || !out) return false;
+    return histogramsDrift(ref, out);
+  } catch {
+    return false;
+  }
+}

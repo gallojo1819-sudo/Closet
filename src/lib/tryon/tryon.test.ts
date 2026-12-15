@@ -24,7 +24,7 @@ import {
 } from "./photo-check.ts";
 import { planTryOnPasses, runTryOnPasses } from "./passes.ts";
 import { readTryOnProfile, tryOnPassPrompt } from "./prompt.ts";
-import { buildTryOnRequest } from "./request.ts";
+import { PASS_BODY_MAX_BYTES, buildTryOnRequest, passBodyBytes, smallerEdge } from "./request.ts";
 import { cleanestTryOnSource, loadCleanestTryOnBlob, tryOnRenderKey } from "./sources.ts";
 import {
   histogramsDrift,
@@ -248,8 +248,8 @@ describe("try-on request", () => {
     assert.deepEqual(built.garments.map((g) => g.source), ["cutout", "render", "original"]);
     assert.deepEqual(encoded.map((row) => row.text), ["bottom-cutout", "top-render", "jacket-original"]);
     for (const row of encoded) {
-      assert.equal(row.mime, "image/png");
-      assert.equal(row.quality, undefined);
+      assert.equal(row.mime, "image/jpeg");
+      assert.equal(row.quality, 0.92);
       assert.ok(Math.max(row.width, row.height) >= 1024);
     }
     for (const g of built.garments) assert.ok(g.longEdge >= 1024);
@@ -479,12 +479,141 @@ describe("try-on guards", () => {
     assert.equal(tryOnGuardFailure({ legs: false, extras: false, face: false }), null);
     const onMe = readFileSync(new URL("../../components/closet/on-me.tsx", import.meta.url), "utf8");
     const dress = onMe.slice(onMe.indexOf("export async function dressLook"), onMe.indexOf("export async function isLegsOnlyBody"));
-    assert.match(dress, /isLegsOnlyBody\(res\.image\)/);
-    assert.match(dress, /inventedExtras\(res\.image, worn\)/);
+    assert.match(dress, /isLegsOnlyBody\(ran\.image\)/);
+    assert.match(dress, /inventedExtras\(ran\.image, worn\)/);
     assert.match(dress, /faceDrifted\(/);
     assert.match(dress, /tryOnGuardFailure/);
     const sheet = readFileSync(new URL("../../components/shell/top-bar.tsx", import.meta.url), "utf8");
     assert.ok(sheet.indexOf("acceptTryOnFile") < sheet.indexOf("putImage(REF_KEY"));
     assert.match(sheet, /setRefPhoto\(REF_KEY, backup\)/);
+  });
+});
+
+function threeGarments(encode: (blob: Blob, spec: { width: number; height: number; mime: string; quality?: number }) => Promise<string>) {
+  return buildTryOnRequest({
+    person: { blob: new Blob(["person"]), width: 1152, height: 1536 },
+    garments: [
+      { name: "Trouser", category: "bottom", slot: "bottom", blob: new Blob(["b"]), source: "cutout", width: 1024, height: 1024 },
+      { name: "Knit", category: "top", slot: "top", blob: new Blob(["t"]), source: "cutout", width: 1024, height: 1024 },
+      { name: "Loafer", category: "footwear", slot: "shoe", blob: new Blob(["s"]), source: "cutout", width: 1024, height: 1024 },
+      { name: "Jacket", category: "outerwear", slot: "outer", blob: new Blob(["j"]), source: "original", width: 1024, height: 1024 },
+    ],
+    encode,
+    personDataUrl: async () => "data:image/jpeg;base64,person",
+  });
+}
+
+describe("one paid pass per garment", () => {
+  it("calls the edit once per garment, skips a failed pass's successor, and stops when aborted", async () => {
+    const built = await threeGarments(async (_blob, spec) => `data:${spec.mime};base64,${spec.width}`);
+    assert.equal(built.garments.length, 3);
+    for (const g of built.garments) {
+      const prompt = "The person in image 1.";
+      assert.ok(passBodyBytes(built.refImage, g.image, prompt) < PASS_BODY_MAX_BYTES);
+      assert.ok(g.longEdge >= 1024);
+    }
+    const input = {
+      refImage: built.refImage,
+      garments: built.garments.map((g) => ({ name: g.name, category: g.category, slot: g.slot, image: g.image })),
+    };
+    let calls = 0;
+    const look = await runTryOnPasses(input, async () => {
+      calls += 1;
+      return { ok: true, image: `data:image/jpeg;base64,${calls}` };
+    });
+    assert.equal(look.ok, true);
+    if (look.ok) assert.equal(look.calls, 3);
+    assert.equal(calls, 3);
+    calls = 0;
+    const again = await runTryOnPasses(input, async () => {
+      calls += 1;
+      return { ok: true, image: `data:image/jpeg;base64,r${calls}` };
+    });
+    assert.equal(again.ok, true);
+    if (again.ok) assert.equal(again.calls, 3);
+    calls = 0;
+    const failed = await runTryOnPasses(input, async () => {
+      calls += 1;
+      if (calls === 2) return { ok: false, error: "pass failed" };
+      return { ok: true, image: `data:image/jpeg;base64,f${calls}` };
+    });
+    assert.equal(calls, 2);
+    assert.equal(failed.ok, false);
+    if (!failed.ok) {
+      assert.equal(failed.partial?.done, 1);
+      assert.equal(failed.calls, 2);
+    }
+    calls = 0;
+    const ctrl = new AbortController();
+    const stopped = await runTryOnPasses(
+      input,
+      async () => {
+        calls += 1;
+        ctrl.abort();
+        return { ok: true, image: "data:image/jpeg;base64,a" };
+      },
+      { signal: ctrl.signal },
+    );
+    assert.equal(calls, 1);
+    assert.equal(stopped.ok, false);
+    if (!stopped.ok) assert.equal(stopped.aborted, true);
+    calls = 0;
+    const resumed = await runTryOnPasses(
+      input,
+      async () => {
+        calls += 1;
+        return { ok: true, image: "data:image/jpeg;base64,rest" };
+      },
+      { skip: 1, startImage: "data:image/jpeg;base64,kept" },
+    );
+    assert.equal(calls, 2);
+    assert.equal(resumed.ok, true);
+  });
+
+  it("shrinks a garment that would push one pass over 3.8 MB, and a 1024 JPEG fixture stays under it", async () => {
+    assert.equal(smallerEdge(1024), 921);
+    assert.equal(smallerEdge(768), 768);
+    const huge = await buildTryOnRequest({
+      person: { blob: new Blob(["p"]), width: 1024, height: 1536 },
+      personDataUrl: async () => "P".repeat(2_000_000),
+      garments: [
+        {
+          name: "Knit",
+          category: "top",
+          slot: "top",
+          blob: new Blob(["g"]),
+          source: "cutout",
+          width: 1024,
+          height: 1024,
+        },
+      ],
+      encode: async (_blob, spec) => "G".repeat(spec.width * 2200),
+    });
+    const garment = huge.garments[0]!;
+    assert.ok(garment.longEdge < 1024);
+    assert.ok(garment.longEdge >= 768);
+    const prompt = "The person in image 1, same face, hair, skin tone and body shape.";
+    assert.ok(passBodyBytes(huge.refImage, garment.image, prompt) <= PASS_BODY_MAX_BYTES);
+    const fitted = await threeGarments(async (_blob, spec) => `data:image/jpeg;base64,${spec.width}x${spec.quality}`);
+    let total = fitted.refImage.length;
+    for (const g of fitted.garments) {
+      total += g.image.length;
+      assert.ok(passBodyBytes(fitted.refImage, g.image, prompt) < PASS_BODY_MAX_BYTES);
+    }
+    assert.ok(total < PASS_BODY_MAX_BYTES);
+  });
+
+  it("charges onMePass once per call and does not retry", () => {
+    const ai = readFileSync(new URL("../ai.ts", import.meta.url), "utf8");
+    const fn = ai.slice(ai.indexOf("export const onMePass"), ai.indexOf("export function parseLookLine"));
+    assert.equal(fn.match(/callerGate\(/g)?.length, 1);
+    assert.equal(fn.match(/xaiFetch\(/g)?.length, 1);
+    assert.equal(fn.includes("onMeRetryMs"), false);
+    assert.equal(fn.includes("422"), false);
+    assert.match(fn, /callerGate\(context, "onMePass"\)/);
+    assert.match(fn, /ONME_TIMEOUT_MS/);
+    const gateAt = fn.indexOf("callerGate(");
+    const fetchAt = fn.indexOf("xaiFetch(");
+    assert.ok(gateAt > 0 && gateAt < fetchAt);
   });
 });
