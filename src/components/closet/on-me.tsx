@@ -99,7 +99,7 @@ export async function dressLook(
     });
   }
   const person = await measureBlob(blob);
-  const tuck = tuckDressingLines(worn, occasion, tuckHabitIds(state.taste ?? emptyTaste()));
+  const tuck = tuckDressingLines(worn, occasion, tuckHabitIds(useCloset.getState().taste ?? emptyTaste()));
   const gurkha = worn.some((g) =>
     /gurkha/.test(`${g.subtype} ${g.notes} ${g.name}`.toLowerCase()),
   );
