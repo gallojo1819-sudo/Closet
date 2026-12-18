@@ -6,33 +6,28 @@
 import { createServerFn } from "@tanstack/react-start";
 import { SIGNED_OUT } from "./auth/ai-quota";
 import { callerGate, closetCaller } from "./auth/closet-caller";
-import { checkOutfitCore, type CheckOutfitResult } from "./assistant/check-outfit";
+import { checkOutfitCore, type CheckOutfitInput, type CheckOutfitResult } from "./assistant/check-outfit";
 import type { XaiPost } from "./assistant/xai-adapter";
-import type { StylistPageContext } from "./stylist-page";
-import type { TasteMemory } from "./taste";
-import type { Garment } from "./types";
 
 const XAI_CHAT_URL = "https://api.x.ai/v1/chat/completions";
 
 export const checkOutfit = createServerFn({ method: "POST" })
   .middleware([closetCaller])
-  .validator(
-    (input: {
-      image: string;
-      garments?: Garment[];
-      page?: StylistPageContext;
-      weatherF?: number;
-      taste?: TasteMemory;
-    }) => input,
-  )
+  .validator((input: CheckOutfitInput) => input)
   .handler(async ({ data, context }): Promise<CheckOutfitResult> => {
     /* Signed out spends nothing. The one outfit_check unit is taken inside the core, after the photo and the key are accepted, and still before any fetch. */
     const identify = async () => (context.callerId ? { ok: true as const } : { ok: false as const, error: SIGNED_OUT });
     const gate = () => callerGate(context, "checkOutfit");
+    /* Dynamic so the notes server module stays out of the browser bundle, same as assistant-ask.ts. */
+    const loadNotes = async () => {
+      const { loadActiveNotes } = await import("./stylist-notes/notes.server");
+      return loadActiveNotes(context.callerId, context.sbToken);
+    };
     return checkOutfitCore(data, {
       post: checkOutfitPost,
       identify,
       gate,
+      loadNotes,
       hasKey: Boolean(process.env.XAI_API_KEY),
       dev: process.env.NODE_ENV !== "production",
     });

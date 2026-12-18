@@ -216,3 +216,27 @@ export async function xaiVisionJson(
   }
   throw new AssistantModelError(lastError || "model");
 }
+
+/**
+ * One text JSON call. No image, no tools, no quota gate: the caller already took its unit.
+ * Models are tried in order and the next one only after a failed POST.
+ */
+export async function xaiChatJson(
+  post: XaiPost,
+  opts: { models: readonly string[]; system: string; text: string; signal?: AbortSignal; maxTokens?: number },
+): Promise<{ text: string }> {
+  const messages = [
+    { role: "system" as const, content: opts.system },
+    { role: "user" as const, content: opts.text },
+  ];
+  const body = { messages, temperature: VISION_TEMPERATURE, max_tokens: opts.maxTokens ?? 900 };
+  let lastError = "";
+  for (const model of opts.models) {
+    if (opts.signal?.aborted) throw new AssistantTimeoutError();
+    const r = await post({ model, ...body }, opts.signal);
+    if (r.ok) return { text: fromXaiReply(r.json).text ?? "" };
+    lastError = r.error ?? "";
+    if (opts.signal?.aborted) throw new AssistantTimeoutError();
+  }
+  throw new AssistantModelError(lastError || "model");
+}

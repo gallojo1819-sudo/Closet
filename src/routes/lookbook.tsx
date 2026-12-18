@@ -1,5 +1,6 @@
 import { startTransition, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { CheckMyFitButton } from "@/components/check-my-fit/check-my-fit-button";
 import { DetectorSections } from "@/components/closet/detector-sections";
 import { BookView } from "@/components/closet/lookbook-book";
 import { IdleMount } from "@/components/closet/idle-mount";
@@ -869,23 +870,26 @@ export function LookbookPage({ focusLook }: { focusLook?: string } = {}) {
             Lookbook
           </h1>
         </div>
-        <button
-          type="button"
-          data-redress
-          onClick={redress}
-          className="inline-flex shrink-0 items-center gap-2 rounded-full border border-ink bg-ink px-4 py-1.5 text-[12px] font-medium text-paper md:px-5 md:text-[13px]"
-        >
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <path
-              d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"
-              stroke="currentColor"
-              strokeWidth="1.6"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
-          Re-dress
-        </button>
+        <div className="flex shrink-0 items-center gap-2">
+          <CheckMyFitButton />
+          <button
+            type="button"
+            data-redress
+            onClick={redress}
+            className="inline-flex shrink-0 items-center gap-2 rounded-full border border-ink bg-ink px-4 py-1.5 text-[12px] font-medium text-paper md:px-5 md:text-[13px]"
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path
+                d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"
+                stroke="currentColor"
+                strokeWidth="1.6"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+            Re-dress
+          </button>
+        </div>
       </div>
       {(hydrated || gap) && (
         <div className="mt-1.5 flex flex-wrap items-baseline gap-x-4 gap-y-1">

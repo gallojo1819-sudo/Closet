@@ -26,6 +26,7 @@ import {
   type CheckOutfitDeps,
   type CheckOutfitInput,
   type SeenPiece,
+  UNCLEAR_OBSERVED,
 } from "./check-outfit.ts";
 import type { XaiPost } from "./xai-adapter.ts";
 
@@ -517,9 +518,14 @@ describe("check outfit gates, log, and shape", () => {
       expect(check).toHaveBeenCalledTimes(1);
       const dock = readFileSync(new URL("../../components/shell/stylist-dock.tsx", import.meta.url), "utf8");
       const photo = dock.slice(dock.indexOf("const checkPhoto"), dock.indexOf("const form"));
-      expect(photo).toContain("submitOutfitCheck");
-      expect(photo).toContain("CHECK_DEADLINE_MS");
+      expect(photo).toContain("setFitImage");
+      expect(photo).not.toContain("pushMessage");
       expect(photo).not.toContain("localStylistReply");
+      const sheet = readFileSync(new URL("../../components/check-my-fit/check-my-fit-sheet.tsx", import.meta.url), "utf8");
+      expect(sheet).toContain("submitOutfitCheck");
+      expect(sheet).toContain("CHECK_DEADLINE_MS");
+      expect(sheet).toContain('mode');
+      expect(sheet).not.toContain("localStylistReply");
       const send = dock.slice(dock.indexOf("const send = async"), dock.indexOf("const wearDraft"));
       expect(send).toContain("localStylistReply(");
     } finally {
@@ -559,7 +565,7 @@ describe("check outfit gates, log, and shape", () => {
   it("logs the phase A and phase B prompt sizes", () => {
     const sizes = outfitPromptSizes(POOL, { route: "today", onScreenLookIds: [], occasion: "weekend", season: "fall" });
     const sampleUser = phaseBUser(
-      VEST_IDS.map((id, i) => ({ what: piece(id).name, slot: (["top", "outer", "bottom", "shoe"] as const)[i]!, id, confidence: "high", worn: "untucked", hemBelowOuter: true }) satisfies SeenPiece),
+      VEST_IDS.map((id, i) => ({ what: piece(id).name, slot: (["top", "outer", "bottom", "shoe"] as const)[i]!, id, confidence: "high", worn: "untucked", hemBelowOuter: true, ...UNCLEAR_OBSERVED }) satisfies SeenPiece),
       ["green quilted vest"],
     );
     console.log(`outfit-check prompts: ${JSON.stringify({ ...sizes, phaseBSampleUserChars: sampleUser.length, phaseBSampleTokens: Math.ceil((sizes.phaseBSystemChars + sampleUser.length + sizes.phaseBToolChars) / 4) })}`);

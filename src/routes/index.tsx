@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { CheckMyFitButton } from "@/components/check-my-fit/check-my-fit-button";
 import { GarmentImg } from "@/components/closet/gimg";
 import { LookCollage } from "@/components/closet/look-collage";
 import { TuckNote } from "@/components/closet/tuck-note";
@@ -297,6 +298,7 @@ function Today() {
           >
             Photograph the first piece
           </Link>
+          <CheckMyFitButton />
         </div>
         <ol className="mt-12 space-y-4 text-sm text-ink-soft">
           <li>Cream sheet. One garment. Phone from above.</li>
@@ -444,6 +446,9 @@ function Today() {
             />
             </div>
           )}
+          <div className="mt-4">
+            <CheckMyFitButton />
+          </div>
         </div>
         <div className="space-y-6">
           <div>
