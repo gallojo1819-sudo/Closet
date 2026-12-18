@@ -193,14 +193,15 @@ export type VisionPart = { type: "image_url"; image_url: { url: string } } | { t
  */
 export async function xaiVisionJson(
   post: XaiPost,
-  opts: { models: readonly string[]; image: string; system: string; text: string; signal?: AbortSignal },
+  opts: { models: readonly string[]; image: string; images?: readonly string[]; system: string; text: string; signal?: AbortSignal },
 ): Promise<{ text: string }> {
+  const frames = opts.images?.length ? opts.images : [opts.image];
   const messages = [
     { role: "system" as const, content: opts.system },
     {
       role: "user" as const,
       content: [
-        { type: "image_url" as const, image_url: { url: opts.image } },
+        ...frames.map((url) => ({ type: "image_url" as const, image_url: { url } })),
         { type: "text" as const, text: opts.text },
       ] satisfies VisionPart[],
     },

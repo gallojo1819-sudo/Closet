@@ -18,6 +18,8 @@ export type CheckMyFitReport = {
   fit: string[];
   elevate: string[];
   swaps: FitSwap[];
+  /** False when the photo is clothes only, with no person in frame. Absent means a person was in frame. */
+  hasPerson?: boolean;
 };
 
 export const FIT_SECTIONS = ["works", "layering", "fit", "elevate"] as const;
@@ -144,6 +146,7 @@ export function shapeFitReport(
     fit: linesOf(report.fit),
     elevate: linesOf(report.elevate),
     swaps: pool ? keepOwnedSwaps(swaps, pool, taste) : swaps.slice(0, FIT_SWAPS),
+    ...(typeof report.hasPerson === "boolean" ? { hasPerson: report.hasPerson } : {}),
   };
 }
 

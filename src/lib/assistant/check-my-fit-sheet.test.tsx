@@ -14,6 +14,8 @@ import { CheckMyFitButton } from "@/components/check-my-fit/check-my-fit-button"
 import { patchAccount } from "@/lib/cloud/account";
 import { CheckMyFitResult } from "@/components/check-my-fit/check-my-fit-result";
 import { CheckMyFitSheet } from "@/components/check-my-fit/check-my-fit-sheet";
+import { extractVideoFrames } from "@/lib/check-my-fit/video-frames";
+import { useCloset } from "@/lib/store";
 import { CHECK_FIT_LOADING_TEXT } from "../outfit-check-copy.ts";
 import { unmatchedLine } from "../outfit-check-copy.ts";
 import type { Garment } from "../types.ts";
@@ -31,11 +33,31 @@ vi.mock("@/components/closet/gimg", () => ({
   GarmentImg: ({ garment }: { garment: { id: string } }) => <span data-plate={garment.id} />,
 }));
 
-function piece(id: string, name: string): Garment {
+const tryOn = vi.hoisted(() => ({
+  ensureLookOnMe: vi.fn(),
+  openRefPhotoDialog: vi.fn(),
+}));
+
+vi.mock("@/components/closet/on-me", () => ({
+  ensureLookOnMe: tryOn.ensureLookOnMe,
+  ON_ME_BUSY_SHORT: "Dressing you…",
+  ON_ME_TRYON_CLIENT_MS: 150000,
+  onMeErrorText: (msg: string) => msg,
+}));
+
+vi.mock("@/components/shell/top-bar", () => ({
+  openRefPhotoDialog: tryOn.openRefPhotoDialog,
+}));
+
+vi.mock("@/lib/check-my-fit/video-frames", () => ({
+  extractVideoFrames: vi.fn(),
+}));
+
+function piece(id: string, name: string, category: Garment["category"] = "top"): Garment {
   return {
     id,
     name,
-    category: "top",
+    category,
     subtype: "shirt",
     colors: ["navy"],
     material: "cotton",
@@ -68,6 +90,9 @@ describe("check my fit sheet", () => {
     root = null;
     document.body.innerHTML = "";
     patchAccount({ pending: true, user: null });
+    useCloset.setState({ refPhoto: null });
+    tryOn.ensureLookOnMe.mockReset();
+    tryOn.openRefPhotoDialog.mockReset();
   });
 
   it("the button is labelled Check my fit and carries a camera icon", () => {
@@ -87,6 +112,8 @@ describe("check my fit sheet", () => {
     const book = readFileSync(resolve("src/routes/lookbook.tsx"), "utf8");
     expect(sheet).toContain("Take photo");
     expect(sheet).toContain("Choose from Photos");
+    expect(sheet).toContain("Upload short video");
+    expect(sheet).toContain('accept="video/*"');
     expect(sheet).toContain("PhotoSourceInputs");
     expect(sheet).toContain("CHECK_FIT_LOADING_TEXT");
     expect(sheet).toContain('mode = "fit"');
@@ -170,5 +197,149 @@ describe("check my fit sheet", () => {
     expect(document.body.textContent).toContain("The colours balance.");
     const pressed = [...document.querySelectorAll("[data-fit-chip]")].map((node) => node.getAttribute("aria-pressed"));
     expect(pressed).toEqual(["false", "false", "false", "false"]);
+  });
+
+  it("a short video shows Checking your fit while frames extract, then sends every frame", async () => {
+    const frames = ["data:image/jpeg;base64,QQ==", "data:image/jpeg;base64,Qg==", "data:image/jpeg;base64,Qw=="];
+    let releaseExtract: (value: { ok: true; frames: string[] }) => void = () => {};
+    vi.mocked(extractVideoFrames).mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          releaseExtract = resolve;
+        }),
+    );
+    const calls: CheckOutfitInput[] = [];
+    const result: CheckOutfitResult = {
+      ok: true,
+      text: "Fine",
+      garmentIds: [],
+      occasion: "weekend",
+      unmatched: [],
+      hasPerson: true,
+      report: {
+        works: ["The colours balance."],
+        layering: ["No layer to move."],
+        fit: ["The photo doesn't show the break."],
+        elevate: ["Leave it."],
+        swaps: [],
+        hasPerson: true,
+      },
+    };
+    const check = async (input: CheckOutfitInput) => {
+      calls.push(input);
+      return result;
+    };
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+    await act(async () => {
+      root?.render(<CheckMyFitSheet mode="fit" onClose={() => {}} check={check} />);
+    });
+    const input = document.querySelector('input[accept="video/*"]') as HTMLInputElement;
+    const file = new File([new Uint8Array([1, 2, 3])], "turn.mp4", { type: "video/mp4" });
+    await act(async () => {
+      Object.defineProperty(input, "files", { value: [file] });
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(document.body.textContent).toContain(CHECK_FIT_LOADING_TEXT);
+    expect(calls).toHaveLength(0);
+    await act(async () => {
+      releaseExtract({ ok: true, frames });
+    });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.image).toBe(frames[0]);
+    expect(calls[0]?.images).toEqual(frames);
+    expect(document.querySelectorAll("[data-fit-frame]")).toHaveLength(3);
+  });
+
+  it("See it on me shows only for clothes-only with a wearable piece and a saved photo, and never runs on render", async () => {
+    const top = piece("g_top", "Navy oxford");
+    const bottom = piece("g_bot", "Grey chinos", "bottom");
+    useCloset.setState({ garments: [top, bottom], refPhoto: "idb:me:ref" });
+    tryOn.ensureLookOnMe.mockResolvedValue({ image: "data:image/jpeg;base64,QQ==", source: "fashn" });
+    const report = {
+      works: ["The colours sit together."],
+      layering: ["The hem can sit over the waist."],
+      fit: ["Body drape waits until these are worn."],
+      elevate: ["Leave it."],
+      swaps: [],
+      hasPerson: false,
+    };
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+    await act(async () => {
+      root?.render(
+        <CheckMyFitResult image={IMAGE} pieces={[top, bottom]} pool={[top, bottom]} unmatched={[]} report={report} />,
+      );
+    });
+    expect(document.body.textContent).toContain("See it on me");
+    expect(tryOn.ensureLookOnMe).not.toHaveBeenCalled();
+    const button = document.querySelector("[data-fit-see-on-me]") as HTMLButtonElement;
+    await act(async () => {
+      button.click();
+    });
+    expect(tryOn.ensureLookOnMe).toHaveBeenCalledTimes(1);
+    expect(document.querySelector("[data-fit-tryon]")).not.toBeNull();
+    expect(document.body.textContent).toContain("Not saved over your photos.");
+    expect(document.body.textContent).not.toMatch(/fashn/i);
+  });
+
+  it("clothes-only without a saved try-on photo offers Set your try-on photo", async () => {
+    const top = piece("g_top", "Navy oxford");
+    useCloset.setState({ garments: [top], refPhoto: null });
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+    await act(async () => {
+      root?.render(
+        <CheckMyFitResult
+          image={IMAGE}
+          pieces={[top]}
+          pool={[top]}
+          unmatched={[]}
+          report={{
+            works: ["The navy is even."],
+            layering: ["No extra layer."],
+            fit: ["Body drape waits until this is worn."],
+            elevate: ["Leave it."],
+            swaps: [],
+            hasPerson: false,
+          }}
+        />,
+      );
+    });
+    expect(document.body.textContent).toContain("Set your try-on photo");
+    expect(document.body.textContent).not.toContain("See it on me");
+    expect(tryOn.ensureLookOnMe).not.toHaveBeenCalled();
+    const button = document.querySelector("[data-fit-set-tryon]") as HTMLButtonElement;
+    await act(async () => {
+      button.click();
+    });
+    expect(tryOn.openRefPhotoDialog).toHaveBeenCalledTimes(1);
+  });
+
+  it("a worn photo does not offer See it on me", () => {
+    const top = piece("g_top", "Navy oxford");
+    useCloset.setState({ garments: [top], refPhoto: "idb:me:ref" });
+    const markup = renderToStaticMarkup(
+      <CheckMyFitResult
+        image={IMAGE}
+        pieces={[top]}
+        pool={[top]}
+        unmatched={[]}
+        report={{
+          works: ["The navy is even."],
+          layering: ["No extra layer."],
+          fit: ["The sleeve is fine."],
+          elevate: ["Leave it."],
+          swaps: [],
+          hasPerson: true,
+        }}
+      />,
+    );
+    expect(markup).not.toContain("See it on me");
+    expect(markup).not.toContain("Set your try-on photo");
+    expect(tryOn.ensureLookOnMe).not.toHaveBeenCalled();
   });
 });

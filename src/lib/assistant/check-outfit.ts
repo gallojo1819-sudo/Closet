@@ -5,10 +5,10 @@
  */
 /* tools.ts first: it imports lookbook.ts ahead of legal.ts, the order the engine resolves in. */
 import { assistantRegistry } from "./tools.ts";
-import { CHECK_PHOTO_MAX_BYTES, CHECK_SERVER_MS } from "../ai-budget.ts";
+import { CHECK_FRAME_MAX, CHECK_FRAMES_MAX_BYTES, CHECK_PHOTO_MAX_BYTES, CHECK_SERVER_MS } from "../ai-budget.ts";
 import { SIGNED_OUT } from "../auth/ai-quota.ts";
 import type { GateResult } from "../auth/closet-caller.ts";
-import { dataUrlBytes, CHECK_MODEL_TEXT, CHECK_NO_KEY_TEXT, CHECK_OVERSIZE_TEXT, CHECK_TIMEOUT_TEXT, CHECK_TYPE_TEXT, CHECK_UNCLEAR_TEXT, unmatchedLine } from "../outfit-check-copy.ts";
+import { dataUrlBytes, CHECK_FRAMES_COUNT_TEXT, CHECK_FRAMES_OVERSIZE_TEXT, CHECK_MODEL_TEXT, CHECK_NO_KEY_TEXT, CHECK_OVERSIZE_TEXT, CHECK_TIMEOUT_TEXT, CHECK_TYPE_TEXT, CHECK_UNCLEAR_TEXT, unmatchedLine } from "../outfit-check-copy.ts";
 import { parseFitReport, shapeFitReport, type CheckMyFitReport } from "../check-my-fit/report.ts";
 import { checkVerdict, HOUSE_WORDS, POSSIBLE_MIX, RULE_ID, type CheckCtx } from "../outfit-check.ts";
 import { livePool } from "../rack.ts";
@@ -106,6 +106,8 @@ export const UNCLEAR_OBSERVED = {
 
 export type CheckOutfitInput = {
   image: string;
+  /** 1–4 JPEG or PNG frames of the same outfit. Absent: the single `image` is the photo. */
+  images?: string[];
   garments?: Garment[];
   page?: StylistPageContext;
   weatherF?: number;
@@ -130,6 +132,8 @@ export type CheckOutfitResult =
       unmatched?: string[];
       /** A hard miss that loose formality does not waive, in plain words. */
       hardMiss?: string;
+      /** False when Phase A saw clothes with no person in frame. Absent or true otherwise. */
+      hasPerson?: boolean;
       tokens?: CheckTokens;
       estUsd?: number;
     }
@@ -286,11 +290,18 @@ function jsonObject(text: string): unknown {
   }
 }
 
+/** False only when the model said there is no person. Unclear or missing stays true. */
+export function parseHasPerson(raw: unknown): boolean {
+  if (raw === false || raw === "false" || raw === "no") return false;
+  return true;
+}
+
 /** Parse the vision JSON. Ids that are not in the pool are dropped. One piece per slot. */
-export function parseSeen(text: string, pool: readonly Garment[]): { matched: SeenPiece[]; unmatched: string[] } | null {
+export function parseSeen(text: string, pool: readonly Garment[]): { matched: SeenPiece[]; unmatched: string[]; hasPerson: boolean } | null {
   const body = jsonObject(text);
   if (!body || typeof body !== "object") return null;
-  const row = body as { seen?: unknown; unmatched?: unknown; mix?: unknown };
+  const row = body as { seen?: unknown; unmatched?: unknown; mix?: unknown; has_person?: unknown };
+  const hasPerson = parseHasPerson(row.has_person);
   const outfitMix = wordOf(row.mix, MIX_WORDS, "unclear");
   const owned = new Set(pool.map((g) => g.id));
   const parsed: SeenPiece[] = [];
@@ -355,7 +366,7 @@ export function parseSeen(text: string, pool: readonly Garment[]): { matched: Se
       if (clean && !unmatched.some((have) => have.toLowerCase() === clean.toLowerCase())) unmatched.push(clean);
     }
   }
-  return { matched, unmatched: unmatched.slice(0, MAX_FIXES) };
+  return { matched, unmatched: unmatched.slice(0, MAX_FIXES), hasPerson };
 }
 
 export function closetListText(pool: readonly Garment[]): string {
@@ -367,21 +378,31 @@ export function closetListText(pool: readonly Garment[]): string {
   return [header, ...lines].join("\n");
 }
 
-export function phaseASystem(): string {
+export function phaseASystem(frameCount = 1): string {
+  const look =
+    frameCount > 1
+      ? "You look at several photos of the same outfit, angles of one look (front, side, back, motion), and match each visible garment to the closet list. Read drape, back length, sleeve and pant break, and oversized balance across the angles."
+      : "You look at one photo of clothes, worn or laid out, and match each visible garment to the closet list.";
   return [
-    "You look at one photo of someone wearing clothes and match each visible garment to the closet list.",
+    look,
     "JSON only, no prose. Do not invent a garment that is not visible.",
+    "Set has_person to false when no person is in the frame, true when someone is wearing the clothes, and true when you cannot tell.",
     "No shopping, links, prices, brands, house names or scores.",
   ].join(" ");
 }
 
-export function phaseAUserText(pool: readonly Garment[]): string {
+export function phaseAUserText(pool: readonly Garment[], frameCount = 1): string {
+  const angles =
+    frameCount > 1
+      ? "These pictures are angles of the same outfit. Match each garment once. Use every angle for drape, back length, sleeve and pant break, and oversized balance."
+      : "This is one photo of the outfit.";
   return [
     "Closet, one piece per line:",
     closetListText(pool),
     "",
-    'Return JSON only: {"seen":[{"what":"blue plaid flannel shirt","slot":"top|mid|outer|bottom|shoe|accessory","id":"g_… or null","confidence":"high|low","worn":"tucked|untucked|n/a","hem_below_outer":true,"fit":"slim|regular|relaxed|oversized|unclear","length":"cropped|regular|long|unclear","sleeve":"unclear","pant_width":"unclear","break":"no break|slight|stacked|unclear","shoulder":"on|dropped|unclear","bulk_under_outer":"yes|no|unclear","outer_open":"yes|no|unclear","mix":"cohesive|intentional high-low|clashing|unclear"}],"unmatched":["a piece you can see that is not in the list"]}',
-    "seen is what is worn, in wear order. id is a closet id when you are sure, else null. An unknown fit value is unclear. unmatched names what you see that is not in the closet.",
+    angles,
+    'Return JSON only: {"has_person":true,"seen":[{"what":"blue plaid flannel shirt","slot":"top|mid|outer|bottom|shoe|accessory","id":"g_… or null","confidence":"high|low","worn":"tucked|untucked|n/a","hem_below_outer":true,"fit":"slim|regular|relaxed|oversized|unclear","length":"cropped|regular|long|unclear","sleeve":"unclear","pant_width":"unclear","break":"no break|slight|stacked|unclear","shoulder":"on|dropped|unclear","bulk_under_outer":"yes|no|unclear","outer_open":"yes|no|unclear","mix":"cohesive|intentional high-low|clashing|unclear"}],"unmatched":["a piece you can see that is not in the list"]}',
+    "has_person is false when the clothes are laid out with nobody in frame, else true. seen is what is worn or laid out, in wear order. id is a closet id when you are sure, else null. An unknown fit value is unclear. unmatched names what you see that is not in the closet.",
   ].join("\n");
 }
 
@@ -449,6 +470,7 @@ export function fitSystem(args: {
   wearContext?: WearContext;
   possibleMix?: string;
   hardMiss?: string;
+  hasPerson?: boolean;
 }): string {
   const where = args.wearContext
     ? `He is wearing this for ${wearLabel(args.wearContext)}. Keep the judgement loose: a mix can work when it looks intentional.`
@@ -459,8 +481,14 @@ export function fitSystem(args: {
   const hard = args.hardMiss
     ? `Hard miss, say it in plain words and do not call the look a pass: ${args.hardMiss}`
     : "No hard miss from the closet rules.";
+  const clothesOnly = args.hasPerson === false;
+  const fitLine = clothesOnly
+    ? "fit: no person is in the photo. In Fit & proportion, say plainly that body fit and drape cannot be judged until the clothes are worn. Still note piece-to-piece proportions, such as an oversized top with wide pants. Do not guess how the clothes sit on a body."
+    : "fit: how the pieces sit on the body. Oversized top against pant width, shoulder line, sleeve and hem length, trouser break on the shoe. Concrete moves: half-tuck or tuck, cuff or roll a sleeve or hem, a straighter or more tapered pant, a longer or more cropped outer, shoes with more weight. When the photo cannot show something, say so.";
   return [
-    "You are coaching one photo of an outfit he already owns.",
+    clothesOnly
+      ? "You are coaching clothes laid out with no person in the photo. He already owns these pieces. Coach matching, layering and swaps as usual."
+      : "You are coaching one photo of an outfit he already owns.",
     "JSON only, no prose around it.",
     where,
     mix,
@@ -469,7 +497,7 @@ export function fitSystem(args: {
     "Each of works, layering, fit and elevate is 1 to 3 plain lines.",
     "works: colour, texture and balance.",
     "layering: lengths, an untucked hem below the outer, bulk under a jacket, whether the outer is open or closed, and whether a collar shows.",
-    "fit: how the pieces sit on the body. Oversized top against pant width, shoulder line, sleeve and hem length, trouser break on the shoe. Concrete moves: half-tuck or tuck, cuff or roll a sleeve or hem, a straighter or more tapered pant, a longer or more cropped outer, shoes with more weight. When the photo cannot show something, say so.",
+    fitLine,
     "elevate: 1 to 3 styling tweaks, plus up to 2 swaps. A swap's inId is a closet id. outId is the owned piece it replaces, when there is one. If a piece is not owned, coach how to wear it. Never suggest buying.",
     "No scores, ratings, stars, percentages, links, prices, brands, house names, rule ids or shopping words.",
     args.notes,
@@ -581,6 +609,38 @@ function imageProblem(image: string): string | null {
   return null;
 }
 
+function frameProblem(image: string): string | null {
+  if (!/^data:image\/(jpeg|jpg|png)(;|,)/i.test(image)) return CHECK_TYPE_TEXT;
+  return null;
+}
+
+/** The frames this check will send. A provided `images` list wins, even when it is empty. */
+export function checkFrames(input: CheckOutfitInput): string[] {
+  if (Array.isArray(input.images)) return input.images;
+  return [input.image];
+}
+
+/**
+ * Count, type and total size of every frame. Runs before the quota unit.
+ * A lone `image` keeps the older 1.5 MB photo cap. A frames list uses the 2.4 MB total.
+ */
+export function framesProblem(input: CheckOutfitInput): string | null {
+  const listed = Array.isArray(input.images);
+  const frames = checkFrames(input);
+  if (listed) {
+    if (frames.length < 1 || frames.length > CHECK_FRAME_MAX) return CHECK_FRAMES_COUNT_TEXT;
+    let total = 0;
+    for (const frame of frames) {
+      const bad = frameProblem(frame);
+      if (bad) return bad;
+      total += dataUrlBytes(frame);
+    }
+    if (total > CHECK_FRAMES_MAX_BYTES) return CHECK_FRAMES_OVERSIZE_TEXT;
+    return null;
+  }
+  return imageProblem(input.image);
+}
+
 function unclearText(unmatched: readonly string[]): string {
   const lines = unmatched.map((name) => unmatchedLine(name));
   lines.push(CHECK_UNCLEAR_TEXT);
@@ -637,7 +697,7 @@ export async function checkOutfitCore(input: CheckOutfitInput, deps: CheckOutfit
     const who = await deps.identify();
     if (!who.ok) return { ok: false, error: who.error, reason: gateReason(who.error) };
   }
-  const imageError = imageProblem(input.image);
+  const imageError = framesProblem(input);
   if (imageError) return { ok: false, error: imageError, reason: "image" };
   if (!deps.hasKey) return { ok: false, error: CHECK_NO_KEY_TEXT, reason: "no_key" };
 
@@ -691,13 +751,15 @@ export async function checkOutfitCore(input: CheckOutfitInput, deps: CheckOutfit
     const notes = await seedNotes(noteRows);
     const timer = setTimeout(() => controller.abort(), remaining());
     const fitMode = input.mode === "fit";
+    const frames = checkFrames(input);
 
     try {
       const vision = await xaiVisionJson(post, {
         models: CHECK_MODELS,
-        image: input.image,
-        system: phaseASystem(),
-        text: phaseAUserText(pool),
+        image: frames[0] ?? input.image,
+        ...(frames.length > 1 ? { images: frames } : {}),
+        system: phaseASystem(frames.length),
+        text: phaseAUserText(pool, frames.length),
         signal: controller.signal,
       });
       if (controller.signal.aborted || now() >= deadlineAt) return log({ ok: false, error: CHECK_TIMEOUT_TEXT, reason: "timeout" });
@@ -705,10 +767,11 @@ export async function checkOutfitCore(input: CheckOutfitInput, deps: CheckOutfit
       const parsed = parseSeen(vision.text, pool);
       const matched = parsed?.matched ?? [];
       const unmatched = parsed?.unmatched ?? [];
+      const hasPerson = parsed?.hasPerson ?? true;
       if (matched.length < 2) {
         if (fitMode) {
           const report = shapeFitReport(
-            { works: [], layering: [], fit: [CHECK_UNCLEAR_TEXT], elevate: [], swaps: [] },
+            { works: [], layering: [], fit: [CHECK_UNCLEAR_TEXT], elevate: [], swaps: [], hasPerson },
             pool,
             taste,
           );
@@ -719,10 +782,11 @@ export async function checkOutfitCore(input: CheckOutfitInput, deps: CheckOutfit
             occasion: input.wearContext ? wearOccasion(input.wearContext) : occasion,
             report,
             unmatched,
+            hasPerson,
           });
         }
         const text = finalTextLines(unclearText(unmatched), pool);
-        return log({ ok: true, text: text === NOT_IN_CLOSET ? CHECK_UNCLEAR_TEXT : text, garmentIds: [], occasion });
+        return log({ ok: true, text: text === NOT_IN_CLOSET ? CHECK_UNCLEAR_TEXT : text, garmentIds: [], occasion, hasPerson });
       }
 
       if (fitMode) {
@@ -739,6 +803,7 @@ export async function checkOutfitCore(input: CheckOutfitInput, deps: CheckOutfit
             ...(input.wearContext ? { wearContext: input.wearContext } : {}),
             ...(verdict.possibleMix ? { possibleMix: verdict.possibleMix } : {}),
             ...(hardMiss ? { hardMiss } : {}),
+            hasPerson,
           }),
           text: fitUser(matched, unmatched),
           signal: controller.signal,
@@ -748,9 +813,10 @@ export async function checkOutfitCore(input: CheckOutfitInput, deps: CheckOutfit
         const parsedReport = parseFitReport(coaching.text, pool, taste);
         if (!parsedReport) throw new AssistantModelError("fit");
         const empty = !parsedReport.works.length && !parsedReport.layering.length && !parsedReport.fit.length && !parsedReport.elevate.length;
-        const report = empty
+        const shaped = empty
           ? shapeFitReport({ ...parsedReport, fit: ["The photo doesn't show enough to judge the fit."] }, pool, taste)
           : parsedReport;
+        const report = { ...shaped, hasPerson };
         const spoken = [hardMiss, reportText(report, unmatched)].filter(Boolean).join("\n");
         return log({
           ok: true,
@@ -759,6 +825,7 @@ export async function checkOutfitCore(input: CheckOutfitInput, deps: CheckOutfit
           occasion: input.wearContext ? wearOccasion(input.wearContext) : occasion,
           report,
           unmatched,
+          hasPerson,
           ...(hardMiss ? { hardMiss } : {}),
         });
       }
@@ -806,7 +873,7 @@ export async function checkOutfitCore(input: CheckOutfitInput, deps: CheckOutfit
         return log({ ok: true, text: NOT_IN_CLOSET, garmentIds: [], occasion });
       }
       const ids = run.garmentIds.filter((id) => pool.some((g) => g.id === id));
-      return log({ ok: true, text: spoken, garmentIds: ids, occasion });
+      return log({ ok: true, text: spoken, garmentIds: ids, occasion, hasPerson });
     } finally {
       clearTimeout(timer);
     }
