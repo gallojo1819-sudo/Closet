@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { CheckMyFitButton } from "@/components/check-my-fit/check-my-fit-button";
+import { TasteButtons } from "@/components/closet/taste-buttons";
+import { lookFeedbackId } from "@/lib/taste-learn";
 import { GarmentImg } from "@/components/closet/gimg";
 import { LookCollage } from "@/components/closet/look-collage";
 import { TuckNote } from "@/components/closet/tuck-note";
@@ -617,6 +619,15 @@ function Today() {
           >
             Edit look
           </button>
+          {cardPieces.length >= 2 ? (
+            <TasteButtons
+              className="mt-4"
+              id={lookFeedbackId(cardPieces.map((g) => g.id))}
+              ids={cardPieces.map((g) => g.id)}
+              source="today"
+              pieces={cardPieces}
+            />
+          ) : null}
           <button
             type="button"
             data-today-suggest-toggle

@@ -11,12 +11,17 @@
  * user for FRESH_DAYS, counts double. No formality, warmth, house, technique or colour enters a
  * weight. A look's weight is the product of its core pieces' weights.
  *
+ * Explicit likes and dislikes (taste-learn.ts) may nudge a look that already passed every hard
+ * rule, within a small band. The nudge never zeros a look and never drops a legal piece.
+ *
  * Draws use Efraimidis–Spirakis keys (u^(1/w)): each candidate gets one key from the seeded rng,
  * and the largest keys win, so a weighted draw without replacement is one pass and one sort,
  * deterministic for the same seed and inputs. Pure: relative imports only, no React, no store.
  */
 import { dailySalt } from "./daily-pick.ts";
 import { jeansWithBlazer } from "./stylist/jackets.ts";
+import { lookTasteNudge } from "./taste-learn.ts";
+import type { TasteMemory } from "./taste.ts";
 import type { Garment, WearEntry } from "./types.ts";
 
 /** Days over which a worn piece climbs from RECENT_MIN back to full weight. */
@@ -80,6 +85,8 @@ export type WeightCtx = {
   journal?: readonly Pick<WearEntry, "date" | "garmentIds" | "verdict">[];
   /** Last day each piece was put in front of the user (lastSuggested in detectors/ideas.ts). Absent: unknown. */
   suggested?: ReadonlyMap<string, string>;
+  /** Explicit likes and dislikes. Absent or thin: no nudge. */
+  taste?: TasteMemory;
 };
 
 function daysBetween(from: string, to: string): number {
@@ -128,12 +135,15 @@ export function pieceWeight(g: Garment, ctx: WeightCtx): number {
 
 /**
  * The product of the pieces' weights (a look with a piece worn today weighs nothing), times
- * JEANS_BLAZER_ODDS when the look is jeans under a sport coat or blazer.
+ * JEANS_BLAZER_ODDS when the look is jeans under a sport coat or blazer, times a bounded
+ * taste nudge when explicit likes or dislikes have reached two signals on a trait.
  */
 export function lookWeight(pieces: readonly Garment[], ctx: WeightCtx): number {
   let w = 1;
   for (const g of pieces) w *= pieceWeight(g, ctx);
-  return jeansWithBlazer([...pieces]) ? w * JEANS_BLAZER_ODDS : w;
+  if (jeansWithBlazer([...pieces])) w *= JEANS_BLAZER_ODDS;
+  const nudge = lookTasteNudge(pieces, ctx.taste);
+  return w > 0 ? w * nudge : w;
 }
 
 /** The Efraimidis–Spirakis key of one candidate: u^(1/w); 0 for a weight of 0. */

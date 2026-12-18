@@ -607,7 +607,7 @@ export function checkSwaps(
     .sort((a, b) => SWAP_ORDER.indexOf(a.slot) - SWAP_ORDER.indexOf(b.slot));
   const out: CheckSwap[] = [];
   const usedSlots = new Set<CheckSwap["slot"]>();
-  const wctx: WeightCtx = { today };
+  const wctx: WeightCtx = { today, taste };
   const rng = rngFromSalt(drawSeed(today, `check:swap:${look.map((g) => g.id).sort().join(",")}`, liveIdsKey(live)));
   for (const { g: outPiece, slot } of [...photoFirst, ...rest]) {
     if (out.length >= limit || usedSlots.has(slot)) continue;
