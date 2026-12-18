@@ -5,6 +5,7 @@
  * seed the caller hands in, so the same seed and closet give the same look.
  */
 import { drawOrder, JEANS_BLAZER_ODDS, lookWeight, pieceWeight, rngFromSalt, type Rng, type WeightCtx } from "./draw.ts";
+import { lookTasteNudge } from "./taste-learn.ts";
 import {
   mapOccasion,
   type DailyDrop,
@@ -1016,7 +1017,7 @@ export function pickLookWith(garments: Garment[], opts: PickOpts): PickResultDet
   const taste = opts.taste;
   const vetoed = taste ? pieceVetoIds(taste) : new Set<string>();
   const today = opts.today ?? todayNY();
-  const wctx: WeightCtx = { today, journal: opts.journal, suggested: opts.suggested };
+  const wctx: WeightCtx = { today, journal: opts.journal, suggested: opts.suggested, taste: opts.taste };
   const repeats = opts.repeatPairs
     ? opts.repeatPairs instanceof Set
       ? opts.repeatPairs
@@ -1158,6 +1159,16 @@ export function pickLookWith(garments: Garment[], opts: PickOpts): PickResultDet
     let pairsTried = 0;
     /* A jeans-and-blazer look the coin passed over: it is still the hero's look when nothing else is found, so the odds halve and never block. */
     let held: Found | null = null;
+    /* A disliked trait, once two signals have landed, keeps the look in the search at lower odds. Never a veto. */
+    const tasteSkip = (pieces: Garment[], found: Found): boolean => {
+      const nudge = lookTasteNudge(pieces, taste);
+      if (!(nudge < 1)) return false;
+      if (rng() >= nudge) {
+        held ??= found;
+        return true;
+      }
+      return false;
+    };
     for (const [, i, j] of pairs) {
       if (pairsTried >= PAIR_TRIES || budget <= 0 || spent()) break;
       pairsTried += 1;
@@ -1180,7 +1191,11 @@ export function pickLookWith(garments: Garment[], opts: PickOpts): PickResultDet
         continue;
       }
       /* The jacket is optional: a coin from the stream says bare or an outer, so the jackets take their turns too. */
-      if (bareOk && !wantOuter && rng() < BARE_ODDS) return { ids: core.map((g) => g.id), hero: hero.id, relaxed: waivedBy(core) };
+      if (bareOk && !wantOuter && rng() < BARE_ODDS) {
+        const bare: Found = { ids: core.map((g) => g.id), hero: hero.id, relaxed: waivedBy(core) };
+        if (tasteSkip(core, bare)) continue;
+        return bare;
+      }
       const outerOrder = drawOrder(outers.filter((o) => !core.some((c) => c.id === o.id)), weight, rng);
       for (const o of outerOrder) {
         if (budget <= 0 || spent()) break;
@@ -1199,10 +1214,15 @@ export function pickLookWith(garments: Garment[], opts: PickOpts): PickResultDet
           held ??= found;
           continue;
         }
+        if (tasteSkip(full, found)) continue;
         return found;
       }
       /* A bare core is a look only when no outer is asked for or pinned: a locked jacket is worn, or the core is not the look. */
-      if (bareOk && !opts.requireOuter && !pin.get("outerwear")) return { ids: core.map((g) => g.id), hero: hero.id, relaxed: waivedBy(core) };
+      if (bareOk && !opts.requireOuter && !pin.get("outerwear")) {
+        const bare: Found = { ids: core.map((g) => g.id), hero: hero.id, relaxed: waivedBy(core) };
+        if (tasteSkip(core, bare)) continue;
+        return bare;
+      }
     }
     return held;
   };

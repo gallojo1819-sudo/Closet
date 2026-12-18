@@ -11,6 +11,7 @@ import { resolve } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CheckMyFitButton } from "@/components/check-my-fit/check-my-fit-button";
+import { patchAccount } from "@/lib/cloud/account";
 import { CheckMyFitResult } from "@/components/check-my-fit/check-my-fit-result";
 import { CheckMyFitSheet } from "@/components/check-my-fit/check-my-fit-sheet";
 import { CHECK_FIT_LOADING_TEXT } from "../outfit-check-copy.ts";
@@ -60,15 +61,17 @@ describe("check my fit sheet", () => {
   let root: Root | null = null;
   beforeEach(() => {
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    patchAccount({ pending: false, user: { id: "user-1", email: null } });
   });
   afterEach(() => {
     act(() => root?.unmount());
     root = null;
     document.body.innerHTML = "";
+    patchAccount({ pending: true, user: null });
   });
 
   it("the button is labelled Check my fit and carries a camera icon", () => {
-    const markup = renderToStaticMarkup(<CheckMyFitButton />);
+    const markup = renderToStaticMarkup(<CheckMyFitButton auth="in" />);
     expect(markup).toContain("Check my fit");
     expect(markup).toContain("data-check-my-fit");
     expect(markup).toContain("min-h-[44px]");
@@ -78,7 +81,7 @@ describe("check my fit sheet", () => {
     expect(src).toContain('mode="fit"');
   });
 
-  it("the sheet offers both photo inputs and the four sections, with no like or dislike", () => {
+  it("the sheet offers both photo inputs and the four sections", () => {
     const sheet = readFileSync(resolve("src/components/check-my-fit/check-my-fit-sheet.tsx"), "utf8");
     const today = readFileSync(resolve("src/routes/index.tsx"), "utf8");
     const book = readFileSync(resolve("src/routes/lookbook.tsx"), "utf8");
@@ -89,8 +92,6 @@ describe("check my fit sheet", () => {
     expect(sheet).toContain('mode = "fit"');
     const copy = readFileSync(resolve("src/lib/outfit-check-copy.ts"), "utf8");
     expect(copy).toContain(CHECK_FIT_LOADING_TEXT);
-    expect(sheet.toLowerCase()).not.toContain("dislike");
-    expect(sheet).not.toContain("feedback");
     expect(today).toContain("<CheckMyFitButton");
     expect(book).toContain("<CheckMyFitButton");
     const owned = piece("g_keep", "Navy oxford");

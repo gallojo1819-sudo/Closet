@@ -1,4 +1,6 @@
 import { GarmentImg } from "@/components/closet/gimg";
+import { TasteButtons } from "@/components/closet/taste-buttons";
+import { lookFeedbackId, swapFeedbackId } from "@/lib/taste-learn";
 import type { CheckMyFitReport, FitSwap } from "@/lib/check-my-fit/report";
 import { unmatchedLine } from "@/lib/outfit-check-copy";
 import { pieceLabel } from "@/lib/piece-label";
@@ -72,6 +74,14 @@ export function CheckMyFitResult({
           {hardMiss}
         </p>
       ) : null}
+      {pieces.length >= 2 ? (
+        <TasteButtons
+          id={lookFeedbackId(pieces.map((g) => g.id))}
+          ids={pieces.map((g) => g.id)}
+          source="check_fit"
+          pieces={pieces}
+        />
+      ) : null}
       {SECTIONS.map((section) => (
         <section key={section.key} {...{ [section.attr]: "" }}>
           <h3 className="font-editorial text-xl tracking-tight">{section.title}</h3>
@@ -85,7 +95,15 @@ export function CheckMyFitResult({
           {section.key === "elevate" && swaps.length ? (
             <div className="mt-3 space-y-2">
               {swaps.map(({ swap, garment }) => (
-                <PlateRow key={`${swap.outId ?? ""}>${swap.inId}`} garment={garment} pool={pool} attr="data-fit-swap" value={swap.inId} />
+                <div key={`${swap.outId ?? ""}>${swap.inId}`} className="space-y-2">
+                  <PlateRow garment={garment} pool={pool} attr="data-fit-swap" value={swap.inId} />
+                  <TasteButtons
+                    id={swapFeedbackId(swap.outId, swap.inId)}
+                    ids={[swap.outId, swap.inId].filter((id): id is string => Boolean(id))}
+                    source="swap"
+                    pieces={[garment]}
+                  />
+                </div>
               ))}
             </div>
           ) : null}

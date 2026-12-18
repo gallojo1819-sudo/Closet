@@ -49,13 +49,27 @@ export type TasteWear = {
   at: string;
 };
 
+/** Explicit like or dislike. Skip, wear, save and a typed no never write one. */
+export type TasteFeedback = {
+  id: string;
+  ids: string[];
+  signal: "like" | "dislike";
+  source: "today" | "lookbook" | "check_fit" | "swap";
+  traits: string[];
+  at: string;
+};
+
 export type TasteMemory = {
   techniques: TasteTechnique[];
   vetoes: TasteVeto[];
   wears: TasteWear[];
   trendNote: string;
   lastTrendAt: string;
+  feedback?: TasteFeedback[];
 };
+
+export const FEEDBACK_CAP = 200;
+const FEEDBACK_SOURCES = new Set(["today", "lookbook", "check_fit", "swap"]);
 
 const SEED: readonly Omit<TasteTechnique, "evidenceIds" | "appliedSteps" | "decayedAt">[] = [
   {
@@ -91,6 +105,7 @@ export function emptyTaste(): TasteMemory {
     wears: [],
     trendNote: "",
     lastTrendAt: "",
+    feedback: [],
   };
 }
 
@@ -126,7 +141,44 @@ export function normalizeTaste(raw: unknown): TasteMemory {
     wears: sanitizeWears(o.wears),
     trendNote: typeof o.trendNote === "string" ? o.trendNote.replace(/\s+/g, " ").trim().slice(0, 180) : "",
     lastTrendAt: typeof o.lastTrendAt === "string" ? o.lastTrendAt : "",
+    feedback: sanitizeFeedback(o.feedback),
   };
+}
+
+function sanitizeFeedback(raw: unknown): TasteFeedback[] {
+  if (!Array.isArray(raw)) return [];
+  const out: TasteFeedback[] = [];
+  for (const row of raw) {
+    if (!row || typeof row !== "object") continue;
+    const item = row as TasteFeedback;
+    if (typeof item.id !== "string" || !item.id.trim()) continue;
+    if (item.signal !== "like" && item.signal !== "dislike") continue;
+    if (typeof item.source !== "string" || !FEEDBACK_SOURCES.has(item.source)) continue;
+    if (typeof item.at !== "string" || !item.at) continue;
+    const ids = Array.isArray(item.ids) ? item.ids.filter((id): id is string => typeof id === "string" && Boolean(id)) : [];
+    const traits = Array.isArray(item.traits)
+      ? item.traits.filter((t): t is string => typeof t === "string" && Boolean(t.trim())).map((t) => t.trim().slice(0, 40)).slice(0, 16)
+      : [];
+    out.push({
+      id: item.id.trim().slice(0, 120),
+      ids: ids.slice(0, 8),
+      signal: item.signal,
+      source: item.source,
+      traits,
+      at: item.at,
+    });
+  }
+  out.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
+  const seen = new Set<string>();
+  const kept: TasteFeedback[] = [];
+  for (const row of out) {
+    const key = `${row.source}:${row.id}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    kept.push(row);
+    if (kept.length >= FEEDBACK_CAP) break;
+  }
+  return kept;
 }
 
 function sanitizeVetoes(raw: unknown): TasteVeto[] {
@@ -168,7 +220,8 @@ export function tasteBlank(t: TasteMemory | undefined): boolean {
     t.techniques.every((x) => x.weight === 0 && (x.appliedSteps ?? 0) === 0 && x.evidenceIds.length === 0) &&
     t.vetoes.length === 0 &&
     t.wears.length === 0 &&
-    !t.trendNote
+    !t.trendNote &&
+    (t.feedback?.length ?? 0) === 0
   );
 }
 
@@ -241,7 +294,20 @@ export function mergeTaste(local?: TasteMemory, cloud?: TasteMemory): TasteMemor
     wears,
     trendNote: trend.trendNote,
     lastTrendAt: trend.lastTrendAt,
+    feedback: mergeFeedback(left.feedback ?? [], right.feedback ?? []),
   };
+}
+
+function mergeFeedback(a: TasteFeedback[], b: TasteFeedback[]): TasteFeedback[] {
+  const map = new Map<string, TasteFeedback>();
+  for (const row of [...a, ...b]) {
+    const key = `${row.source}:${row.id}`;
+    const prev = map.get(key);
+    if (!prev || Date.parse(row.at) > Date.parse(prev.at) || (row.at > prev.at && Date.parse(row.at) === Date.parse(prev.at))) {
+      map.set(key, row);
+    }
+  }
+  return sanitizeFeedback([...map.values()]);
 }
 
 function laterIso(a?: string, b?: string): string | undefined {

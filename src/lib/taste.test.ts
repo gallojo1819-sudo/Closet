@@ -20,6 +20,7 @@ const {
   emptyTaste,
   embedTasteAvoid,
   learnFromAsk,
+  mergeTaste,
   normalizeTaste,
   peelTasteAvoid,
   swapDraft,
@@ -435,6 +436,53 @@ describe("taste memory", () => {
       (wire.__taste as { vetoes: unknown }).vetoes,
       [{ kind: "piece", id: "g1", source: "ask" }],
     );
+  });
+
+  it("normalizeTaste keeps feedback, drops junk, and caps at 200 newest first", () => {
+    const rows = Array.from({ length: 205 }, (_, i) => ({
+      id: `look_${i}`,
+      ids: ["g_ox"],
+      signal: i % 2 === 0 ? "like" : "dislike",
+      source: "today",
+      traits: ["loafer"],
+      at: `2026-10-${String((i % 28) + 1).padStart(2, "0")}T12:00:00.000Z`,
+    }));
+    const kept = normalizeTaste({
+      feedback: [
+        ...rows,
+        { id: "", ids: [], signal: "like", source: "today", traits: [], at: "2026-10-01T00:00:00.000Z" },
+        { id: "bad", ids: [], signal: "skip", source: "today", traits: [], at: "2026-10-01T00:00:00.000Z" },
+        { id: "src", ids: [], signal: "like", source: "skip", traits: [], at: "2026-10-01T00:00:00.000Z" },
+      ],
+    });
+    assert.equal(kept.feedback?.length, 200);
+    assert.equal(kept.feedback?.[0]?.at >= (kept.feedback?.[199]?.at ?? ""), true);
+    assert.equal(tasteBlank(kept), false);
+    const onlyFeedback = normalizeTaste({ feedback: [rows[0]] });
+    assert.equal(tasteBlank(onlyFeedback), false);
+    const wire = embedTasteAvoid({}, onlyFeedback);
+    assert.ok((wire.__taste as { feedback?: unknown[] }).feedback?.length);
+  });
+
+  it("mergeTaste unions feedback by id and source, newest at wins", () => {
+    const local = normalizeTaste({
+      feedback: [
+        { id: "look_a", ids: ["g_ox"], signal: "like", source: "today", traits: ["loafer"], at: "2026-10-02T00:00:00.000Z" },
+        { id: "look_b", ids: ["g_tee"], signal: "dislike", source: "lookbook", traits: ["sneaker"], at: "2026-10-01T00:00:00.000Z" },
+      ],
+    });
+    const cloud = normalizeTaste({
+      feedback: [
+        { id: "look_a", ids: ["g_ox"], signal: "dislike", source: "today", traits: ["loafer"], at: "2026-10-03T00:00:00.000Z" },
+        { id: "look_c", ids: ["g_chino"], signal: "like", source: "check_fit", traits: ["tucked"], at: "2026-10-04T00:00:00.000Z" },
+      ],
+    });
+    const merged = mergeTaste(local, cloud);
+    const byKey = new Map((merged?.feedback ?? []).map((row) => [`${row.source}:${row.id}`, row]));
+    assert.equal(byKey.get("today:look_a")?.signal, "dislike");
+    assert.equal(byKey.get("lookbook:look_b")?.signal, "dislike");
+    assert.equal(byKey.get("check_fit:look_c")?.signal, "like");
+    assert.equal(merged?.feedback?.length, 3);
   });
 });
 

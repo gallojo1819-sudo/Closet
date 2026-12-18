@@ -70,6 +70,7 @@ import { countsAsOuter, jacketInfo, jacketRequired, jacketSeason, wearSlot } fro
 import { colorClash, hardSeasonFail, isLegal, passesRules, relaxTiers, ruleHits } from "../stylist/legal.ts";
 import { oversizedOf } from "../stylist/oversized.ts";
 import { applyAtlas, pieceVetoIds, type TasteMemory } from "../taste.ts";
+import { lookTasteNudge } from "../taste-learn.ts";
 import type { Garment, Occasion } from "../types.ts";
 import { todayNY } from "../utils.ts";
 
@@ -3127,6 +3128,14 @@ export function weekRotationRow(
     if (hit.tier !== UNPAIRABLE) continue;
     const g = live.find((x) => x.id === id);
     if (g) unpairable.push(g);
+  }
+  if (ctx.taste?.feedback?.length) {
+    const order = looks.map((_, i) => i);
+    order.sort((a, b) => lookTasteNudge(looks[b]!, ctx.taste) - lookTasteNudge(looks[a]!, ctx.taste) || a - b);
+    const next = order.map((i) => looks[i]!);
+    const nextDemoted = demoted.map((d) => order.indexOf(d)).filter((d) => d >= 0);
+    looks.splice(0, looks.length, ...next);
+    demoted.splice(0, demoted.length, ...nextDemoted);
   }
   const leads = looks.map((look) => weekLeadPiece(look)?.id).filter((id): id is string => Boolean(id));
   return { looks, demoted, unpairable, eligible, leads, waived: looks.map((look) => waived.get(lookKey(look)) ?? []) };

@@ -1814,7 +1814,7 @@ function finishStyled(
    * re-orders it (below), so the house is not in a colour row's seed.
    */
   const rng = rngFromSalt(drawSeed(today, `week-strip:${occasion}:${color ? "" : (house ?? "")}:${color}`, liveIdsKey(pool), opts?.salt ?? 0));
-  const wctx: WeightCtx = { today };
+  const wctx: WeightCtx = { today, taste: opts?.taste };
 
   /** The matrix's looks that stand under the vetoes, drawn by rotation weight (draw.ts). */
   const publish = (looks: MatrixLook[], tag?: House): Look[] => {
@@ -2148,7 +2148,7 @@ export function buildReshuffleRow(
   const today = opts?.today ?? todayNY();
   const salt0 = opts?.salt ?? 1;
   const rng: Rng = rngFromSalt(drawSeed(today, `week-strip:${occasion}:${house ?? ""}`, liveIdsKey(pool), salt0));
-  const wctx: WeightCtx = { today };
+  const wctx: WeightCtx = { today, taste: opts?.taste };
   /** A weighted draw order (draw.ts): rotation weights, the surface's stream. */
   const shuffle = (list: Garment[]): Garment[] => drawOrder(list, (g) => pieceWeight(g, wctx), rng);
   const vetoIds = opts?.taste ? pieceVetoIds(opts.taste) : new Set<string>();

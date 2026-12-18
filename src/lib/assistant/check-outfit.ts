@@ -16,7 +16,9 @@ import { memoryNotes, type StylistNote } from "../stylist-notes/notes.ts";
 import { notesBlock, relevantNotes } from "../stylist-notes/rank.ts";
 import type { StylistPageContext } from "../stylist-page.ts";
 import { NOT_IN_CLOSET } from "../stylist-page.ts";
+import { seasonFromWeather } from "../season.ts";
 import { emptyTaste, normalizeTaste, occasionFromPrompt, type TasteMemory } from "../taste.ts";
+import { tasteProfileBlock } from "../taste-learn.ts";
 import { STORED_OCCASIONS, type Garment, type Occasion, type Season } from "../types.ts";
 import { todayISO } from "../utils.ts";
 import { finalTextLines, runAssistant, type Model } from "./loop.ts";
@@ -443,6 +445,7 @@ export function phaseBUser(matched: readonly SeenPiece[], unmatched: readonly st
 export function fitSystem(args: {
   observed: string;
   notes: string;
+  likes?: string;
   wearContext?: WearContext;
   possibleMix?: string;
   hardMiss?: string;
@@ -470,6 +473,7 @@ export function fitSystem(args: {
     "elevate: 1 to 3 styling tweaks, plus up to 2 swaps. A swap's inId is a closet id. outId is the owned piece it replaces, when there is one. If a piece is not owned, coach how to wear it. Never suggest buying.",
     "No scores, ratings, stars, percentages, links, prices, brands, house names, rule ids or shopping words.",
     args.notes,
+    args.likes,
     `Observed: ${args.observed}`,
   ]
     .filter(Boolean)
@@ -587,19 +591,21 @@ function gateReason(error: string): "signed_out" | "quota" {
   return error === SIGNED_OUT ? "signed_out" : "quota";
 }
 
-function seasonOf(raw: string | undefined): Season {
+function seasonOf(raw: string | undefined, weatherF?: number, date?: string): Season {
   switch (raw) {
     case "spring":
     case "summer":
     case "fall":
     case "winter":
       return raw;
-    default:
-      return "fall";
+    default: {
+      const when = date && /^\d{4}-\d{2}-\d{2}/.test(date) ? new Date(`${date.slice(0, 10)}T12:00:00`) : new Date();
+      return seasonFromWeather(weatherF, when);
+    }
   }
 }
 
-function fitCheckCtx(input: CheckOutfitInput, weatherF: number | undefined): CheckCtx {
+function fitCheckCtx(input: CheckOutfitInput, weatherF: number | undefined, date?: string): CheckCtx {
   const cond = input.page?.conditions;
   const conditions = cond
     ? {
@@ -610,7 +616,7 @@ function fitCheckCtx(input: CheckOutfitInput, weatherF: number | undefined): Che
     : undefined;
   return {
     occasion: input.wearContext ? wearOccasion(input.wearContext) : "weekend",
-    season: seasonOf(input.page?.season),
+    season: seasonOf(input.page?.season, weatherF, date),
     ...(weatherF !== undefined ? { weatherF } : {}),
     ...(conditions && Object.keys(conditions).length ? { conditions } : {}),
   };
@@ -720,14 +726,16 @@ export async function checkOutfitCore(input: CheckOutfitInput, deps: CheckOutfit
       }
 
       if (fitMode) {
-        const verdict = checkVerdict(matched.map((row) => pool.find((g) => g.id === row.id)).filter((g): g is Garment => Boolean(g)), fitCheckCtx(input, weatherF), pool, taste, { formality: "loose" });
+        const verdict = checkVerdict(matched.map((row) => pool.find((g) => g.id === row.id)).filter((g): g is Garment => Boolean(g)), fitCheckCtx(input, weatherF, deps.date), pool, taste, { formality: "loose" });
         const hardMiss = verdict.state === "doesnt" ? verdict.reason : undefined;
         const observed = observedSentence(matched);
+        const likes = tasteProfileBlock(taste, { photo: true });
         const coaching = await xaiChatJson(post, {
           models: CHECK_MODELS,
           system: fitSystem({
             observed,
             notes: rememberedBlock(noteRows, pool, matched, unmatched, input.wearContext),
+            ...(likes ? { likes } : {}),
             ...(input.wearContext ? { wearContext: input.wearContext } : {}),
             ...(verdict.possibleMix ? { possibleMix: verdict.possibleMix } : {}),
             ...(hardMiss ? { hardMiss } : {}),

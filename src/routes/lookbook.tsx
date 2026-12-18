@@ -1,6 +1,7 @@
 import { startTransition, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { CheckMyFitButton } from "@/components/check-my-fit/check-my-fit-button";
+import { TasteButtons } from "@/components/closet/taste-buttons";
 import { DetectorSections } from "@/components/closet/detector-sections";
 import { BookView } from "@/components/closet/lookbook-book";
 import { IdleMount } from "@/components/closet/idle-mount";
@@ -260,6 +261,9 @@ function LookCard({
           {lastResortNote(pieces)}
         </p>
       ) : null}
+      {pieces.length >= 2 ? (
+        <TasteButtons className="mt-3" id={look.id} ids={look.garmentIds} source="lookbook" pieces={pieces} />
+      ) : null}
     </li>
   );
 }
@@ -384,8 +388,8 @@ export function LookbookPage({ focusLook }: { focusLook?: string } = {}) {
     return { show, base: look, warning: readJacketDraft(ids, stamp)?.warning ?? null };
   };
 
-  /* The vetoes are the one taste input the rows read; the stored technique weights are never read. */
-  const tasteKey = `${taste.vetoes.length}`;
+  /* The vetoes and the explicit likes and dislikes are the taste inputs the rows read; the stored technique weights are never read. */
+  const tasteKey = `${taste.vetoes.length}:${(taste.feedback ?? []).map((row) => `${row.source}:${row.id}:${row.signal}:${row.at}`).join(",")}`;
   const condKey = `${pageWeather ?? ""}:${pageConditions?.wet ?? ""}:${pageConditions?.windy ?? ""}:${pageConditions?.highF ?? ""}`;
   const filterKey = `${occasion}:${season}:${color ?? ""}:${garments.length}:${tasteKey}:${condKey}`;
   const preview = useMemo(

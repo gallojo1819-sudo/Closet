@@ -14,6 +14,7 @@ import { acceptStylistReply, answerAsked, pageNotes, type StylistPageContext } f
 import type { StylistNote } from "./stylist-notes/notes.ts";
 import { notesBlock, relevantNotes } from "./stylist-notes/rank.ts";
 import { buildStylistSystem, composeAtlasLook, normalizeTaste, occasionFromPrompt, type TasteMemory } from "./taste.ts";
+import { tasteProfileBlock } from "./taste-learn.ts";
 import type { Garment, Occasion, StyleFamily } from "./types.ts";
 
 export const CHAT_MODELS = ["grok-4.5", "grok-4.3", "grok-4"] as const;
@@ -148,7 +149,8 @@ export async function askStylistCore(data: StylistAskInput, deps: StylistAskDeps
   phase("prompt");
   const active = await notesRead;
   phase("notes");
-  const remembered = notesBlock(relevantNotes(active, { prompt: data.prompt, garments: rack, lockedIds: data.lockedIds }), rack);
+  const likes = tasteProfileBlock(taste);
+  const remembered = `${notesBlock(relevantNotes(active, { prompt: data.prompt, garments: rack, lockedIds: data.lockedIds }), rack)}${likes ? `\n\n${likes}` : ""}`;
   const prior = (data.thread ?? [])
     .slice(-8)
     .filter((m) => m.text.trim())

@@ -175,6 +175,101 @@ describe("check my fit core", () => {
     expect(CHECK_NOTES_MS).toBe(3000);
   });
 
+  it("puts tasteProfile lines in the fit prompt beside the notes", async () => {
+    const pool = [
+      piece({ id: "g_top", name: "Navy oxford shirt", category: "top", subtype: "oxford" }),
+      piece({ id: "g_bot", name: "Grey chinos", category: "bottom", subtype: "chino" }),
+      piece({ id: "g_shoe", name: "Brown loafers", category: "footwear", subtype: "loafer", material: "leather" }),
+    ];
+    const taste: TasteMemory = {
+      ...emptyTaste(),
+      feedback: [
+        { id: "a", ids: ["g_top"], signal: "like", source: "today", traits: ["loafer"], at: "2026-10-14T12:00:00.000Z" },
+        { id: "b", ids: ["g_top"], signal: "like", source: "lookbook", traits: ["loafer"], at: "2026-10-15T12:00:00.000Z" },
+      ],
+    };
+    const bodies: unknown[] = [];
+    const post: XaiPost = async (raw) => {
+      bodies.push(raw);
+      if (isVision(raw)) {
+        return {
+          ok: true,
+          json: vision({
+            seen: [seen("g_top", "top", "Navy oxford shirt"), seen("g_bot", "bottom", "Grey chinos"), seen("g_shoe", "shoe", "Brown loafers")],
+          }),
+        };
+      }
+      return {
+        ok: true,
+        json: vision({
+          works: ["The navy and grey balance."],
+          layering: ["The collar can show."],
+          fit: ["The sleeve is a normal length."],
+          elevate: ["Leave it."],
+          swaps: [],
+        }),
+      };
+    };
+    const res = await checkOutfitCore(inputOf(pool, { taste }), {
+      post,
+      gate: async () => ({ ok: true }),
+      hasKey: true,
+      loadNotes: async () => [NOTE],
+    });
+    expect(res.ok).toBe(true);
+    const textCall = JSON.stringify(bodies.find((body) => !isVision(body)));
+    expect(textCall).toContain("Never tuck the flannel");
+    expect(textCall).toContain("What you tend to like");
+    expect(textCall).toContain("likes loafers");
+    expect(textCall).not.toMatch(/\bscore\b/i);
+  });
+
+  it("with no page season, fit mode uses the weather instead of a hardcoded fall", async () => {
+    const pool = [
+      piece({ id: "g_top", name: "White linen shirt", category: "top", subtype: "shirt", material: "linen", colors: ["white"], warmth: 1, seasons: ["summer"] }),
+      piece({ id: "g_bot", name: "Stone shorts", category: "bottom", subtype: "shorts", colors: ["stone"], warmth: 1, seasons: ["summer"] }),
+      piece({ id: "g_shoe", name: "Tan sandals", category: "footwear", subtype: "sandal", colors: ["tan"], warmth: 1, seasons: ["summer"] }),
+      piece({ id: "g_coat", name: "Navy overcoat", category: "outerwear", subtype: "overcoat", material: "wool", warmth: 5, seasons: ["winter"] }),
+    ];
+    const bodies: unknown[] = [];
+    const post: XaiPost = async (raw) => {
+      bodies.push(raw);
+      if (isVision(raw)) {
+        return {
+          ok: true,
+          json: vision({
+            seen: [
+              seen("g_top", "top", "White linen shirt"),
+              seen("g_bot", "bottom", "Stone shorts"),
+              seen("g_shoe", "shoe", "Tan sandals"),
+              seen("g_coat", "outer", "Navy overcoat"),
+            ],
+          }),
+        };
+      }
+      return {
+        ok: true,
+        json: vision({
+          works: ["Light cloth for a warm day."],
+          layering: ["The coat is the miss."],
+          fit: ["The photo is clear."],
+          elevate: ["Leave the coat off."],
+          swaps: [],
+        }),
+      };
+    };
+    const res = await checkOutfitCore(
+      inputOf(pool, {
+        page: { route: "today", onScreenLookIds: [], weatherF: 82 },
+        weatherF: 82,
+      }),
+      { post, gate: async () => ({ ok: true }), hasKey: true, date: "2026-07-15" },
+    );
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.hardMiss && res.hardMiss.length > 0).toBe(true);
+  });
+
   it("does not read notes when the gate refuses", async () => {
     const loadNotes = vi.fn(async () => [NOTE]);
     const post: XaiPost = async () => {

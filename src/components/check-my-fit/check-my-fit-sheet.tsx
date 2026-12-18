@@ -115,7 +115,6 @@ export function CheckMyFitSheet({
       <div data-check-my-fit-sheet data-fit-mode={mode} className="space-y-5 p-5">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <p className="micro text-ink-soft">Check my fit</p>
             <h2 className="font-editorial text-3xl tracking-tight">Check my fit</h2>
           </div>
           <button type="button" onClick={onClose} className="micro text-ink-soft hover:text-ink">
