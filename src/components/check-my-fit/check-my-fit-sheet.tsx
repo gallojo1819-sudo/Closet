@@ -3,6 +3,7 @@ import { Overlay } from "@/components/closet/overlay";
 import { PhotoSourceInputs } from "@/components/ui/photo-source";
 import { CheckMyFitResult } from "@/components/check-my-fit/check-my-fit-result";
 import { CHECK_DEADLINE_MS } from "@/lib/ai-budget";
+import { extractVideoFrames } from "@/lib/check-my-fit/video-frames";
 import { checkOutfit } from "@/lib/outfit-check-ask";
 import { prepareOutfitPhoto, submitOutfitCheck } from "@/lib/outfit-check-client";
 import { CHECK_FIT_LOADING_TEXT, CHECK_MODEL_TEXT } from "@/lib/outfit-check-copy";
@@ -19,6 +20,8 @@ const CHIPS: { id: WearContext; label: string }[] = [
   { id: "night", label: "Night out" },
   { id: "weekend", label: "Weekend" },
 ];
+
+const UPLOAD_SHORT_VIDEO_LABEL = "Upload short video";
 
 async function defaultCheck(input: CheckOutfitInput): Promise<CheckOutfitResult> {
   return checkOutfit({ data: input });
@@ -45,28 +48,31 @@ export function CheckMyFitSheet({
   const garments = livePool(garmentsAll);
   const camRef = useRef<HTMLInputElement>(null);
   const libRef = useRef<HTMLInputElement>(null);
+  const videoRef = useRef<HTMLInputElement>(null);
   const garmentsRef = useRef(garments);
   const tasteRef = useRef(taste);
   const wearRef = useRef<WearContext | null>(null);
   garmentsRef.current = garments;
   tasteRef.current = taste;
-  const [shot, setShot] = useState<string | null>(image ?? null);
+  const [frames, setFrames] = useState<string[]>(image ? [image] : []);
   const [wear, setWear] = useState<WearContext | null>(null);
   const [phase, setPhase] = useState<"pick" | "checking" | "result" | "error">(image ? "checking" : "pick");
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<Extract<CheckOutfitResult, { ok: true }> | null>(null);
   const [runId, setRunId] = useState(0);
   wearRef.current = wear;
+  const shot = frames[0] ?? null;
 
   useEffect(() => {
-    if (!shot) return;
+    if (!frames.length) return;
     let cancel = false;
     const wearNow = wearRef.current;
     setPhase("checking");
     setError(null);
     const here = readStylistPage();
     const input: CheckOutfitInput = {
-      image: shot,
+      image: frames[0]!,
+      ...(frames.length > 1 ? { images: frames } : {}),
       garments: garmentsRef.current,
       page: here,
       taste: tasteRef.current ?? emptyTaste(),
@@ -93,7 +99,7 @@ export function CheckMyFitSheet({
     return () => {
       cancel = true;
     };
-  }, [shot, runId, mode, check]);
+  }, [frames, runId, mode, check]);
 
   const onFile = async (file: File) => {
     const prepared = await prepareOutfitPhoto(file);
@@ -103,7 +109,21 @@ export function CheckMyFitSheet({
       return;
     }
     setResult(null);
-    setShot(prepared.image);
+    setFrames([prepared.image]);
+  };
+
+  const onVideo = async (file: File) => {
+    setResult(null);
+    setError(null);
+    setFrames([]);
+    setPhase("checking");
+    const extracted = await extractVideoFrames(file);
+    if (!extracted.ok) {
+      setError(extracted.error);
+      setPhase("error");
+      return;
+    }
+    setFrames(extracted.frames);
   };
 
   const pieces = (result?.garmentIds ?? [])
@@ -142,7 +162,7 @@ export function CheckMyFitSheet({
           </div>
         </div>
         {phase !== "checking" ? (
-          <div data-fit-picker className="flex gap-2">
+          <div data-fit-picker className="flex flex-wrap gap-2">
             <button
               type="button"
               className="micro h-11 min-h-[44px] flex-1 border border-hairline px-3 text-ink-soft hover:border-hairline-strong hover:text-ink"
@@ -157,7 +177,27 @@ export function CheckMyFitSheet({
             >
               Choose from Photos
             </button>
+            <button
+              type="button"
+              data-fit-video
+              className="micro h-11 min-h-[44px] flex-1 border border-hairline px-3 text-ink-soft hover:border-hairline-strong hover:text-ink"
+              onClick={() => videoRef.current?.click()}
+            >
+              {UPLOAD_SHORT_VIDEO_LABEL}
+            </button>
             <PhotoSourceInputs camRef={camRef} libRef={libRef} onFile={(file) => void onFile(file)} />
+            <input
+              ref={videoRef}
+              type="file"
+              accept="video/*"
+              aria-label={UPLOAD_SHORT_VIDEO_LABEL}
+              hidden
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                event.target.value = "";
+                if (file) void onVideo(file);
+              }}
+            />
           </div>
         ) : null}
         {phase === "checking" ? (
@@ -173,6 +213,7 @@ export function CheckMyFitSheet({
         {phase === "result" && result?.report && shot ? (
           <CheckMyFitResult
             image={shot}
+            images={frames}
             pieces={pieces}
             pool={garments}
             unmatched={result.unmatched ?? []}
@@ -180,7 +221,7 @@ export function CheckMyFitSheet({
             {...(result.hardMiss ? { hardMiss: result.hardMiss } : {})}
           />
         ) : null}
-        {shot && phase !== "checking" ? (
+        {frames.length && phase !== "checking" ? (
           <button
             type="button"
             data-fit-again

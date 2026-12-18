@@ -1,7 +1,8 @@
 /**
  * The photo check's server function. The core (assistant/check-outfit.ts) has the POST and
- * the gate injected. One callerGate for the whole check, textually before any fetch. The
- * image stays in this request: it is not logged, stored, or written into a note.
+ * the gate injected. Signed-out is refused first, then every frame is validated, then one
+ * callerGate for the whole check, textually before any fetch. Frames stay in this request:
+ * they are not logged, stored, or written into a note.
  */
 import { createServerFn } from "@tanstack/react-start";
 import { SIGNED_OUT } from "./auth/ai-quota";
@@ -15,7 +16,7 @@ export const checkOutfit = createServerFn({ method: "POST" })
   .middleware([closetCaller])
   .validator((input: CheckOutfitInput) => input)
   .handler(async ({ data, context }): Promise<CheckOutfitResult> => {
-    /* Signed out spends nothing. The one outfit_check unit is taken inside the core, after the photo and the key are accepted, and still before any fetch. */
+    /* Signed out spends nothing. Frames are validated next. The one outfit_check unit is taken inside the core, after the frames and the key are accepted, and still before any fetch. */
     const identify = async () => (context.callerId ? { ok: true as const } : { ok: false as const, error: SIGNED_OUT });
     const gate = () => callerGate(context, "checkOutfit");
     /* Dynamic so the notes server module stays out of the browser bundle, same as assistant-ask.ts. */

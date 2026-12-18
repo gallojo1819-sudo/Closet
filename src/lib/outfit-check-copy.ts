@@ -16,6 +16,11 @@ export const CHECK_LOADING_TEXT = "Checking this outfit…";
 export const CHECK_FIT_LOADING_TEXT = "Checking your fit…";
 export const CHECK_NO_KEY_TEXT = "The outfit check is not configured.";
 export const CHECK_MODEL_TEXT = "The outfit check could not answer.";
+export const CHECK_VIDEO_TYPE_TEXT = "Use a short video clip.";
+export const CHECK_VIDEO_LONG_TEXT = "That clip is longer than 30 seconds. Try a shorter one.";
+export const CHECK_VIDEO_READ_TEXT = "Couldn't read that video. Try another clip.";
+export const CHECK_FRAMES_COUNT_TEXT = "Send one to four photos of the outfit.";
+export const CHECK_FRAMES_OVERSIZE_TEXT = "Those frames are still too large. Try a shorter clip.";
 
 export const CHECK_VERDICTS = ["Works", "Almost", "Doesn't work yet"] as const;
 

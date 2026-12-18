@@ -61,3 +61,13 @@ export const CHECK_PHOTO_EDGE = 1024;
 export const CHECK_PHOTO_QUALITY = 0.8;
 /** The photo is refused after the resize when the JPEG is larger than this. */
 export const CHECK_PHOTO_MAX_BYTES = Math.floor(1.5 * 1024 * 1024);
+/** A short outfit clip may run this long. Longer clips are refused before any frame is sent. */
+export const CHECK_VIDEO_MAX_SEC = 30;
+/** At most this many keyframes from one clip, sent together in one vision call. */
+export const CHECK_FRAME_MAX = 4;
+/** Long edge of each extracted keyframe, in pixels. */
+export const CHECK_FRAME_EDGE = 1024;
+/** JPEG quality of each extracted keyframe. */
+export const CHECK_FRAME_QUALITY = 0.8;
+/** All keyframes together stay under this, well below the host body limit. */
+export const CHECK_FRAMES_MAX_BYTES = Math.floor(2.4 * 1024 * 1024);
