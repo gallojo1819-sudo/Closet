@@ -12,6 +12,7 @@ import {
   checkAlternative,
   checkSwaps,
   checkVerdict,
+  POSSIBLE_MIX,
   isPhotoGarment,
   legalCtx,
   lookFromPieces,
@@ -487,5 +488,146 @@ describe("outfit check on the live snapshot: a jacket may cure what sits beside 
       assert.equal(passesRules(full, rc).pass, true, s.line);
       assert.equal(full.some((g) => g.id === linen.id), false, `${s.line}: the linen stays`);
     }
+  });
+});
+
+describe("loose formality on a checked outfit", () => {
+  const mixTop = garment({
+    id: "mix_top",
+    name: "Navy oxford shirt",
+    category: "top",
+    subtype: "oxford",
+    colors: ["navy"],
+    material: "cotton",
+    warmth: 2,
+  });
+  const mixBottom = garment({
+    id: "mix_bot",
+    name: "Grey wool trousers",
+    category: "bottom",
+    subtype: "trouser",
+    colors: ["grey"],
+    material: "wool",
+    warmth: 3,
+  });
+  const mixShoe = garment({
+    id: "mix_shoe",
+    name: "White runner",
+    category: "footwear",
+    subtype: "runner",
+    colors: ["white"],
+    material: "canvas",
+    warmth: 2,
+  });
+  const mixLook = [mixTop, mixBottom, mixShoe];
+  const mixPool = [...RACK, ...mixLook];
+  const mixCtx: CheckCtx = { occasion: "weekend", season: "summer", weatherF: 78 };
+
+  const linen = garment({
+    id: "lin_top",
+    name: "Pink linen shirt",
+    category: "top",
+    subtype: "shirt",
+    colors: ["pink"],
+    material: "linen",
+    warmth: 2,
+  });
+  const flannel = garment({
+    id: "flan_bot",
+    name: "Grey flannel trousers",
+    category: "bottom",
+    subtype: "trouser",
+    colors: ["grey"],
+    material: "flannel",
+    warmth: 3,
+  });
+  const loafer = garment({
+    id: "loafer_shoe",
+    name: "Brown loafers",
+    category: "footwear",
+    subtype: "loafer",
+    colors: ["brown"],
+    material: "leather",
+    warmth: 2,
+  });
+  const linenLook = [linen, flannel, loafer];
+  const linenCtx: CheckCtx = { occasion: "weekend", season: "fall", weatherF: 60 };
+
+  const cable = garment({
+    id: "cable_top",
+    name: "Cream cable knit",
+    category: "top",
+    subtype: "cable knit",
+    colors: ["cream"],
+    material: "wool",
+    warmth: 4,
+  });
+  const chino = garment({
+    id: "chino_bot",
+    name: "Khaki chinos",
+    category: "bottom",
+    subtype: "chino",
+    colors: ["khaki"],
+    material: "cotton",
+    warmth: 2,
+  });
+  const blazer = garment({
+    id: "blazer_out",
+    name: "Navy blazer",
+    category: "outerwear",
+    subtype: "blazer",
+    colors: ["navy"],
+    material: "wool",
+    warmth: 3,
+  });
+  const cableLook = [cable, chino, loafer, blazer];
+  const cableCtx: CheckCtx = { occasion: "weekend", season: "fall", weatherF: 62 };
+
+  it("streetwear with tailoring passes in loose mode and is flagged as a possible mix", () => {
+    const strict = checkVerdict(mixLook, mixCtx, mixPool);
+    const loose = checkVerdict(mixLook, mixCtx, mixPool, emptyTaste(), { formality: "loose" });
+    const same = checkVerdict(mixLook, mixCtx, mixPool, emptyTaste(), { formality: "strict" });
+    assert.equal(strict.state, "doesnt", `strict rules: ${strict.ruleIds.join(",")}`);
+    assert.ok(
+      strict.ruleIds.some((id) => id === "XC-TEX-3" || id === "JKT-FORM-1"),
+      strict.ruleIds.join(","),
+    );
+    assert.equal(strict.possibleMix, undefined);
+    assert.deepEqual(same, strict);
+    assert.equal(loose.state, "works", `loose rules: ${loose.ruleIds.join(",")} ${loose.reason}`);
+    assert.equal(loose.possibleMix, POSSIBLE_MIX);
+    assert.equal(loose.ruleIds.includes("XC-TEX-3"), false);
+    assert.equal(loose.ruleIds.includes("JKT-FORM-1"), false);
+  });
+
+  it("default checkVerdict matches strict, including on the fall weekday trio", () => {
+    const look = resolve(TRIO);
+    const ctx: CheckCtx = { occasion: "weekday", season: "fall", weatherF: 62 };
+    const plain = checkVerdict(look, ctx, RACK);
+    const strict = checkVerdict(look, ctx, RACK, emptyTaste(), { formality: "strict" });
+    assert.deepEqual(strict, plain);
+    assert.equal(plain.possibleMix, undefined);
+    assert.equal(plain.state, "works_with_jacket");
+  });
+
+  it("linen with flannel still fails in loose mode", () => {
+    const pool = [...RACK, ...linenLook];
+    const strict = checkVerdict(linenLook, linenCtx, pool);
+    const loose = checkVerdict(linenLook, linenCtx, pool, emptyTaste(), { formality: "loose" });
+    assert.equal(strict.state, "doesnt", strict.ruleIds.join(","));
+    assert.equal(loose.state, "doesnt", loose.ruleIds.join(","));
+    assert.ok(strict.ruleIds.includes("XC-SEA-5"), strict.ruleIds.join(","));
+    assert.ok(loose.ruleIds.includes("XC-SEA-5"), loose.ruleIds.join(","));
+    assert.equal(loose.possibleMix, undefined);
+  });
+
+  it("a sport coat over a chunky cable still fails in loose mode", () => {
+    const pool = [...RACK, ...cableLook];
+    const strict = checkVerdict(cableLook, cableCtx, pool);
+    const loose = checkVerdict(cableLook, cableCtx, pool, emptyTaste(), { formality: "loose" });
+    assert.equal(strict.state, "doesnt", strict.ruleIds.join(","));
+    assert.equal(loose.state, "doesnt", `loose: ${loose.ruleIds.join(",")} ${loose.reason}`);
+    assert.ok(loose.ruleIds.includes("JKT-LAY-2"), loose.ruleIds.join(","));
+    assert.equal(loose.possibleMix, undefined);
   });
 });

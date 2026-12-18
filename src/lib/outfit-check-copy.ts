@@ -13,6 +13,7 @@ export const CHECK_USER_TURN = "Check this outfit";
 export const CHECK_BUTTON_LABEL = "Check this outfit";
 export const CHECK_SIGN_IN_LABEL = "Sign in to check this outfit";
 export const CHECK_LOADING_TEXT = "Checking this outfit…";
+export const CHECK_FIT_LOADING_TEXT = "Checking your fit…";
 export const CHECK_NO_KEY_TEXT = "The outfit check is not configured.";
 export const CHECK_MODEL_TEXT = "The outfit check could not answer.";
 

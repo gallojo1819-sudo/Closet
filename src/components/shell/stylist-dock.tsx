@@ -4,15 +4,15 @@ import { jacketDraftVersion, subscribeJacketDrafts } from "@/lib/jacket-draft";
 import { Link } from "@tanstack/react-router";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { CheckMyFitSheet } from "@/components/check-my-fit/check-my-fit-sheet";
 import { OutfitCheckBar } from "@/components/shell/outfit-check-bar";
 import { askStylist, trendLayer } from "@/lib/ai";
-import { CHECK_DEADLINE_MS, LOOK_ASK_DEADLINE_MS } from "@/lib/ai-budget";
+import { LOOK_ASK_DEADLINE_MS } from "@/lib/ai-budget";
 import { askAboutLook } from "@/lib/ask-about-look";
 import { LOOK_ASK_HINT, LOOK_ASK_TIMEOUT_TEXT } from "@/lib/assistant/ask-about-look";
-import { checkOutfit } from "@/lib/outfit-check-ask";
 import { offerLookSwaps } from "@/lib/look-sheet-swaps";
 import { subscribeStylistPanel, takePendingFocus, type FocusRequest } from "@/lib/stylist-panel";
-import { prepareOutfitPhoto, submitOutfitCheck } from "@/lib/outfit-check-client";
+import { prepareOutfitPhoto } from "@/lib/outfit-check-client";
 import { SIGNED_OUT, isGateMessage, limitMessage } from "@/lib/auth/ai-quota";
 import { CHECK_LOADING_TEXT, CHECK_USER_TURN } from "@/lib/outfit-check-copy";
 import {
@@ -148,6 +148,8 @@ export function StylistDock() {
   const [checking, setChecking] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [photoNotice, setPhotoNotice] = useState<string | null>(null);
+  /* The photo opens Check my fit. It is not a chat line and it is not stored. */
+  const [fitImage, setFitImage] = useState<string | null>(null);
   /* The photo for a user turn. Component state only: it is not a field on the message, so closet.v6 never stores it. */
   const [thumbs, setThumbs] = useState<Record<string, string>>({});
   const [mockKind, setMockKind] = useState<string | null>(null);
@@ -760,44 +762,7 @@ export function StylistDock() {
     }
     setPhotoNotice(null);
     setPickerOpen(false);
-    const userId = pushMessage({ role: "user", text: CHECK_USER_TURN });
-    setThumbs((prev) => ({ ...prev, [userId]: prepared.image }));
-    setChecking(true);
-    setBusy(true);
-    try {
-      const here = readStylistPage();
-      const res = await submitOutfitCheck(
-        {
-          image: prepared.image,
-          garments: forStylist,
-          page: here,
-          taste: tasteNow ?? emptyTaste(),
-          ...(typeof here.weatherF === "number" ? { weatherF: here.weatherF } : {}),
-        },
-        { check: (data) => checkOutfit({ data }), deadlineMs: CHECK_DEADLINE_MS },
-      );
-      if (!res.ok) {
-        pushMessage({ role: "stylist", text: res.error });
-        return;
-      }
-      const pieces = res.garmentIds
-        .map((id) => owned.find((g) => g.id === id))
-        .filter((g): g is Garment => Boolean(g));
-      pushMessage({
-        role: "stylist",
-        text: res.text,
-        ...(pieces.length >= 2
-          ? {
-              garmentIds: pieces.map((g) => g.id),
-              draftName: nameLook(pieces),
-              draftOccasion: pageOccasion(here.occasion, res.occasion),
-            }
-          : {}),
-      });
-    } finally {
-      setBusy(false);
-      setChecking(false);
-    }
+    setFitImage(prepared.image);
   };
 
   const form = (
@@ -1023,6 +988,7 @@ export function StylistDock() {
           </div>
         </>
       ) : null}
+      {fitImage ? <CheckMyFitSheet mode="fit" image={fitImage} onClose={() => setFitImage(null)} /> : null}
       <button
         type="button"
         data-stylist-fab

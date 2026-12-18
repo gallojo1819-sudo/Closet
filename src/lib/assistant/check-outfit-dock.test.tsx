@@ -33,6 +33,8 @@ describe("outfit check dock", () => {
     const dock = readFileSync(new URL("../../components/shell/stylist-dock.tsx", import.meta.url), "utf8");
     const copy = readFileSync(new URL("../outfit-check-copy.ts", import.meta.url), "utf8");
     expect(dock).toContain("<OutfitCheckBar");
+    expect(dock).toContain("CheckMyFitSheet");
+    expect(dock).toContain('mode="fit"');
     expect(dock).toContain("CHECK_USER_TURN");
     expect(copy).toContain('CHECK_BUTTON_LABEL = "Check this outfit"');
   });

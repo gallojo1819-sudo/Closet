@@ -66,6 +66,11 @@ export type CheckVerdict = {
   jacketId?: string;
   /** For tests and logs. Never shown. */
   ruleIds: string[];
+  /**
+   * Set only in loose mode, when a formality mix was set aside rather than failed.
+   * The photo check hands this sentence to the model. Generation never sets it.
+   */
+  possibleMix?: string;
 };
 
 export type CheckSwap = {
@@ -106,6 +111,20 @@ export const SLOTS_REASON = "One top, one bottom and one pair of shoes per look.
 /** The gaps.test.ts list. Case-sensitive, so "knit polo" passes. */
 export const HOUSE_WORDS = /\b(Polo|Purple Label|RRL|ALD|Faloni|545|Sweet Stable|Italian summer|Italian winter|Ralph)\b/;
 export const RULE_ID = /\b[A-Z]{2,5}-[A-Z0-9]+(?:-\d+)?\b/;
+
+/**
+ * Formality and occasion-mix rules a checked photo may still wear. They are not
+ * failures in loose mode: the model is told to judge whether the mix looks
+ * intentional. Today, the Lookbook and a dock text check never pass loose.
+ */
+export const LOOSE_FORMALITY_IDS = ["JKT-FORM-1", "JKT-FORM-2", "XC-TEX-3", "OCC-WEEKDAY-GRAPHIC", "OCC-OUT-HOODIE"] as const;
+const LOOSE_FORMALITY = new Set<string>(LOOSE_FORMALITY_IDS);
+export const POSSIBLE_MIX = "possible mix, judge whether it looks intentional";
+
+export type CheckVerdictOptions = {
+  /** Omitted and "strict" are the generation verdict. "loose" is Check my fit only. */
+  formality?: "strict" | "loose";
+};
 
 const PHOTO_PREFIX = "photo_";
 const SLOT_CATEGORY: Record<PhotoSlot, Garment["category"]> = {
@@ -488,6 +507,7 @@ export function checkVerdict(
   ctx: CheckCtx,
   pool: Garment[],
   taste: TasteMemory = emptyTaste(),
+  options?: CheckVerdictOptions,
 ): CheckVerdict {
   const rc = ruleCtx(ctx, pool, taste);
   const cantTell = (reason: string): CheckVerdict => ({ state: "cant_tell", reason, reasons: [reason], ruleIds: [] });
@@ -508,11 +528,18 @@ export function checkVerdict(
     return { state: "doesnt", reason: SLOTS_REASON, reasons: [SLOTS_REASON], ruleIds: ["SLOTS"] };
   }
 
-  const failed = ruleFails(look, rc);
+  /* Loose formality is the photo check only. The listed mix rules are handed to the
+     model as a possible mix; linen with flannel, a sport coat over a chunky cable,
+     season, weather, slots, clashes and a graphic with a sport coat still fail. */
+  const loose = options?.formality === "loose";
+  const failedAll = ruleFails(look, rc);
+  const mix = loose && failedAll.some((id) => LOOSE_FORMALITY.has(id));
+  const failed = loose ? failedAll.filter((id) => !LOOSE_FORMALITY.has(id)) : failedAll;
   const inSeason = lookFitsSeason(look, ctx.season);
+  const done = (verdict: CheckVerdict): CheckVerdict => (mix ? { ...verdict, possibleMix: POSSIBLE_MIX } : verdict);
   if (!failed.length && inSeason) {
     const reason = colourReason(look, pool, ctx.weatherF);
-    return { state: "works", reason, reasons: [reason], ruleIds: [] };
+    return done({ state: "works", reason, reasons: [reason], ruleIds: [] });
   }
 
   if (!hasOuter(look) && inSeason && failed.some((id) => JACKET_COVER_IDS.includes(id))) {
@@ -520,10 +547,10 @@ export function checkVerdict(
     if (jacket) {
       const name = pieceName(jacket, pool);
       const line = safeText(`Cold enough for a jacket. Add your ${name}.`, pool) ?? JACKET_REASON;
-      return { state: "works_with_jacket", reason: line, reasons: [line], jacket: name, jacketId: jacket.id, ruleIds: ["JKT-COV-1"] };
+      return done({ state: "works_with_jacket", reason: line, reasons: [line], jacket: name, jacketId: jacket.id, ruleIds: ["JKT-COV-1"] });
     }
     if (failed.every((id) => id === "JKT-COV-1" || id === "XC-TEX-8")) {
-      return { state: "doesnt", reason: NO_JACKET_REASON, reasons: [NO_JACKET_REASON], ruleIds: ["JKT-COV-1"] };
+      return done({ state: "doesnt", reason: NO_JACKET_REASON, reasons: [NO_JACKET_REASON], ruleIds: ["JKT-COV-1"] });
     }
   }
 
@@ -541,7 +568,7 @@ export function checkVerdict(
     if (lines.length >= 3) break;
   }
   if (!lines.length) lines.push(FALLBACK_REASON);
-  return { state: "doesnt", reason: lines[0]!, reasons: lines, ruleIds: ordered };
+  return done({ state: "doesnt", reason: lines[0]!, reasons: lines, ruleIds: ordered });
 }
 
 /* ----------------------------- swaps ----------------------------- */

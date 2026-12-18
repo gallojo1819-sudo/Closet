@@ -9,13 +9,15 @@ import { CHECK_PHOTO_MAX_BYTES, CHECK_SERVER_MS } from "../ai-budget.ts";
 import { SIGNED_OUT } from "../auth/ai-quota.ts";
 import type { GateResult } from "../auth/closet-caller.ts";
 import { dataUrlBytes, CHECK_MODEL_TEXT, CHECK_NO_KEY_TEXT, CHECK_OVERSIZE_TEXT, CHECK_TIMEOUT_TEXT, CHECK_TYPE_TEXT, CHECK_UNCLEAR_TEXT, unmatchedLine } from "../outfit-check-copy.ts";
-import { HOUSE_WORDS, RULE_ID } from "../outfit-check.ts";
+import { parseFitReport, shapeFitReport, type CheckMyFitReport } from "../check-my-fit/report.ts";
+import { checkVerdict, HOUSE_WORDS, POSSIBLE_MIX, RULE_ID, type CheckCtx } from "../outfit-check.ts";
 import { livePool } from "../rack.ts";
-import { memoryNotes } from "../stylist-notes/notes.ts";
+import { memoryNotes, type StylistNote } from "../stylist-notes/notes.ts";
+import { notesBlock, relevantNotes } from "../stylist-notes/rank.ts";
 import type { StylistPageContext } from "../stylist-page.ts";
 import { NOT_IN_CLOSET } from "../stylist-page.ts";
 import { emptyTaste, normalizeTaste, occasionFromPrompt, type TasteMemory } from "../taste.ts";
-import { STORED_OCCASIONS, type Garment, type Occasion } from "../types.ts";
+import { STORED_OCCASIONS, type Garment, type Occasion, type Season } from "../types.ts";
 import { todayISO } from "../utils.ts";
 import { finalTextLines, runAssistant, type Model } from "./loop.ts";
 import { toModelTools, type AssistantCtx } from "./registry.ts";
@@ -24,6 +26,7 @@ import {
   AssistantModelError,
   AssistantTimeoutError,
   readUsage,
+  xaiChatJson,
   xaiModel,
   xaiVisionJson,
   type XaiPost,
@@ -45,6 +48,26 @@ type SeenSlot = (typeof SEEN_SLOTS)[number];
 type Worn = "tucked" | "untucked" | "n/a";
 type Confidence = "high" | "low";
 
+const FIT_WORDS = ["slim", "regular", "relaxed", "oversized", "unclear"] as const;
+const LENGTH_WORDS = ["cropped", "regular", "long", "unclear"] as const;
+const BREAK_WORDS = ["no break", "slight", "stacked", "unclear"] as const;
+const SHOULDER_WORDS = ["on", "dropped", "unclear"] as const;
+const MIX_WORDS = ["cohesive", "intentional high-low", "clashing", "unclear"] as const;
+const YES_NO = ["yes", "no", "unclear"] as const;
+
+export type FitWord = (typeof FIT_WORDS)[number];
+export type LengthWord = (typeof LENGTH_WORDS)[number];
+export type BreakWord = (typeof BREAK_WORDS)[number];
+export type ShoulderWord = (typeof SHOULDER_WORDS)[number];
+export type MixWord = (typeof MIX_WORDS)[number];
+export type YesNoUnclear = (typeof YES_NO)[number];
+
+export const WEAR_CONTEXTS = ["everyday", "work", "night", "weekend"] as const;
+export type WearContext = (typeof WEAR_CONTEXTS)[number];
+
+/** How long the notes read may take before the check goes on without them. */
+export const CHECK_NOTES_MS = 3000;
+
 export type SeenPiece = {
   what: string;
   slot: SeenSlot;
@@ -52,7 +75,32 @@ export type SeenPiece = {
   confidence: Confidence;
   worn: Worn;
   hemBelowOuter: boolean | null;
+  fit: FitWord;
+  length: LengthWord;
+  sleeve: string;
+  pantWidth: string;
+  break: BreakWord;
+  shoulder: ShoulderWord;
+  bulkUnderOuter: YesNoUnclear;
+  outerOpen: YesNoUnclear;
+  mix: MixWord;
 };
+
+/** Observed fit when the photo, or the model, did not say. */
+export const UNCLEAR_OBSERVED = {
+  fit: "unclear",
+  length: "unclear",
+  sleeve: "unclear",
+  pantWidth: "unclear",
+  break: "unclear",
+  shoulder: "unclear",
+  bulkUnderOuter: "unclear",
+  outerOpen: "unclear",
+  mix: "unclear",
+} as const satisfies Pick<
+  SeenPiece,
+  "fit" | "length" | "sleeve" | "pantWidth" | "break" | "shoulder" | "bulkUnderOuter" | "outerOpen" | "mix"
+>;
 
 export type CheckOutfitInput = {
   image: string;
@@ -60,12 +108,29 @@ export type CheckOutfitInput = {
   page?: StylistPageContext;
   weatherF?: number;
   taste?: TasteMemory;
+  /** "fit" is Check my fit. Omitted and "chat" stay the dock's verdict-and-fixes reply. */
+  mode?: "fit" | "chat";
+  /** Where he is wearing it. Absent: judge the look on its own terms. */
+  wearContext?: WearContext;
 };
 
 export type CheckTokens = { in: number; out: number; reasoning: number; calls: number };
 
 export type CheckOutfitResult =
-  | { ok: true; text: string; garmentIds: string[]; occasion: Occasion; tokens?: CheckTokens; estUsd?: number }
+  | {
+      ok: true;
+      text: string;
+      garmentIds: string[];
+      occasion: Occasion;
+      /** Set on mode "fit". The sheet renders this, not the chat lines. */
+      report?: CheckMyFitReport;
+      /** Pieces the photo showed that are not in the closet. */
+      unmatched?: string[];
+      /** A hard miss that loose formality does not waive, in plain words. */
+      hardMiss?: string;
+      tokens?: CheckTokens;
+      estUsd?: number;
+    }
   | { ok: false; error: string; reason: "signed_out" | "quota" | "no_key" | "timeout" | "model" | "image" };
 
 export type CheckOutfitDeps = {
@@ -80,6 +145,8 @@ export type CheckOutfitDeps = {
   /** When true, the result carries token counts. The server sets this off in production. */
   dev?: boolean;
   serverMs?: number;
+  /** Active stylist notes. The server passes loadActiveNotes. Absent in tests that do not care. */
+  loadNotes?: () => Promise<StylistNote[]>;
 };
 
 const RATING = /\b(?:\d{1,3}\s*\/\s*10|\d{1,3}\s*%\s*match|scores?|ratings?|grades?)\b/gi;
@@ -152,6 +219,59 @@ function normalizeWorn(raw: unknown): Worn {
   return "n/a";
 }
 
+function wordOf<T extends string>(raw: unknown, allowed: readonly T[], fallback: T): T {
+  if (typeof raw !== "string") return fallback;
+  const value = raw.trim().toLowerCase();
+  return (allowed as readonly string[]).includes(value) ? (value as T) : fallback;
+}
+
+function yesNoOf(raw: unknown): YesNoUnclear {
+  if (raw === true || raw === "yes") return "yes";
+  if (raw === false || raw === "no") return "no";
+  return wordOf(raw, YES_NO, "unclear");
+}
+
+function shortObserved(raw: unknown): string {
+  if (typeof raw !== "string") return "unclear";
+  const clean = raw.replace(/\s+/g, " ").trim().slice(0, 40);
+  if (!clean || /\b(?:https?:\/\/|www\.)/i.test(clean)) return "unclear";
+  return clean;
+}
+
+export function wearLabel(wear: WearContext): string {
+  switch (wear) {
+    case "everyday":
+      return "Everyday";
+    case "work":
+      return "Work";
+    case "night":
+      return "Night out";
+    case "weekend":
+      return "Weekend";
+    default: {
+      const neverWear: never = wear;
+      return neverWear;
+    }
+  }
+}
+
+/** A chip's occasion for the hard-rule check. Everyday stays off the office gate. */
+export function wearOccasion(wear: WearContext): Occasion {
+  switch (wear) {
+    case "everyday":
+    case "weekend":
+      return "weekend";
+    case "work":
+      return "weekday";
+    case "night":
+      return "out";
+    default: {
+      const neverWear: never = wear;
+      return neverWear;
+    }
+  }
+}
+
 function jsonObject(text: string): unknown {
   const fenced = text.replace(/```(?:json)?/gi, "");
   const start = fenced.indexOf("{");
@@ -168,13 +288,30 @@ function jsonObject(text: string): unknown {
 export function parseSeen(text: string, pool: readonly Garment[]): { matched: SeenPiece[]; unmatched: string[] } | null {
   const body = jsonObject(text);
   if (!body || typeof body !== "object") return null;
-  const row = body as { seen?: unknown; unmatched?: unknown };
+  const row = body as { seen?: unknown; unmatched?: unknown; mix?: unknown };
+  const outfitMix = wordOf(row.mix, MIX_WORDS, "unclear");
   const owned = new Set(pool.map((g) => g.id));
   const parsed: SeenPiece[] = [];
   if (Array.isArray(row.seen)) {
     for (const item of row.seen) {
       if (!item || typeof item !== "object") continue;
-      const rec = item as { what?: unknown; slot?: unknown; id?: unknown; confidence?: unknown; worn?: unknown; hem_below_outer?: unknown };
+      const rec = item as {
+        what?: unknown;
+        slot?: unknown;
+        id?: unknown;
+        confidence?: unknown;
+        worn?: unknown;
+        hem_below_outer?: unknown;
+        fit?: unknown;
+        length?: unknown;
+        sleeve?: unknown;
+        pant_width?: unknown;
+        break?: unknown;
+        shoulder?: unknown;
+        bulk_under_outer?: unknown;
+        outer_open?: unknown;
+        mix?: unknown;
+      };
       const slot = typeof rec.slot === "string" ? normalizeSlot(rec.slot.trim().toLowerCase()) : null;
       if (!slot) continue;
       const what = typeof rec.what === "string" ? rec.what.replace(/\s+/g, " ").trim().slice(0, 80) : "";
@@ -182,7 +319,24 @@ export function parseSeen(text: string, pool: readonly Garment[]): { matched: Se
       const id = idRaw && owned.has(idRaw) ? idRaw : null;
       const confidence: Confidence = rec.confidence === "high" ? "high" : "low";
       const hem = rec.hem_below_outer === true ? true : rec.hem_below_outer === false ? false : null;
-      parsed.push({ what, slot, id, confidence, worn: normalizeWorn(rec.worn), hemBelowOuter: hem });
+      const mix = wordOf(rec.mix, MIX_WORDS, "unclear");
+      parsed.push({
+        what,
+        slot,
+        id,
+        confidence,
+        worn: normalizeWorn(rec.worn),
+        hemBelowOuter: hem,
+        fit: wordOf(rec.fit, FIT_WORDS, "unclear"),
+        length: wordOf(rec.length, LENGTH_WORDS, "unclear"),
+        sleeve: shortObserved(rec.sleeve),
+        pantWidth: shortObserved(rec.pant_width),
+        break: wordOf(rec.break, BREAK_WORDS, "unclear"),
+        shoulder: wordOf(rec.shoulder, SHOULDER_WORDS, "unclear"),
+        bulkUnderOuter: yesNoOf(rec.bulk_under_outer),
+        outerOpen: yesNoOf(rec.outer_open),
+        mix: mix === "unclear" ? outfitMix : mix,
+      });
     }
   }
   const bySlot = new Map<SeenSlot, SeenPiece>();
@@ -224,8 +378,8 @@ export function phaseAUserText(pool: readonly Garment[]): string {
     "Closet, one piece per line:",
     closetListText(pool),
     "",
-    'Return JSON only: {"seen":[{"what":"blue plaid flannel shirt","slot":"top|mid|outer|bottom|shoe|accessory","id":"g_… or null","confidence":"high|low","worn":"tucked|untucked|n/a","hem_below_outer":true}],"unmatched":["a piece you can see that is not in the list"]}',
-    "seen is what is worn, in wear order. id is a closet id when you are sure, else null. unmatched names what you see that is not in the closet.",
+    'Return JSON only: {"seen":[{"what":"blue plaid flannel shirt","slot":"top|mid|outer|bottom|shoe|accessory","id":"g_… or null","confidence":"high|low","worn":"tucked|untucked|n/a","hem_below_outer":true,"fit":"slim|regular|relaxed|oversized|unclear","length":"cropped|regular|long|unclear","sleeve":"unclear","pant_width":"unclear","break":"no break|slight|stacked|unclear","shoulder":"on|dropped|unclear","bulk_under_outer":"yes|no|unclear","outer_open":"yes|no|unclear","mix":"cohesive|intentional high-low|clashing|unclear"}],"unmatched":["a piece you can see that is not in the list"]}',
+    "seen is what is worn, in wear order. id is a closet id when you are sure, else null. An unknown fit value is unclear. unmatched names what you see that is not in the closet.",
   ].join("\n");
 }
 
@@ -237,7 +391,18 @@ export function observedSentence(matched: readonly SeenPiece[]): string {
     else if (row.worn === "untucked") bits.push(`the ${name} is worn untucked`);
     else if (row.worn === "tucked") bits.push(`the ${name} is worn tucked`);
     else if (row.hemBelowOuter === true) bits.push(`the ${name} hangs below the outer layer`);
+    if (row.fit !== "unclear") bits.push(`the ${name} fits ${row.fit}`);
+    if (row.length !== "unclear") bits.push(`the ${name} length is ${row.length}`);
+    if (row.sleeve !== "unclear") bits.push(`the ${name} sleeve is ${row.sleeve}`);
+    if (row.pantWidth !== "unclear") bits.push(`the ${name} pant width is ${row.pantWidth}`);
+    if (row.break !== "unclear") bits.push(`the ${name} break is ${row.break}`);
+    if (row.shoulder !== "unclear") bits.push(`the ${name} shoulder is ${row.shoulder}`);
+    if (row.bulkUnderOuter === "yes") bits.push(`the ${name} is bulky under the outer`);
+    if (row.outerOpen === "yes") bits.push(`the ${name} is worn open`);
+    else if (row.outerOpen === "no" && row.slot === "outer") bits.push(`the ${name} is worn closed`);
   }
+  const mix = matched.find((row) => row.mix !== "unclear")?.mix;
+  if (mix) bits.push(`the mix reads ${mix}`);
   return bits.length ? bits.join("; ") : "no tuck or hem was clear in the photo";
 }
 
@@ -260,13 +425,98 @@ export function phaseBUser(matched: readonly SeenPiece[], unmatched: readonly st
   if (!matched.length) lines.push("none");
   for (const row of matched) {
     const hem = row.hemBelowOuter === null ? "unclear" : row.hemBelowOuter ? "yes" : "no";
-    lines.push(`- ${row.id} | ${row.what} | ${row.slot} | worn ${row.worn} | hem_below_outer ${hem}`);
+    lines.push(
+      `- ${row.id} | ${row.what} | ${row.slot} | worn ${row.worn} | hem_below_outer ${hem} | fit ${row.fit} | length ${row.length} | sleeve ${row.sleeve} | pant_width ${row.pantWidth} | break ${row.break} | shoulder ${row.shoulder} | bulk_under_outer ${row.bulkUnderOuter} | outer_open ${row.outerOpen} | mix ${row.mix}`,
+    );
   }
   lines.push("Unmatched:");
   if (!unmatched.length) lines.push("none");
   for (const name of unmatched) lines.push(`- ${name}`);
   lines.push("Call closet_check_look on the matched ids.");
   return lines.join("\n");
+}
+
+/**
+ * Check my fit, phase B. Not the verdict-and-fixes prompt: four coaching sections
+ * and owned swaps, with formality judged as a mix rather than a failure.
+ */
+export function fitSystem(args: {
+  observed: string;
+  notes: string;
+  wearContext?: WearContext;
+  possibleMix?: string;
+  hardMiss?: string;
+}): string {
+  const where = args.wearContext
+    ? `He is wearing this for ${wearLabel(args.wearContext)}. Keep the judgement loose: a mix can work when it looks intentional.`
+    : "No occasion was chosen. Judge the look on its own terms, not against an occasion.";
+  const mix = args.possibleMix
+    ? `${POSSIBLE_MIX}. A mixed or high-low look is judged on whether it looks intentional and balanced. Formality spread alone is not a failure.`
+    : "A mixed or high-low look is judged on whether it looks intentional and balanced. Formality spread alone is not a failure.";
+  const hard = args.hardMiss
+    ? `Hard miss, say it in plain words and do not call the look a pass: ${args.hardMiss}`
+    : "No hard miss from the closet rules.";
+  return [
+    "You are coaching one photo of an outfit he already owns.",
+    "JSON only, no prose around it.",
+    where,
+    mix,
+    hard,
+    "Return JSON: {\"works\":[\"\"],\"layering\":[\"\"],\"fit\":[\"\"],\"elevate\":[\"\"],\"swaps\":[{\"outId\":\"g_…\",\"inId\":\"g_…\"}]}",
+    "Each of works, layering, fit and elevate is 1 to 3 plain lines.",
+    "works: colour, texture and balance.",
+    "layering: lengths, an untucked hem below the outer, bulk under a jacket, whether the outer is open or closed, and whether a collar shows.",
+    "fit: how the pieces sit on the body. Oversized top against pant width, shoulder line, sleeve and hem length, trouser break on the shoe. Concrete moves: half-tuck or tuck, cuff or roll a sleeve or hem, a straighter or more tapered pant, a longer or more cropped outer, shoes with more weight. When the photo cannot show something, say so.",
+    "elevate: 1 to 3 styling tweaks, plus up to 2 swaps. A swap's inId is a closet id. outId is the owned piece it replaces, when there is one. If a piece is not owned, coach how to wear it. Never suggest buying.",
+    "No scores, ratings, stars, percentages, links, prices, brands, house names, rule ids or shopping words.",
+    args.notes,
+    `Observed: ${args.observed}`,
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+export function fitUser(matched: readonly SeenPiece[], unmatched: readonly string[]): string {
+  const lines = ["Coach this outfit.", "Matched pieces:"];
+  if (!matched.length) lines.push("none");
+  for (const row of matched) {
+    const hem = row.hemBelowOuter === null ? "unclear" : row.hemBelowOuter ? "yes" : "no";
+    lines.push(
+      `- ${row.id} | ${row.what} | ${row.slot} | worn ${row.worn} | hem_below_outer ${hem} | fit ${row.fit} | length ${row.length} | sleeve ${row.sleeve} | pant_width ${row.pantWidth} | break ${row.break} | shoulder ${row.shoulder} | bulk_under_outer ${row.bulkUnderOuter} | outer_open ${row.outerOpen} | mix ${row.mix}`,
+    );
+  }
+  lines.push("Unmatched, not in the closet. Coach how to wear each one. Do not suggest buying:");
+  if (!unmatched.length) lines.push("none");
+  for (const name of unmatched) lines.push(`- ${name}`);
+  return lines.join("\n");
+}
+
+function reportText(report: CheckMyFitReport, unmatched: readonly string[]): string {
+  const lines = [...report.works, ...report.layering, ...report.fit, ...report.elevate, ...unmatched.map((name) => unmatchedLine(name))];
+  const text = lines.map((line) => line.trim()).filter(Boolean).join("\n");
+  return text || CHECK_UNCLEAR_TEXT;
+}
+
+async function notesWithin(load: (() => Promise<StylistNote[]>) | undefined, ms: number): Promise<StylistNote[]> {
+  if (!load || ms <= 0) return [];
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<StylistNote[]>((resolve) => {
+    timer = setTimeout(() => resolve([]), ms);
+  });
+  try {
+    return await Promise.race([load().catch(() => [] as StylistNote[]), late]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+async function seedNotes(rows: readonly StylistNote[]) {
+  const notes = memoryNotes();
+  for (const row of rows) {
+    if (row.supersededAt !== null) continue;
+    await notes.insert({ text: row.text, kind: row.kind, topic: row.topic, source: row.source }, row.createdAt);
+  }
+  return notes;
 }
 
 function tokensOf(chars: number): number {
@@ -337,6 +587,40 @@ function gateReason(error: string): "signed_out" | "quota" {
   return error === SIGNED_OUT ? "signed_out" : "quota";
 }
 
+function seasonOf(raw: string | undefined): Season {
+  switch (raw) {
+    case "spring":
+    case "summer":
+    case "fall":
+    case "winter":
+      return raw;
+    default:
+      return "fall";
+  }
+}
+
+function fitCheckCtx(input: CheckOutfitInput, weatherF: number | undefined): CheckCtx {
+  const cond = input.page?.conditions;
+  const conditions = cond
+    ? {
+        ...(typeof cond.highF === "number" ? { highF: cond.highF } : {}),
+        ...(typeof cond.wet === "boolean" ? { wet: cond.wet } : {}),
+        ...(typeof cond.windy === "boolean" ? { windy: cond.windy } : {}),
+      }
+    : undefined;
+  return {
+    occasion: input.wearContext ? wearOccasion(input.wearContext) : "weekend",
+    season: seasonOf(input.page?.season),
+    ...(weatherF !== undefined ? { weatherF } : {}),
+    ...(conditions && Object.keys(conditions).length ? { conditions } : {}),
+  };
+}
+
+function rememberedBlock(rows: readonly StylistNote[], pool: readonly Garment[], matched: readonly SeenPiece[], unmatched: readonly string[], wear?: WearContext): string {
+  const prompt = [wear ? wearLabel(wear) : "", ...matched.map((row) => row.what), ...unmatched].filter(Boolean).join(" ");
+  return notesBlock(relevantNotes(rows, { prompt, garments: [...pool] }), [...pool]);
+}
+
 /**
  * Run one check. A signed-out caller is refused first. A photo of the wrong type, an
  * oversized photo, or a missing key returns before any quota unit is taken. The one unit
@@ -396,7 +680,11 @@ export async function checkOutfitCore(input: CheckOutfitInput, deps: CheckOutfit
     const occasion = askOccasion(input.page);
     const taste = input.taste ? normalizeTaste(input.taste) : emptyTaste();
     const weatherF = finite(input.page?.weatherF) ?? finite(input.weatherF);
+    const noteRows = await notesWithin(deps.loadNotes, Math.min(CHECK_NOTES_MS, remaining()));
+    if (remaining() === 0 || controller.signal.aborted) return log({ ok: false, error: CHECK_TIMEOUT_TEXT, reason: "timeout" });
+    const notes = await seedNotes(noteRows);
     const timer = setTimeout(() => controller.abort(), remaining());
+    const fitMode = input.mode === "fit";
 
     try {
       const vision = await xaiVisionJson(post, {
@@ -412,8 +700,59 @@ export async function checkOutfitCore(input: CheckOutfitInput, deps: CheckOutfit
       const matched = parsed?.matched ?? [];
       const unmatched = parsed?.unmatched ?? [];
       if (matched.length < 2) {
+        if (fitMode) {
+          const report = shapeFitReport(
+            { works: [], layering: [], fit: [CHECK_UNCLEAR_TEXT], elevate: [], swaps: [] },
+            pool,
+            taste,
+          );
+          return log({
+            ok: true,
+            text: reportText(report, unmatched),
+            garmentIds: matched.map((row) => row.id).filter((id): id is string => Boolean(id)),
+            occasion: input.wearContext ? wearOccasion(input.wearContext) : occasion,
+            report,
+            unmatched,
+          });
+        }
         const text = finalTextLines(unclearText(unmatched), pool);
         return log({ ok: true, text: text === NOT_IN_CLOSET ? CHECK_UNCLEAR_TEXT : text, garmentIds: [], occasion });
+      }
+
+      if (fitMode) {
+        const verdict = checkVerdict(matched.map((row) => pool.find((g) => g.id === row.id)).filter((g): g is Garment => Boolean(g)), fitCheckCtx(input, weatherF), pool, taste, { formality: "loose" });
+        const hardMiss = verdict.state === "doesnt" ? verdict.reason : undefined;
+        const observed = observedSentence(matched);
+        const coaching = await xaiChatJson(post, {
+          models: CHECK_MODELS,
+          system: fitSystem({
+            observed,
+            notes: rememberedBlock(noteRows, pool, matched, unmatched, input.wearContext),
+            ...(input.wearContext ? { wearContext: input.wearContext } : {}),
+            ...(verdict.possibleMix ? { possibleMix: verdict.possibleMix } : {}),
+            ...(hardMiss ? { hardMiss } : {}),
+          }),
+          text: fitUser(matched, unmatched),
+          signal: controller.signal,
+          maxTokens: 900,
+        });
+        if (controller.signal.aborted || now() >= deadlineAt) return log({ ok: false, error: CHECK_TIMEOUT_TEXT, reason: "timeout" });
+        const parsedReport = parseFitReport(coaching.text, pool, taste);
+        if (!parsedReport) throw new AssistantModelError("fit");
+        const empty = !parsedReport.works.length && !parsedReport.layering.length && !parsedReport.fit.length && !parsedReport.elevate.length;
+        const report = empty
+          ? shapeFitReport({ ...parsedReport, fit: ["The photo doesn't show enough to judge the fit."] }, pool, taste)
+          : parsedReport;
+        const spoken = [hardMiss, reportText(report, unmatched)].filter(Boolean).join("\n");
+        return log({
+          ok: true,
+          text: spoken,
+          garmentIds: matched.map((row) => row.id).filter((id): id is string => Boolean(id)),
+          occasion: input.wearContext ? wearOccasion(input.wearContext) : occasion,
+          report,
+          unmatched,
+          ...(hardMiss ? { hardMiss } : {}),
+        });
       }
 
       const ctx: AssistantCtx = {
@@ -421,7 +760,7 @@ export async function checkOutfitCore(input: CheckOutfitInput, deps: CheckOutfit
         taste,
         page: input.page ?? { route: "today", onScreenLookIds: [] },
         ...(weatherF !== undefined ? { weatherF } : {}),
-        notes: memoryNotes(),
+        notes,
         today: { drop: null, garments: pool, taste },
         date: deps.date ?? todayISO(),
       };

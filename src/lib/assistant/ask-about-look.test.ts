@@ -562,7 +562,10 @@ describe("look ask shape and prompt", () => {
     expect(LOOK_ASK_SERVER_MS).toBe(25000);
     expect(LOOK_ASK_DEADLINE_MS).toBe(30000);
     const dock = readFileSync(new URL("../../components/shell/stylist-dock.tsx", import.meta.url), "utf8");
-    expect(dock).toContain("checkOutfit");
+    expect(dock).toContain("CheckMyFitSheet");
+    expect(dock).toContain('mode="fit"');
+    const fitSheet = readFileSync(new URL("../../components/check-my-fit/check-my-fit-sheet.tsx", import.meta.url), "utf8");
+    expect(fitSheet).toContain("checkOutfit");
     expect(dock).toContain("askAboutLook");
     expect(dock).toContain("askStylist");
     expect(dock).toContain("z-[70]");
