@@ -131,7 +131,7 @@ function keyOf(row: Pick<TasteFeedback, "id" | "source">): string {
 
 function cleanEntry(entry: TasteFeedback): TasteFeedback | null {
   if (!entry.id.trim()) return null;
-  if (entry.signal !== "like" && entry.signal !== "dislike") return null;
+  if (entry.signal !== "like" && entry.signal !== "dislike" && entry.signal !== "cleared") return null;
   if (entry.source !== "today" && entry.source !== "lookbook" && entry.source !== "check_fit" && entry.source !== "swap") return null;
   if (!entry.at) return null;
   return {
@@ -146,19 +146,17 @@ function cleanEntry(entry: TasteFeedback): TasteFeedback | null {
 
 /**
  * Write one explicit signal. The same signal on the same id + source again
- * removes it (undo). The opposite signal replaces it.
+ * writes a cleared tombstone so a later sync cannot resurrect the undo.
+ * The opposite signal replaces it.
  */
 export function recordFeedback(taste: TasteMemory, entry: TasteFeedback): TasteMemory {
   const clean = cleanEntry(entry);
   if (!clean) return taste;
   const current = [...(taste.feedback ?? [])];
   const prev = current.find((row) => keyOf(row) === keyOf(clean));
-  let next: TasteFeedback[];
-  if (prev && prev.signal === clean.signal) {
-    next = current.filter((row) => keyOf(row) !== keyOf(clean));
-  } else {
-    next = [clean, ...current.filter((row) => keyOf(row) !== keyOf(clean))];
-  }
+  const undo = Boolean(prev && (clean.signal === "like" || clean.signal === "dislike") && prev.signal === clean.signal);
+  const row: TasteFeedback = undo ? { ...clean, signal: "cleared" } : clean;
+  const next = [row, ...current.filter((item) => keyOf(item) !== keyOf(row))];
   next.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
   return { ...taste, feedback: next.slice(0, 200) };
 }
@@ -167,6 +165,7 @@ function traitNets(taste: TasteMemory): Map<string, number> {
   const likes = new Map<string, number>();
   const dislikes = new Map<string, number>();
   for (const row of taste.feedback ?? []) {
+    if (row.signal !== "like" && row.signal !== "dislike") continue;
     const bag = row.signal === "like" ? likes : dislikes;
     for (const trait of row.traits) bag.set(trait, (bag.get(trait) ?? 0) + 1);
   }
@@ -243,7 +242,8 @@ export function activeFeedback(
   taste: TasteMemory | undefined,
   id: string,
   source: TasteFeedback["source"],
-): TasteFeedback["signal"] | null {
+): "like" | "dislike" | null {
   const row = taste?.feedback?.find((item) => item.id === id && item.source === source);
-  return row?.signal ?? null;
+  if (row?.signal === "like" || row?.signal === "dislike") return row.signal;
+  return null;
 }

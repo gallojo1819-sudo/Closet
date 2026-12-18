@@ -4,8 +4,9 @@ import { readFileSync } from "node:fs";
 import { lookWeight } from "./draw.ts";
 import { askStylistCore } from "./stylist-ask.ts";
 import { isLegal } from "./stylist/legal.ts";
-import { emptyTaste, learnFromAsk, normalizeTaste, type TasteFeedback, type TasteMemory } from "./taste.ts";
+import { emptyTaste, learnFromAsk, mergeTaste, normalizeTaste, type TasteFeedback, type TasteMemory } from "./taste.ts";
 import {
+  activeFeedback,
   lookTasteNudge,
   recordFeedback,
   TASTE_NUDGE_MIN,
@@ -81,7 +82,8 @@ describe("taste learn", () => {
     assert.equal(first.feedback?.length, 1);
     assert.equal(first.feedback?.[0]?.signal, "like");
     const undone = recordFeedback(first, entry({ id: "look_1", signal: "like", at: "2026-10-14T13:00:00.000Z" }));
-    assert.equal(undone.feedback?.length, 0);
+    assert.equal(undone.feedback?.length, 1);
+    assert.equal(undone.feedback?.[0]?.signal, "cleared");
     const liked = recordFeedback(emptyTaste(), entry({ id: "look_1", signal: "like" }));
     const flipped = recordFeedback(liked, entry({ id: "look_1", signal: "dislike", at: "2026-10-14T14:00:00.000Z" }));
     assert.equal(flipped.feedback?.length, 1);
@@ -115,6 +117,34 @@ describe("taste learn", () => {
     const block = tasteProfileBlock(two);
     assert.match(block, /What you tend to like/);
     assert.equal(/\d/.test(block.replace(/What you tend to like/g, "")), false);
+  });
+
+  it("undo survives mergeTaste and cleared rows never count toward the two-signal minimum", () => {
+    const liked = recordFeedback(emptyTaste(), entry({ id: "look_1", signal: "like", at: "2026-10-14T12:00:00.000Z" }));
+    const undone = recordFeedback(liked, entry({ id: "look_1", signal: "like", at: "2026-10-14T13:00:00.000Z" }));
+    const mergedLike = mergeTaste(undone, liked);
+    assert.equal(activeFeedback(mergedLike, "look_1", "today"), null);
+    assert.equal(mergedLike?.feedback?.[0]?.signal, "cleared");
+
+    const disliked = recordFeedback(emptyTaste(), entry({ id: "look_d", signal: "dislike", source: "lookbook", at: "2026-10-14T12:00:00.000Z" }));
+    const undoneDislike = recordFeedback(disliked, entry({ id: "look_d", signal: "dislike", source: "lookbook", at: "2026-10-14T14:00:00.000Z" }));
+    const mergedDislike = mergeTaste(undoneDislike, disliked);
+    assert.equal(activeFeedback(mergedDislike, "look_d", "lookbook"), null);
+
+    const afterUndo = recordFeedback(undone, entry({ id: "look_1", signal: "dislike", at: "2026-10-14T15:00:00.000Z" }));
+    const mergedFlip = mergeTaste(afterUndo, liked);
+    assert.equal(activeFeedback(mergedFlip, "look_1", "today"), "dislike");
+
+    const oneLike = recordFeedback(emptyTaste(), entry({ id: "look_2", signal: "like", at: "2026-10-15T12:00:00.000Z" }));
+    const withCleared = normalizeTaste({
+      ...oneLike,
+      feedback: [
+        ...(oneLike.feedback ?? []),
+        entry({ id: "look_3", signal: "cleared", at: "2026-10-15T13:00:00.000Z" }),
+      ],
+    });
+    assert.deepEqual(tasteProfile(withCleared), []);
+    assert.equal(lookTasteNudge([oversized, jeans, loafer], withCleared), 1);
   });
 
   it("the generation nudge stays bounded, never zeros a legal look, and leaves hard rules alone", () => {

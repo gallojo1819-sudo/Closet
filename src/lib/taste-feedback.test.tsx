@@ -79,7 +79,8 @@ describe("taste feedback buttons", () => {
     await act(async () => {
       like.click();
     });
-    expect(useCloset.getState().taste.feedback ?? []).toHaveLength(0);
+    expect(useCloset.getState().taste.feedback).toHaveLength(1);
+    expect(useCloset.getState().taste.feedback?.[0]?.signal).toBe("cleared");
   });
 
   it("only the explicit buttons write feedback; Skip, Wear, Save, Re-dress and typed no do not", () => {

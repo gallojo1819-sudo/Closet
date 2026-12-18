@@ -484,6 +484,35 @@ describe("taste memory", () => {
     assert.equal(byKey.get("check_fit:look_c")?.signal, "like");
     assert.equal(merged?.feedback?.length, 3);
   });
+
+  it("normalizeTaste keeps a cleared tombstone so undo still syncs", () => {
+    const kept = normalizeTaste({
+      feedback: [{ id: "look_a", ids: ["g_ox"], signal: "cleared", source: "today", traits: ["loafer"], at: "2026-10-05T00:00:00.000Z" }],
+    });
+    assert.equal(kept.feedback?.[0]?.signal, "cleared");
+    assert.equal(tasteBlank(kept), false);
+    const wire = embedTasteAvoid({}, kept);
+    assert.equal((wire.__taste as { feedback?: { signal: string }[] }).feedback?.[0]?.signal, "cleared");
+  });
+
+  it("mergeTaste keeps an undo: a newer cleared tombstone beats an older like or dislike", () => {
+    const local = normalizeTaste({
+      feedback: [{ id: "look_a", ids: ["g_ox"], signal: "cleared", source: "today", traits: ["loafer"], at: "2026-10-04T00:00:00.000Z" }],
+    });
+    const cloud = normalizeTaste({
+      feedback: [{ id: "look_a", ids: ["g_ox"], signal: "like", source: "today", traits: ["loafer"], at: "2026-10-03T00:00:00.000Z" }],
+    });
+    const merged = mergeTaste(local, cloud);
+    assert.equal(merged?.feedback?.length, 1);
+    assert.equal(merged?.feedback?.[0]?.signal, "cleared");
+    const dislikeCloud = normalizeTaste({
+      feedback: [{ id: "look_b", ids: ["g_tee"], signal: "dislike", source: "lookbook", traits: ["sneaker"], at: "2026-10-01T00:00:00.000Z" }],
+    });
+    const dislikeLocal = normalizeTaste({
+      feedback: [{ id: "look_b", ids: ["g_tee"], signal: "cleared", source: "lookbook", traits: ["sneaker"], at: "2026-10-02T00:00:00.000Z" }],
+    });
+    assert.equal(mergeTaste(dislikeLocal, dislikeCloud)?.feedback?.[0]?.signal, "cleared");
+  });
 });
 
 describe("today skip", () => {

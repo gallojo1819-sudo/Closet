@@ -24,7 +24,7 @@ export function TasteButtons({
   const taste = useCloset((s) => s.taste) ?? emptyTaste();
   const setTaste = useCloset((s) => s.setTaste);
   const active = activeFeedback(taste, id, source);
-  const tap = (signal: TasteFeedback["signal"]) => {
+  const tap = (signal: "like" | "dislike") => {
     setTaste(
       recordFeedback(taste, {
         id,

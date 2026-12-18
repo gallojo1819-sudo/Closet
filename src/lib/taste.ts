@@ -53,7 +53,7 @@ export type TasteWear = {
 export type TasteFeedback = {
   id: string;
   ids: string[];
-  signal: "like" | "dislike";
+  signal: "like" | "dislike" | "cleared";
   source: "today" | "lookbook" | "check_fit" | "swap";
   traits: string[];
   at: string;
@@ -152,7 +152,7 @@ function sanitizeFeedback(raw: unknown): TasteFeedback[] {
     if (!row || typeof row !== "object") continue;
     const item = row as TasteFeedback;
     if (typeof item.id !== "string" || !item.id.trim()) continue;
-    if (item.signal !== "like" && item.signal !== "dislike") continue;
+    if (item.signal !== "like" && item.signal !== "dislike" && item.signal !== "cleared") continue;
     if (typeof item.source !== "string" || !FEEDBACK_SOURCES.has(item.source)) continue;
     if (typeof item.at !== "string" || !item.at) continue;
     const ids = Array.isArray(item.ids) ? item.ids.filter((id): id is string => typeof id === "string" && Boolean(id)) : [];
