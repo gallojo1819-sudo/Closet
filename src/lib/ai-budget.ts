@@ -48,9 +48,9 @@ export function onMePassMs(elapsedMs: number, passesLeft: number): number {
 }
 
 /** The whole outfit-check server call (one vision call, then the text loop), under the 60 s function limit. */
-export const CHECK_SERVER_MS = 25000;
+export const CHECK_SERVER_MS = 55000;
 /** How long the dock waits for a photo check. The 9 s text deadline is too short for vision plus tools. */
-export const CHECK_DEADLINE_MS = 30000;
+export const CHECK_DEADLINE_MS = 60000;
 /** One look ask: no vision, four tool steps. Same server budget as a photo check, under the 60 s function limit. */
 export const LOOK_ASK_SERVER_MS = 25000;
 /** How long the dock waits for a look ask. Same client wait as a photo check. */

@@ -36,6 +36,8 @@ import {
 
 /** grok-4.5, then 4.3, then 4. The same order the text assistant uses. */
 export const CHECK_MODELS = ["grok-4.5", "grok-4.3", "grok-4"] as const;
+/** grok-4.3, then 4.5, then 4. Fast vision order, grok-4.3 first. */
+export const CHECK_VISION_MODELS = ["grok-4.3", "grok-4.5", "grok-4"] as const;
 export const CHECK_MAX_STEPS = 4;
 export const MAX_FIXES = 3;
 
@@ -746,16 +748,15 @@ export async function checkOutfitCore(input: CheckOutfitInput, deps: CheckOutfit
     const occasion = askOccasion(input.page);
     const taste = input.taste ? normalizeTaste(input.taste) : emptyTaste();
     const weatherF = finite(input.page?.weatherF) ?? finite(input.weatherF);
-    const noteRows = await notesWithin(deps.loadNotes, Math.min(CHECK_NOTES_MS, remaining()));
-    if (remaining() === 0 || controller.signal.aborted) return log({ ok: false, error: CHECK_TIMEOUT_TEXT, reason: "timeout" });
-    const notes = await seedNotes(noteRows);
+    /* Notes are only needed in Phase B. Start the read beside Phase A; notesWithin never rejects. */
+    const notesPromise = notesWithin(deps.loadNotes, Math.min(CHECK_NOTES_MS, remaining())).catch(() => [] as StylistNote[]);
     const timer = setTimeout(() => controller.abort(), remaining());
     const fitMode = input.mode === "fit";
     const frames = checkFrames(input);
 
     try {
       const vision = await xaiVisionJson(post, {
-        models: CHECK_MODELS,
+        models: CHECK_VISION_MODELS,
         image: frames[0] ?? input.image,
         ...(frames.length > 1 ? { images: frames } : {}),
         system: phaseASystem(frames.length),
@@ -788,6 +789,10 @@ export async function checkOutfitCore(input: CheckOutfitInput, deps: CheckOutfit
         const text = finalTextLines(unclearText(unmatched), pool);
         return log({ ok: true, text: text === NOT_IN_CLOSET ? CHECK_UNCLEAR_TEXT : text, garmentIds: [], occasion, hasPerson });
       }
+
+      const noteRows = await notesPromise;
+      if (remaining() === 0 || controller.signal.aborted) return log({ ok: false, error: CHECK_TIMEOUT_TEXT, reason: "timeout" });
+      const notes = await seedNotes(noteRows);
 
       if (fitMode) {
         const verdict = checkVerdict(matched.map((row) => pool.find((g) => g.id === row.id)).filter((g): g is Garment => Boolean(g)), fitCheckCtx(input, weatherF, deps.date), pool, taste, { formality: "loose" });

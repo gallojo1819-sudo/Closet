@@ -8,7 +8,9 @@ import { emptyTaste, type TasteMemory } from "../taste.ts";
 import type { StylistNote as Note } from "../stylist-notes/notes.ts";
 import type { Garment } from "../types.ts";
 import {
+  CHECK_MODELS,
   CHECK_NOTES_MS,
+  CHECK_VISION_MODELS,
   checkOutfitCore,
   fitSystem,
   parseHasPerson,
@@ -17,7 +19,7 @@ import {
   type CheckOutfitInput,
   UNCLEAR_OBSERVED,
 } from "./check-outfit.ts";
-import { CHECK_FRAME_MAX, CHECK_FRAMES_MAX_BYTES } from "../ai-budget.ts";
+import { CHECK_DEADLINE_MS, CHECK_FRAME_MAX, CHECK_FRAMES_MAX_BYTES, CHECK_SERVER_MS } from "../ai-budget.ts";
 import { POSSIBLE_MIX } from "../outfit-check.ts";
 import { CHECK_FRAMES_COUNT_TEXT, CHECK_FRAMES_OVERSIZE_TEXT, CHECK_TYPE_TEXT, CHECK_UNCLEAR_TEXT } from "../outfit-check-copy.ts";
 import { SIGNED_OUT } from "../auth/ai-quota.ts";
@@ -172,7 +174,10 @@ describe("check my fit core", () => {
     expect(res.ok).toBe(true);
     expect(loadNotes).toHaveBeenCalledTimes(1);
     expect(order[0]).toBe("gate");
-    expect(order).toEqual(["gate", "notes", "vision", "text"]);
+    expect(order).toContain("notes");
+    expect(order).toContain("vision");
+    expect(order.indexOf("text")).toBeGreaterThan(order.indexOf("vision"));
+    expect(order.indexOf("notes")).toBeLessThan(order.indexOf("text"));
     expect(bodies.filter(isVision)).toHaveLength(1);
     const textCall = bodies.find((body) => !isVision(body));
     expect(JSON.stringify(textCall)).toContain("Never tuck the flannel");
@@ -569,5 +574,169 @@ describe("check my fit core", () => {
     expect(urls).toEqual(frames);
     expect(JSON.stringify(visionCalls[0])).toMatch(/angles of the same outfit/i);
     expect(res.ok && res.hasPerson).toBe(true);
+  });
+
+  it("pins the photo-check budgets at 55 s server and 60 s client", () => {
+    expect(CHECK_SERVER_MS).toBe(55000);
+    expect(CHECK_DEADLINE_MS).toBe(60000);
+    expect(CHECK_SERVER_MS).toBeLessThan(CHECK_DEADLINE_MS);
+  });
+
+  it("Phase A uses CHECK_VISION_MODELS and Phase B uses CHECK_MODELS", async () => {
+    expect(CHECK_VISION_MODELS).toEqual(["grok-4.3", "grok-4.5", "grok-4"]);
+    expect(CHECK_MODELS).toEqual(["grok-4.5", "grok-4.3", "grok-4"]);
+    const pool = [
+      piece({ id: "g_top", name: "Navy oxford shirt", category: "top", subtype: "oxford" }),
+      piece({ id: "g_bot", name: "Grey chinos", category: "bottom", subtype: "chino" }),
+      piece({ id: "g_shoe", name: "Brown loafers", category: "footwear", subtype: "loafer", material: "leather" }),
+    ];
+    const models: { vision: string[]; text: string[] } = { vision: [], text: [] };
+    const post: XaiPost = async (raw) => {
+      const model = (raw as { model?: string }).model ?? "";
+      if (isVision(raw)) {
+        models.vision.push(model);
+        return {
+          ok: true,
+          json: vision({
+            seen: [seen("g_top", "top", "Navy oxford shirt"), seen("g_bot", "bottom", "Grey chinos"), seen("g_shoe", "shoe", "Brown loafers")],
+          }),
+        };
+      }
+      models.text.push(model);
+      return {
+        ok: true,
+        json: vision({
+          works: ["The navy and grey balance."],
+          layering: ["The collar can show."],
+          fit: ["The sleeve is a normal length."],
+          elevate: ["Leave it."],
+          swaps: [],
+        }),
+      };
+    };
+    const res = await checkOutfitCore(inputOf(pool), { post, gate: async () => ({ ok: true }), hasKey: true });
+    expect(res.ok).toBe(true);
+    expect(models.vision[0]).toBe("grok-4.3");
+    expect(models.vision[0]).toBe(CHECK_VISION_MODELS[0]);
+    expect(models.text[0]).toBe("grok-4.5");
+    expect(models.text[0]).toBe(CHECK_MODELS[0]);
+  });
+
+  it("loadNotes runs concurrently with Phase A", async () => {
+    const pool = [
+      piece({ id: "g_top", name: "Navy oxford shirt", category: "top", subtype: "oxford" }),
+      piece({ id: "g_bot", name: "Grey chinos", category: "bottom", subtype: "chino" }),
+      piece({ id: "g_shoe", name: "Brown loafers", category: "footwear", subtype: "loafer", material: "leather" }),
+    ];
+    let notesStarted = false;
+    let releaseNotes: () => void = () => {};
+    const notesHold = new Promise<void>((resolve) => {
+      releaseNotes = resolve;
+    });
+    const loadNotes = vi.fn(async () => {
+      notesStarted = true;
+      await notesHold;
+      return [NOTE];
+    });
+    const post: XaiPost = async (raw) => {
+      if (isVision(raw)) {
+        expect(notesStarted).toBe(true);
+        releaseNotes();
+        return {
+          ok: true,
+          json: vision({
+            seen: [seen("g_top", "top", "Navy oxford shirt"), seen("g_bot", "bottom", "Grey chinos"), seen("g_shoe", "shoe", "Brown loafers")],
+          }),
+        };
+      }
+      return {
+        ok: true,
+        json: vision({
+          works: ["The navy and grey balance."],
+          layering: ["The collar can show."],
+          fit: ["The sleeve is a normal length."],
+          elevate: ["Leave it."],
+          swaps: [],
+        }),
+      };
+    };
+    const res = await checkOutfitCore(inputOf(pool), {
+      post,
+      gate: async () => ({ ok: true }),
+      hasKey: true,
+      loadNotes,
+    });
+    expect(res.ok).toBe(true);
+    expect(loadNotes).toHaveBeenCalledTimes(1);
+  });
+
+  it("a notes rejection is not unhandled when Phase A throws", async () => {
+    const leaked: unknown[] = [];
+    const onUnhandled = (reason: unknown) => {
+      leaked.push(reason);
+    };
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      let notesStarted = false;
+      const loadNotes = vi.fn(async () => {
+        notesStarted = true;
+        await new Promise((resolve) => setTimeout(resolve, 25));
+        throw new Error("notes down");
+      });
+      const post: XaiPost = async () => {
+        throw new Error("vision down");
+      };
+      const res = await checkOutfitCore(inputOf([]), {
+        post,
+        gate: async () => ({ ok: true }),
+        hasKey: true,
+        loadNotes,
+      });
+      expect(notesStarted).toBe(true);
+      expect(res.ok).toBe(false);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(leaked).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
+  });
+
+  it("a notes rejection is not unhandled when Phase A aborts", async () => {
+    const leaked: unknown[] = [];
+    const onUnhandled = (reason: unknown) => {
+      leaked.push(reason);
+    };
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      let notesStarted = false;
+      const loadNotes = vi.fn(async () => {
+        notesStarted = true;
+        await new Promise((resolve) => setTimeout(resolve, 40));
+        throw new Error("notes down");
+      });
+      const post: XaiPost = async (_raw, signal) => {
+        await new Promise<void>((resolve) => {
+          if (signal?.aborted) {
+            resolve();
+            return;
+          }
+          signal?.addEventListener("abort", () => resolve(), { once: true });
+        });
+        return { ok: false, json: null, error: "aborted" };
+      };
+      const res = await checkOutfitCore(inputOf([]), {
+        post,
+        gate: async () => ({ ok: true }),
+        hasKey: true,
+        loadNotes,
+        serverMs: 20,
+      });
+      expect(notesStarted).toBe(true);
+      expect(res).toMatchObject({ ok: false, reason: "timeout" });
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      expect(leaked).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
   });
 });
