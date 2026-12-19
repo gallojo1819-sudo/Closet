@@ -14,10 +14,10 @@ describe("outfit check quota and budget", () => {
     assert.equal(AI_FN_BUCKET.checkOutfit, "outfit_check");
     assert.equal(AI_LIMITS.outfit_check.hour, 20);
     assert.equal(AI_LIMITS.outfit_check.day, 20);
-    assert.equal(CHECK_SERVER_MS, 25000);
-    assert.equal(CHECK_DEADLINE_MS, 30000);
+    assert.equal(CHECK_SERVER_MS, 55000);
+    assert.equal(CHECK_DEADLINE_MS, 60000);
     assert.ok(CHECK_SERVER_MS < CHECK_DEADLINE_MS);
-    assert.ok(CHECK_DEADLINE_MS < 60000);
+    assert.ok(CHECK_DEADLINE_MS <= 60000);
     assert.equal(CHECK_PHOTO_EDGE, 1024);
     assert.equal(CHECK_PHOTO_QUALITY, 0.8);
     assert.equal(CHECK_PHOTO_MAX_BYTES, Math.floor(1.5 * 1024 * 1024));

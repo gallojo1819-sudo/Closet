@@ -18,6 +18,8 @@ import type { Garment } from "../types.ts";
 import {
   CHECK_FLAG_USD,
   CHECK_MAX_STEPS,
+  CHECK_MODELS,
+  CHECK_VISION_MODELS,
   checkOutfitCore,
   outfitPromptSizes,
   parseSeen,
@@ -489,6 +491,36 @@ describe("check outfit gates, log, and shape", () => {
     expect(lines[0]).toMatch(/^Almost\b/);
     expect(res.text).not.toMatch(/Fix four|Fix five|Fix six|8\s*\/\s*10|\bscore\b/);
     expect(res.text).toMatch(/Tuck the blue plaid flannel shirt/);
+  });
+
+  it("pins the photo-check budgets at 55 s server and 60 s client", () => {
+    expect(CHECK_SERVER_MS).toBe(55000);
+    expect(CHECK_DEADLINE_MS).toBe(60000);
+    expect(CHECK_SERVER_MS).toBeLessThan(CHECK_DEADLINE_MS);
+  });
+
+  it("Phase A uses CHECK_VISION_MODELS and Phase B uses CHECK_MODELS", async () => {
+    const models: { vision: string[]; text: string[] } = { vision: [], text: [] };
+    const post: XaiPost = async (raw) => {
+      const model = (raw as { model?: string }).model ?? "";
+      const body = raw as { messages?: { role?: string; content?: unknown }[] };
+      if (isVision(body)) {
+        models.vision.push(model);
+        return { ok: true, json: visionJson({ seen: [seen(FLANNEL, "top"), seen(CORDS, "bottom"), seen(BOOTS, "shoe")] }) };
+      }
+      models.text.push(model);
+      const last = body.messages?.at(-1);
+      if (last?.role !== "tool") {
+        return { ok: true, json: choice({ toolCalls: [{ name: "closet_check_look", args: { ids: [FLANNEL, CORDS, BOOTS], occasion: "weekend", season: "fall" } }] }) };
+      }
+      return { ok: true, json: choice({ text: "Works.\nThe blue plaid flannel shirt with the burgundy corduroy pants and the brown leather boots." }) };
+    };
+    const res = await checkOutfitCore(inputOf(), depsOf(post));
+    expect(res.ok).toBe(true);
+    expect(models.vision[0]).toBe(CHECK_VISION_MODELS[0]);
+    expect(models.vision[0]).toBe("grok-4.3");
+    expect(models.text[0]).toBe(CHECK_MODELS[0]);
+    expect(models.text[0]).toBe("grok-4.5");
   });
 
   it("phase B past the server budget returns the timeout line", async () => {
