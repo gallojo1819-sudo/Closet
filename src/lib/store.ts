@@ -32,6 +32,9 @@ import {
 import { scrubRack } from "./rack";
 import { pickDropIds, type DailyPick, type PickResult } from "./drop-pick";
 import { readExperiment } from "./experiment";
+import { experimentOnlyLook } from "./stylist/legal";
+import { todaySuggestions } from "./today-suggest";
+import { freezeTodayConditions, freezeTodaySeason } from "./today-season";
 import { runInEngine } from "./engine-client";
 import {
   bindPersistWriter,
@@ -113,6 +116,8 @@ type ClosetState = {
     daily?: DailyPick,
     season?: Season,
   ) => Promise<boolean>;
+  /** Experiment toggle: re-pick today's unworn look in memory. Not a Skip. */
+  repickTodayForExperiment: (on: boolean) => void;
   swapDropPiece: (id: string) => void;
   removeDropPiece: (id: string) => void;
   toggleLock: (id: string) => void;
@@ -264,6 +269,16 @@ export function seedState(seed: PersistedCloset): Partial<ClosetState> {
 let dropGen = 0;
 let fillGen = 0;
 let lookbookGen = 0;
+/** Today's look from before Experiment was turned on. Memory only. */
+let beforeExperiment: DailyDrop | null = null;
+
+function dropKey(ids: readonly string[]): string {
+  return comboKey([...ids]);
+}
+
+function ownedLive(id: string, garments: Garment[]): boolean {
+  return garments.some((g) => g.id === id && !g.archived);
+}
 
 function weatherNote(occ: string): string {
   const name = occasionLabel(occ);
@@ -567,6 +582,156 @@ export const useCloset = create<ClosetState>()(
            the pick lands, so the page and the store agree. */
         const result = pickDropIds(get(), { weather, occasion, previousIds, skippedKeys, daily, season, ...(readExperiment() ? { experiment: true as const } : {}) });
         return applyDropPick(get, set, result, previousIds);
+      },
+      repickTodayForExperiment: (on) => {
+        const drop = get().drop;
+        const today = todayNY();
+        if (!drop || drop.date !== today) return;
+        if (drop.worn || drop.verdict === "worn") return;
+        const garments = get().garments;
+        const season = freezeTodaySeason(drop.weather?.f);
+        const conditions = freezeTodayConditions(
+          drop.weather ? { highF: drop.weather.highF, wet: drop.weather.wet, windy: drop.weather.windy } : null,
+          today,
+        );
+        const daily: DailyPick = { season, ...(conditions ? { conditions } : {}) };
+        const asked = isStyleFamily(drop.occasion) ? drop.occasion : todayOccasion(drop);
+        const ctx = {
+          occasion: asked,
+          season,
+          ...(drop.weather?.measured || typeof drop.weather?.f === "number" ? { weatherF: drop.weather?.f } : {}),
+          ...(conditions ? { conditions: { highF: conditions.highF, wet: conditions.wet, windy: conditions.windy } } : {}),
+          pool: garments,
+          taste: get().taste,
+        };
+        const piecesOf = (ids: readonly string[]) =>
+          ids.map((id) => garments.find((g) => g.id === id)).filter((g): g is Garment => Boolean(g));
+        const writeIds = (ids: string[]) => {
+          const current = get().drop;
+          if (!current) return;
+          set({
+            drop: stampDrop({
+              ...current,
+              garmentIds: ids,
+              worn: false,
+              verdict: "pending",
+              lockedIds: current.lockedIds,
+              skippedKeys: current.skippedKeys,
+              occasion: current.occasion,
+              weather: current.weather,
+            }),
+          });
+        };
+        const wasOpen = persistGate.open;
+        persistGate.open = false;
+        try {
+          if (on) {
+            beforeExperiment = {
+              ...drop,
+              garmentIds: [...drop.garmentIds],
+              ...(drop.lockedIds ? { lockedIds: [...drop.lockedIds] } : {}),
+              ...(drop.skippedKeys ? { skippedKeys: [...drop.skippedKeys] } : {}),
+              ...(drop.setAt ? { setAt: drop.setAt } : {}),
+            };
+            const beforeKey = dropKey(drop.garmentIds);
+            const locked = drop.lockedIds ?? [];
+            const keepsLocks = (ids: readonly string[]) => locked.every((id) => ids.includes(id));
+            const result = pickDropIds(get(), {
+              weather: drop.weather,
+              occasion: asked,
+              daily,
+              experiment: true,
+            });
+            if (result.ids.length >= 3 && keepsLocks(result.ids) && dropKey(result.ids) !== beforeKey) {
+              applyDropPick(get, set, result);
+              const current = get().drop;
+              if (current) {
+                set({
+                  drop: stampDrop({
+                    ...current,
+                    lockedIds: drop.lockedIds,
+                    skippedKeys: drop.skippedKeys,
+                    occasion: drop.occasion,
+                    weather: drop.weather,
+                    ...(drop.setAt ? { setAt: drop.setAt } : {}),
+                  }),
+                });
+              }
+            }
+            const afterPick = get().drop;
+            const pickPieces = piecesOf(afterPick?.garmentIds ?? []);
+            const pickIsMix =
+              Boolean(afterPick) &&
+              dropKey(afterPick!.garmentIds) !== beforeKey &&
+              experimentOnlyLook(pickPieces, ctx);
+            if (!pickIsMix) {
+              const alts = todaySuggestions(get(), {
+                todayIds: drop.garmentIds,
+                occasion: todayOccasion(drop),
+                season,
+                today,
+                experiment: true,
+                conditions,
+              });
+              const mix = alts.alternates.find(
+                (alt) =>
+                  dropKey(alt.ids) !== beforeKey &&
+                  keepsLocks(alt.ids) &&
+                  experimentOnlyLook(alt.pieces, ctx),
+              );
+              if (mix) writeIds(mix.ids);
+              else if (!afterPick || dropKey(afterPick.garmentIds) === beforeKey) {
+                writeIds(drop.garmentIds);
+              }
+            }
+            return;
+          }
+          const saved = beforeExperiment;
+          beforeExperiment = null;
+          const current = get().drop ?? drop;
+          if (
+            saved &&
+            saved.date === today &&
+            saved.garmentIds.length >= 2 &&
+            saved.garmentIds.every((id) => ownedLive(id, garments))
+          ) {
+            set({
+              drop: stampDrop({
+                ...saved,
+                lockedIds: current.lockedIds,
+                skippedKeys: current.skippedKeys,
+                occasion: current.occasion,
+                weather: current.weather,
+                ...(current.setAt ? { setAt: current.setAt } : saved.setAt ? { setAt: saved.setAt } : {}),
+              }),
+            });
+            return;
+          }
+          const result = pickDropIds(get(), {
+            weather: current.weather,
+            occasion: asked,
+            daily,
+            experiment: false,
+          });
+          if (result.ids.length >= 3) {
+            applyDropPick(get, set, result);
+            const next = get().drop;
+            if (next) {
+              set({
+                drop: stampDrop({
+                  ...next,
+                  lockedIds: current.lockedIds,
+                  skippedKeys: current.skippedKeys,
+                  occasion: current.occasion,
+                  weather: current.weather,
+                  ...(current.setAt ? { setAt: current.setAt } : {}),
+                }),
+              });
+            }
+          }
+        } finally {
+          persistGate.open = wasOpen;
+        }
       },
       rerollDropAsync: (weather, occasion, previousIds, skippedKeys, daily, season) => {
         const gen = ++dropGen;

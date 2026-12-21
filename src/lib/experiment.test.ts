@@ -1,4 +1,4 @@
-import { describe, it } from "node:test";
+import { describe, it, mock } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { pickDropIds } from "./drop-pick.ts";
@@ -7,7 +7,9 @@ import { isCrossLaneMix } from "./experiment-mix.ts";
 import { selectBook } from "./lookbook-book.ts";
 import { bookSupply } from "./lookbook-supply.ts";
 import { livePool } from "./rack.ts";
+import { seasonFromWeather } from "./season.ts";
 import { clashes } from "./style.ts";
+import { STYLE_FAMILIES, type StyleFamily } from "./style-family.ts";
 import { experimentOnlyLook, ruleFails, ruleHits } from "./stylist/legal.ts";
 import { emptyTaste } from "./taste.ts";
 import type { Garment } from "./types.ts";
@@ -180,6 +182,192 @@ describe("experiment", () => {
     const onKeys = new Set(onBook.looks.map(key));
     for (const look of offBook.looks) assert.equal(onKeys.has(key(look)), true, look.map((g) => g.name).join(" + "));
     assert.ok(onBook.looks.length <= 5);
+  });
+
+  it("a full chapter swaps looks 04–05 for experiment-only mixes and keeps 01–03", () => {
+    mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-11-14T16:00:00.000Z") });
+    try {
+    const temps: { family: StyleFamily; f: number }[] = [
+      { family: "preppy", f: 72 },
+      { family: "modern", f: 72 },
+      { family: "tailored", f: 72 },
+    ];
+    const key = (look: Garment[]) => look.map((g) => g.id).sort().join(".");
+    for (const { family, f } of temps) {
+      const season = seasonFromWeather(f, new Date("2026-11-14T16:00:00.000Z"));
+      const weather = { f, highF: f, label: "x", code: 0, measured: true as const, wet: false, windy: false };
+      const conditions = { highF: f, wet: false, windy: false };
+      const bookCtx = { occasion: family, season, weatherF: f, pool: CLOSET, conditions };
+      const offSupply = bookSupply(CLOSET, family, weather, { season, taste: emptyTaste(), widen: true });
+      assert.equal(offSupply.looks.length, 5, `${family} ${f} off supply`);
+      const onSupply = bookSupply(CLOSET, family, weather, { season, taste: emptyTaste(), widen: true, experiment: true });
+      const offBook = selectBook(offSupply.looks, {
+        season,
+        weatherF: f,
+        occasion: family,
+        pool: CLOSET,
+        conditions,
+        max: 5,
+        supply: offSupply.looks,
+      });
+      const onBook = selectBook(onSupply.looks, {
+        season,
+        weatherF: f,
+        occasion: family,
+        pool: CLOSET,
+        conditions,
+        max: 5,
+        supply: onSupply.looks,
+        baseSupply: onSupply.baseLooks,
+        experiment: true,
+      });
+      assert.equal(onBook.looks.length, 5, `${family} ${f} on book`);
+      const pageCards = [...offSupply.looks, ...onSupply.looks];
+      const pageBook = selectBook(pageCards, {
+        season,
+        weatherF: f,
+        occasion: family,
+        pool: CLOSET,
+        conditions,
+        max: 5,
+        supply: onSupply.looks,
+        baseSupply: onSupply.baseLooks,
+        experiment: true,
+      });
+      for (let i = 0; i < 3; i += 1) {
+        assert.equal(key(pageBook.looks[i]!), key(offBook.looks[i]!), `${family} ${f} page look 0${i + 1}`);
+      }
+      const extra = onBook.looks.filter((look) => experimentOnlyLook(look, bookCtx));
+      assert.ok(extra.length >= 1 && extra.length <= EXPERIMENT_BOOK_QUOTA, `${family} ${f} experiment-only ${extra.length}`);
+      for (const look of extra) {
+        const at = onBook.looks.findIndex((row) => key(row) === key(look));
+        assert.ok(at >= 3, `${family} ${f} experiment look in slot ${at + 1}`);
+      }
+      for (let i = 0; i < 3; i += 1) {
+        assert.equal(key(onBook.looks[i]!), key(offBook.looks[i]!), `${family} ${f} look 0${i + 1}`);
+      }
+    }
+    } finally {
+      mock.timers.reset();
+    }
+  });
+
+  it("a short chapter keeps every Experiment-off look when Experiment is on", () => {
+    mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-11-14T16:00:00.000Z") });
+    try {
+    const chapters: { family: StyleFamily; f: number }[] = [
+      { family: "streetwear", f: 72 },
+      { family: "workwear", f: 72 },
+      { family: "workwear", f: 82 },
+      { family: "workwear", f: 84 },
+    ];
+    const key = (look: Garment[]) => look.map((g) => g.id).sort().join(".");
+    for (const { family, f } of chapters) {
+      const season = seasonFromWeather(f, new Date("2026-11-14T16:00:00.000Z"));
+      const weather = { f, highF: f, label: "x", code: 0, measured: true as const, wet: false, windy: false };
+      const conditions = { highF: f, wet: false, windy: false };
+      const bookCtx = { occasion: family, season, weatherF: f, pool: CLOSET, conditions };
+      const offSupply = bookSupply(CLOSET, family, weather, { season, taste: emptyTaste(), widen: true });
+      const onSupply = bookSupply(CLOSET, family, weather, { season, taste: emptyTaste(), widen: true, experiment: true });
+      const offBook = selectBook(offSupply.looks, {
+        season,
+        weatherF: f,
+        occasion: family,
+        pool: CLOSET,
+        conditions,
+        max: 5,
+        supply: offSupply.looks,
+      });
+      assert.equal(offBook.looks.length, 4, `${family} ${f} off book`);
+      const onBook = selectBook(onSupply.looks, {
+        season,
+        weatherF: f,
+        occasion: family,
+        pool: CLOSET,
+        conditions,
+        max: 5,
+        supply: onSupply.looks,
+        baseSupply: onSupply.baseLooks,
+        experiment: true,
+      });
+      const onKeys = new Set(onBook.looks.map(key));
+      for (const look of offBook.looks) assert.equal(onKeys.has(key(look)), true, `${family} ${f} ${look.map((g) => g.name).join(" + ")}`);
+      const extra = onBook.looks.filter((look) => experimentOnlyLook(look, bookCtx));
+      assert.ok(extra.length <= EXPERIMENT_BOOK_QUOTA, `${family} ${f} experiment-only ${extra.length}`);
+      assert.ok(onBook.looks.length <= 5);
+    }
+    } finally {
+      mock.timers.reset();
+    }
+  });
+
+  it("a full chapter with no legal mix keeps the Experiment-off book", () => {
+    mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-11-14T16:00:00.000Z") });
+    try {
+    const family: StyleFamily = "modern";
+    const f = 42;
+    const season = seasonFromWeather(f, new Date("2026-11-14T16:00:00.000Z"));
+    const weather = { f, highF: f, label: "x", code: 0, measured: true as const, wet: false, windy: false };
+    const conditions = { highF: f, wet: false, windy: false };
+    const offSupply = bookSupply(CLOSET, family, weather, { season, taste: emptyTaste(), widen: true });
+    assert.equal(offSupply.looks.length, 5);
+    const onSupply = bookSupply(CLOSET, family, weather, { season, taste: emptyTaste(), widen: true, experiment: true });
+    const opts = {
+      season,
+      weatherF: f,
+      occasion: family,
+      pool: CLOSET,
+      conditions,
+      max: 5,
+    };
+    const offBook = selectBook(offSupply.looks, { ...opts, supply: offSupply.looks });
+    const onBook = selectBook(onSupply.looks, {
+      ...opts,
+      supply: onSupply.looks,
+      baseSupply: onSupply.baseLooks,
+      experiment: true,
+    });
+    const key = (look: Garment[]) => look.map((g) => g.id).sort().join(".");
+    assert.deepEqual(onBook.looks.map(key), offBook.looks.map(key));
+    } finally {
+      mock.timers.reset();
+    }
+  });
+
+  it("Experiment-off supply and book match the base sweep", () => {
+    mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-11-14T16:00:00.000Z") });
+    try {
+    const snap = JSON.parse(readFileSync(new URL("./__fixtures__/experiment-off-book.json", import.meta.url), "utf8")) as Record<
+      string,
+      { supply: string[]; book: string[] }
+    >;
+    const key = (look: Garment[]) => look.map((g) => g.id).sort().join(".");
+    const temps = [30, 42, 52, 62, 72, 84];
+    for (const family of STYLE_FAMILIES) {
+      for (const f of temps) {
+        const season = seasonFromWeather(f, new Date("2026-11-14T16:00:00.000Z"));
+        const weather = { f, highF: f, label: "x", code: 0, measured: true as const, wet: false, windy: false };
+        const conditions = { highF: f, wet: false, windy: false };
+        const offSupply = bookSupply(CLOSET, family, weather, { season, taste: emptyTaste(), widen: true });
+        const offBook = selectBook(offSupply.looks, {
+          season,
+          weatherF: f,
+          occasion: family,
+          pool: CLOSET,
+          conditions,
+          max: 5,
+          supply: offSupply.looks,
+        });
+        const id = `${family}/${f}`;
+        const row = snap[id];
+        assert.ok(row, id);
+        assert.deepEqual(offSupply.looks.map(key), row!.supply, `${id} supply`);
+        assert.deepEqual(offBook.looks.map(key), row!.book, `${id} book`);
+      }
+    }
+    } finally {
+      mock.timers.reset();
+    }
   });
 
   it("typed vetoes still apply with Experiment on", () => {

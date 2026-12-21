@@ -35,6 +35,8 @@ export function useDailyPick(): void {
 
   useEffect(() => {
     if (!hydrated || !settled) return;
+    /* Experiment toggle re-picks at once. The weather call must not delay it. */
+    repickTodayIfExperimentChanged(experiment);
     let cancelled = false;
     (async () => {
       const setDrop = useCloset.getState().setDrop;
@@ -119,3 +121,19 @@ export function useDailyPick(): void {
 
 /** Last Experiment value the daily pick rolled under. Null until the first settled pick. */
 let lastExperiment: boolean | null = null;
+
+/** Records the Experiment value a settled daily pick already rolled under. */
+export function rememberDailyPickExperiment(experiment: boolean): void {
+  lastExperiment = experiment;
+}
+
+/**
+ * Same Experiment-change branch the hook runs before the weather call.
+ * A hung weather read cannot delay this.
+ */
+export function repickTodayIfExperimentChanged(experiment: boolean): void {
+  if (lastExperiment !== null && lastExperiment !== experiment) {
+    lastExperiment = experiment;
+    useCloset.getState().repickTodayForExperiment(experiment);
+  }
+}
