@@ -510,11 +510,13 @@ function hitsOf(
   season: string,
   weatherF?: number,
   conditions?: { highF?: number; wet?: boolean; windy?: boolean },
+  wardrobe?: "mens" | "womens" | "both",
 ): RuleHits {
   const temp = finiteTemp(weatherF);
   const high = finiteTemp(conditions?.highF);
   const condKey = conditions ? `|${high ?? ""}:${conditions.wet ?? ""}:${conditions.windy ?? ""}` : "";
-  const key = `${occasion}|${season}|${temp ?? ""}${condKey}|${pieces.map((g) => g.id).sort().join(",")}`;
+  const modeKey = wardrobe === "womens" || wardrobe === "both" ? `|${wardrobe}` : "";
+  const key = `${occasion}|${season}|${temp ?? ""}${condKey}${modeKey}|${pieces.map((g) => g.id).sort().join(",")}`;
   const hit = LEGAL.get(key);
   if (hit !== undefined) return hit;
   const jacketF = high ?? temp;
@@ -532,6 +534,7 @@ function hitsOf(
           },
         }
       : {}),
+    ...(wardrobe === "womens" || wardrobe === "both" ? { wardrobe } : {}),
   });
   LEGAL.set(key, hits);
   if (LEGAL.size > 200_000) LEGAL.clear();
@@ -557,8 +560,9 @@ function legalOk(
   relax?: readonly string[],
   conditions?: { highF?: number; wet?: boolean; windy?: boolean },
   experiment?: boolean,
+  wardrobe?: "mens" | "womens" | "both",
 ): boolean {
-  const hits = hitsOf(pieces, occasion, season, weatherF, conditions);
+  const hits = hitsOf(pieces, occasion, season, weatherF, conditions, wardrobe);
   if (!experimentHardOpen(pieces, hits, occasion, experiment)) return false;
   const waived = new Set(relax ?? []);
   if (experiment) for (const id of EXPERIMENT_SOFT_IDS) waived.add(id);

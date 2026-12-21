@@ -844,7 +844,8 @@ export const useCloset = create<ClosetState>()(
       fillThisWeek: (season) => {
         const s = get();
         if (s.thisWeek.length >= 3) return s.thisWeek.length;
-        if (!rackCanDress(s.garments)) return 0;
+        const mode = readCurrentWardrobeMode();
+        if (!rackCanDress(s.garments, womenswearOn(mode) ? mode : undefined)) return 0;
         const opts = {
           season,
           weather: s.drop?.weather,
@@ -852,6 +853,7 @@ export const useCloset = create<ClosetState>()(
           cap: 7,
           taste: s.taste,
           today: todayNY(),
+          ...(womenswearOn(mode) ? { wardrobe: mode } : {}),
         };
         const land = (row: Look[]) => {
           if (get().thisWeek.length >= 3) return get().thisWeek.length;

@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dressThisPiece } from "./dress.ts";
 import { pickDropIds, pickDropWith } from "./drop-pick.ts";
+import { buildReshuffleRow, looksForHero, rackCanDress } from "./lookbook.ts";
 import { bookSupply } from "./lookbook-supply.ts";
+import { todaySuggestions } from "./today-suggest.ts";
 import { livePool } from "./rack.ts";
 import { passesRules } from "./stylist/legal.ts";
 import { emptyTaste } from "./taste.ts";
@@ -168,6 +170,37 @@ describe("womenswear outfits", () => {
     const mensList = packingChecklist(trip, closet);
     assert.equal(mensList.some((group) => group.title === "Dresses & jumpsuits"), false);
     assert.ok(mensList.some((group) => group.title === "Tops"));
+  });
+
+  it("pack, this week, suggest, and looks with this follow the mode", () => {
+    const closet = [dressA, dressB, dressC, loafers, flats, heels, trench];
+    assert.equal(rackCanDress(closet), false);
+    assert.equal(rackCanDress(closet, "mens"), false);
+    assert.equal(rackCanDress(closet, "womens"), true);
+    const pack = readFileSync(new URL("../components/trip/pack-page.tsx", import.meta.url), "utf8");
+    assert.match(pack, /rackCanDress\(pool, womenswearOn\(wardrobe\) \? wardrobe : undefined\)/);
+    assert.match(pack, /Add a dress or jumpsuit and shoes to plan a trip\./);
+    assert.match(pack, /Add at least a top, a bottom and shoes to plan a trip\./);
+    const suggest = todaySuggestions(
+      { garments: closet, journal: [], drop: null, taste: emptyTaste() },
+      { todayIds: [], occasion: "weekend", season: "fall", today: "2026-10-18", wardrobe: "womens" },
+    );
+    assert.ok(suggest.alternates.some((alt) => alt.ids.some((id) => id.startsWith("g_dress_"))));
+    const mensSuggest = todaySuggestions(
+      { garments: closet, journal: [], drop: null, taste: emptyTaste() },
+      { todayIds: [], occasion: "weekend", season: "fall", today: "2026-10-18" },
+    );
+    assert.equal(mensSuggest.alternates.some((alt) => alt.ids.some((id) => id.startsWith("g_dress_"))), false);
+    const week = buildReshuffleRow(closet, "weekday", { season: "fall", wardrobe: "womens", cap: 7, today: "2026-10-18" });
+    assert.ok(week.length >= 1);
+    assert.ok(week.every((look) => look.garmentIds.some((id) => id.startsWith("g_dress_"))));
+    const mensWeek = buildReshuffleRow(closet, "weekday", { season: "fall", cap: 7, today: "2026-10-18" });
+    assert.equal(mensWeek.length, 0);
+    const hero = looksForHero(dressA, closet, { wardrobe: "womens", today: "2026-10-18", season: "fall" });
+    assert.ok(hero.length >= 1);
+    assert.ok(hero.every((look) => look.garmentIds.includes(dressA.id)));
+    const mensHero = looksForHero(dressA, closet, { today: "2026-10-18" });
+    assert.equal(mensHero.length, 0);
   });
 
   it("the tag prompt grows by one sentence only for womens and both", () => {

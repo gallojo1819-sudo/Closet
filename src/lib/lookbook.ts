@@ -59,6 +59,7 @@ import { isCreamCable, matchRecipe } from "./recipes.ts";
 import { pageJacketWeather } from "./jacket-weather.ts";
 import { lookFitsSeason, seasonFromWeather, weatherForSeason } from "./season.ts";
 import { mapOccasion, STORED_OCCASIONS, type Garment, type Look, type Occasion, type Season, type WeatherSnap } from "./types.ts";
+import { lookIsShown, womenswearOn } from "./one-piece.ts";
 import { todayISO, todayNY } from "./utils.ts";
 
 export const CHAPTER_CAP = 10;
@@ -1131,6 +1132,8 @@ function starLook(
   previousIds: string[],
   turn = 0,
   today = todayNY(),
+  wardrobe?: "mens" | "womens" | "both",
+  season?: Season,
 ): Look | null {
   if (isUnslottedLock(g)) return null;
   const pool = lookbookPool(garments);
@@ -1144,13 +1147,15 @@ function starLook(
     salt: drawSeed(today, `hero:${g.id}:${occasion}`, liveIdsKey(pool), turn),
     today,
     maxTries: HERO_PICK_TRIES,
+    ...(season ? { season } : {}),
+    ...(womenswearOn(wardrobe) ? { wardrobe } : {}),
   });
   const ordered = ids.includes(g.id) ? ids : [g.id, ...ids.filter((id) => id !== g.id)];
-  if (ordered.length < 3 || !ordered.includes(g.id)) return null;
+  if (!ordered.includes(g.id)) return null;
   const key = comboKey(ordered);
   if (seen.has(key)) return null;
   const pieces = ordered.map((id) => byId.get(id)).filter((x): x is Garment => Boolean(x));
-  if (pieces.length < 3) return null;
+  if (!lookIsShown(pieces, wardrobe)) return null;
   if (lookClashes(pieces)) return null;
   if (!anchorLookOk(g, pieces)) {
     seen.add(key);
@@ -1176,20 +1181,24 @@ function starLook(
 export function looksForHero(
   g: Garment,
   garments: Garment[],
-  opts?: { seen?: string[]; today?: string },
+  opts?: { seen?: string[]; today?: string; wardrobe?: "mens" | "womens" | "both"; season?: Season },
 ): Look[] {
   const seen = new Set(opts?.seen ?? []);
   const previous: string[] = [];
   const out: Look[] = [];
   const today = opts?.today ?? todayNY();
+  const wardrobe = womenswearOn(opts?.wardrobe) ? opts.wardrobe : undefined;
   const occasions = heroOccasionsFor(g, lookbookPool(garments));
   const take = (occasion: Occasion, turn: number): boolean => {
-    const look = starLook(g, garments, occasion, seen, previous, turn, today);
+    const look = starLook(g, garments, occasion, seen, previous, turn, today, wardrobe, opts?.season);
     if (!look) return false;
     const pieces = look.garmentIds
       .map((id) => garments.find((x) => x.id === id))
       .filter((x): x is Garment => Boolean(x));
-    if (!lookFitsOccasion(pieces, occasion, garments) && !heroHonest(g, occasion, pieces)) return false;
+    const fits = wardrobe
+      ? lookFitsOccasion(pieces, occasion, garments, undefined, { wardrobe })
+      : lookFitsOccasion(pieces, occasion, garments);
+    if (!fits && !heroHonest(g, occasion, pieces)) return false;
     out.push(look);
     seen.add(comboKey(look.garmentIds));
     previous.push(...look.garmentIds.filter((id) => id !== g.id));
@@ -2135,12 +2144,17 @@ export function buildReshuffleRow(
     taste?: TasteMemory;
     /** The day of the draw (drawSeed); the clock's when absent. */
     today?: string;
+    /** Absent or "mens" keeps today's row. */
+    wardrobe?: "mens" | "womens" | "both";
   },
 ): Look[] {
   const cap = opts?.cap ?? RESHUFFLE_ROW;
   const pool = lookbookPool(garments);
   if (opts?.house || opts?.color || pool.some((g) => g.id.startsWith("g_"))) {
-    return finishStyled(garments, occasion, opts);
+    const styled = finishStyled(garments, occasion, opts);
+    const mode = opts?.wardrobe;
+    if (styled.length > 0 || !womenswearOn(mode)) return styled;
+    return onePieceLooks(garments, occasion, { ...opts, wardrobe: mode, cap });
   }
   if (pool.length < 3) return [];
   const byId = new Map(pool.map((g) => [g.id, g]));
@@ -2487,6 +2501,57 @@ export function buildReshuffleRow(
     if (row.length >= cap) return finish(row);
   }
   return finish(best);
+}
+
+/** Looks for a closet whose core is a one-piece plus shoes. Menswear never calls this. */
+function onePieceLooks(
+  garments: Garment[],
+  occasion: Occasion,
+  opts: {
+    season?: Season;
+    weather?: WeatherSnap;
+    salt?: number;
+    cap?: number;
+    taste?: TasteMemory;
+    today?: string;
+    excludeKeys?: string[];
+    wardrobe: "womens" | "both";
+  },
+): Look[] {
+  const pool = lookbookPool(garments);
+  const byId = new Map(pool.map((g) => [g.id, g]));
+  const cap = opts.cap ?? 7;
+  const seen = new Set<string>(opts.excludeKeys ?? []);
+  const today = opts.today ?? todayNY();
+  const out: Look[] = [];
+  for (let i = 0; i < cap * 2 && out.length < cap; i += 1) {
+    const ids = pickLook(pool, {
+      occasion,
+      ...(opts.season ? { season: opts.season } : {}),
+      ...(opts.weather ? { weather: opts.weather } : {}),
+      salt: (opts.salt ?? 1) + i,
+      excludeKeys: seen,
+      taste: opts.taste,
+      today,
+      wardrobe: opts.wardrobe,
+      maxTries: 400,
+    });
+    const pieces = ids.map((id) => byId.get(id)).filter((g): g is Garment => Boolean(g));
+    if (!lookIsShown(pieces, opts.wardrobe)) break;
+    const key = comboKey(ids);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({
+      id: `week_one_${key.slice(0, 12)}`,
+      name: pieces.map((g) => g.name).filter(Boolean).slice(0, 2).join(" · ") || "Look",
+      occasion,
+      garmentIds: ids,
+      source: "ai",
+      lookbook: true,
+      createdAt: `${today}T00:00:00.000Z`,
+    });
+  }
+  return out;
 }
 
 const WEEKS = new Map<string, Look[]>();

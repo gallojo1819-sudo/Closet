@@ -10,6 +10,8 @@ import { OutlineJacket } from "@/components/closet/outline";
 import { GarmentTile } from "@/components/closet/tile";
 import { WhatsMissing } from "@/components/closet/whats-missing";
 import { looksForHero, looksWithLabel } from "@/lib/lookbook";
+import { lookIsShown, womenswearOn } from "@/lib/one-piece";
+import { useCurrentWardrobeMode } from "@/lib/wardrobe-mode";
 import {
   backToLooksLabel,
   closeAll,
@@ -68,6 +70,7 @@ function ClosetPage() {
     scheduleOuterwearPlates();
   }, [hydrated, plateIds]);
   const account = useAccount();
+  const wardrobe = useCurrentWardrobeMode();
   const importCloset = useCloset((s) => s.importCloset);
   const setRefPhoto = useCloset((s) => s.setRefPhoto);
   const removeGarment = useCloset((s) => s.removeGarment);
@@ -186,18 +189,24 @@ function ClosetPage() {
     if (!open) return;
     let cancelled = false;
     const t = window.setTimeout(() => {
-      const looks = looksForHero(open, garments);
+      const looks = looksForHero(open, garments, womenswearOn(wardrobe) ? { wardrobe } : undefined);
       if (!cancelled) setOpenLooks(looks);
     }, 0);
     return () => {
       cancelled = true;
       window.clearTimeout(t);
     };
-  }, [open, garments]);
+  }, [open, garments, wardrobe]);
   /* The cards the sheet draws: a look with three or more resolvable pieces. The heading counts these. */
   const heroCards = useMemo(
-    () => heroLooks.filter((look) => look.garmentIds.filter((id) => garments.some((g) => g.id === id)).length >= 3),
-    [heroLooks, garments],
+    () =>
+      heroLooks.filter((look) =>
+        lookIsShown(
+          look.garmentIds.map((id) => garments.find((g) => g.id === id)).filter((g): g is Garment => Boolean(g)),
+          womenswearOn(wardrobe) ? wardrobe : undefined,
+        ),
+      ),
+    [heroLooks, garments, wardrobe],
   );
   const showingDemo = garments.some((g) => g.demo);
   const selectedCount = selected.size;

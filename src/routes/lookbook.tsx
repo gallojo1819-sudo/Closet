@@ -486,6 +486,7 @@ export function LookbookPage({ focusLook }: { focusLook?: string } = {}) {
         cap: 8,
         pin: sittingPieceId(garments),
         ...(experiment ? { experiment: true as const } : {}),
+        ...(womenswearOn(wardrobe) ? { wardrobe } : {}),
       },
     }).then((built) => {
       if (stamp !== engineEpoch.current) return null;

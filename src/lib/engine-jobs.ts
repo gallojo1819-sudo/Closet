@@ -47,6 +47,7 @@ export type EngineJob =
         cap: number;
         pin: string | null;
         experiment?: boolean;
+        wardrobe?: "mens" | "womens" | "both";
       };
     }
   | {
@@ -107,6 +108,7 @@ export type EngineJob =
         color?: string | null;
         taste?: TasteMemory;
         today?: string;
+        wardrobe?: "mens" | "womens" | "both";
       };
     };
 
@@ -203,6 +205,7 @@ export function runEngineJob(job: EngineJob): PickResult | WeekJobResult | IdeaR
         cap: job.ctx.cap,
         pin: job.ctx.pin,
         ...(job.ctx.experiment ? { experiment: true as const } : {}),
+        ...(job.ctx.wardrobe === "womens" || job.ctx.wardrobe === "both" ? { wardrobe: job.ctx.wardrobe } : {}),
       });
       return {
         looks: built.looks.map((look) => look.map((g) => g.id)),

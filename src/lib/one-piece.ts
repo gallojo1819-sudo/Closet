@@ -9,7 +9,7 @@ import { wearSlot } from "./stylist/jackets.ts";
 
 const ONE_PIECE_WORD = /\b(jumpsuits?|rompers?|playsuits?)\b/;
 
-export function womenswearOn(mode: string | null | undefined): boolean {
+export function womenswearOn(mode: string | null | undefined): mode is "womens" | "both" {
   return mode === "womens" || mode === "both";
 }
 

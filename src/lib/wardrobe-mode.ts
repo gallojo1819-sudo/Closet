@@ -4,7 +4,7 @@
  * Never closet.v6, closet_meta, or closet-images. Not synced.
  */
 import { useSyncExternalStore } from "react";
-import { useAccount } from "./cloud/account.ts";
+import { getAccount, useAccount } from "./cloud/account.ts";
 import { readLocalOwner } from "./cloud/device-owner.ts";
 
 export type WardrobeMode = "mens" | "womens" | "both";
@@ -140,9 +140,13 @@ export function useCurrentWardrobeMode(): WardrobeMode {
   return useWardrobeMode(owner);
 }
 
-/** Main-thread read for store actions and tag requests. Worker jobs carry the mode themselves. */
+/**
+ * Same owner as the hook: the signed-in account, else the device stamp, else "local".
+ * Worker jobs carry the mode themselves.
+ */
 export function readCurrentWardrobeMode(): WardrobeMode {
-  return readWardrobeMode(wardrobeOwner(readLocalOwner()));
+  const signedIn = getAccount().user?.id;
+  return readWardrobeMode(wardrobeOwner(signedIn ?? readLocalOwner()));
 }
 
 /** Non-secret field on a tag request. "mens" leaves the prompt unchanged. */
