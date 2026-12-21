@@ -1,4 +1,5 @@
 import { useState, useSyncExternalStore, type FormEvent } from "react";
+import { Link } from "@tanstack/react-router";
 import {
   closeAccountDialog,
   openAccountDialog,
@@ -120,6 +121,13 @@ function SignInDialog({ night }: { night: boolean }) {
           </form>
         )}
         {account.error && <p className="mt-3 micro text-accent">{account.error}</p>}
+        <Link
+          to="/pack"
+          onClick={() => closeAccountDialog()}
+          className="mt-4 flex h-11 w-full items-center justify-center border border-hairline text-sm"
+        >
+          Pack
+        </Link>
         <button
           type="button"
           onClick={() => closeAccountDialog()}
@@ -176,6 +184,13 @@ function SignedInDialog({ night, email }: { night: boolean; email: string | null
             Send feedback
           </button>
         ) : null}
+        <Link
+          to="/pack"
+          onClick={() => closeAccountDialog()}
+          className="mt-3 flex h-11 w-full items-center justify-center border border-hairline text-sm"
+        >
+          Pack
+        </Link>
         <button
           type="button"
           onClick={() => void signOutAccount()}

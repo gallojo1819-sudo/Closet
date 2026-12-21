@@ -18,6 +18,7 @@ const NAV = [
   { to: "/closet", label: "Closet" },
   { to: "/add", label: "Add" },
   { to: "/lookbook", label: "Lookbook" },
+  { to: "/pack", label: "Pack" },
 ];
 
 const REF_KEY = refImageKey();

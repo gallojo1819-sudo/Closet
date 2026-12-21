@@ -14,6 +14,7 @@ import { Route as AddRouteImport } from './routes/add'
 import { Route as ClosetRouteImport } from './routes/closet'
 import { Route as LookbookRouteImport } from './routes/lookbook'
 import { Route as OutfitsRouteImport } from './routes/outfits'
+import { Route as PackRouteImport } from './routes/pack'
 import { Route as StylistRouteImport } from './routes/stylist'
 
 const IndexRoute = IndexRouteImport.update({
@@ -41,6 +42,11 @@ const OutfitsRoute = OutfitsRouteImport.update({
   path: '/outfits',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PackRoute = PackRouteImport.update({
+  id: '/pack',
+  path: '/pack',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const StylistRoute = StylistRouteImport.update({
   id: '/stylist',
   path: '/stylist',
@@ -53,6 +59,7 @@ export interface FileRoutesByFullPath {
   '/closet': typeof ClosetRoute
   '/lookbook': typeof LookbookRoute
   '/outfits': typeof OutfitsRoute
+  '/pack': typeof PackRoute
   '/stylist': typeof StylistRoute
 }
 export interface FileRoutesByTo {
@@ -61,6 +68,7 @@ export interface FileRoutesByTo {
   '/closet': typeof ClosetRoute
   '/lookbook': typeof LookbookRoute
   '/outfits': typeof OutfitsRoute
+  '/pack': typeof PackRoute
   '/stylist': typeof StylistRoute
 }
 export interface FileRoutesById {
@@ -70,13 +78,15 @@ export interface FileRoutesById {
   '/closet': typeof ClosetRoute
   '/lookbook': typeof LookbookRoute
   '/outfits': typeof OutfitsRoute
+  '/pack': typeof PackRoute
   '/stylist': typeof StylistRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/add' | '/closet' | '/lookbook' | '/outfits' | '/stylist'
+  fullPaths:
+    '/' | '/add' | '/closet' | '/lookbook' | '/outfits' | '/pack' | '/stylist'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/add' | '/closet' | '/lookbook' | '/outfits' | '/stylist'
+  to: '/' | '/add' | '/closet' | '/lookbook' | '/outfits' | '/pack' | '/stylist'
   id:
     | '__root__'
     | '/'
@@ -84,6 +94,7 @@ export interface FileRouteTypes {
     | '/closet'
     | '/lookbook'
     | '/outfits'
+    | '/pack'
     | '/stylist'
   fileRoutesById: FileRoutesById
 }
@@ -93,6 +104,7 @@ export interface RootRouteChildren {
   ClosetRoute: typeof ClosetRoute
   LookbookRoute: typeof LookbookRoute
   OutfitsRoute: typeof OutfitsRoute
+  PackRoute: typeof PackRoute
   StylistRoute: typeof StylistRoute
 }
 
@@ -133,6 +145,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OutfitsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/pack': {
+      id: '/pack'
+      path: '/pack'
+      fullPath: '/pack'
+      preLoaderRoute: typeof PackRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/stylist': {
       id: '/stylist'
       path: '/stylist'
@@ -149,6 +168,7 @@ const rootRouteChildren: RootRouteChildren = {
   ClosetRoute: ClosetRoute,
   LookbookRoute: LookbookRoute,
   OutfitsRoute: OutfitsRoute,
+  PackRoute: PackRoute,
   StylistRoute: StylistRoute,
 }
 export const routeTree = rootRouteImport

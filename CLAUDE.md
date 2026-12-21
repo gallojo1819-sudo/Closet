@@ -4,7 +4,7 @@ Personal wardrobe app (TanStack Start + React 19, Zustand store persisted as `cl
 
 ## Routes
 
-- `/` Today, `/closet`, `/add`, `/lookbook` are the pages.
+- `/` Today, `/closet`, `/add`, `/lookbook`, `/pack` are the pages.
 - `/outfits` redirects to `/lookbook` on purpose: the Outfits room was folded into the Lookbook in
   "Five rooms. Tap a look." (1d3ab5b, Sep 12 2026). Keep the redirect; old links still land.
 - `/stylist` has no page of its own on purpose: it opens the stylist dock's panel and steps back to
