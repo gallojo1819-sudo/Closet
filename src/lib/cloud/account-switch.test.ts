@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { mergeForSync } from "./commit.ts";
 import {
+  mayRestoreDeviceCopy,
   planAccountLink,
   readLocalOwner,
   shouldReplaceLocalRack,
@@ -110,5 +111,20 @@ describe("account switch on a shared device", () => {
     writeLocalOwner("tester", [], storage);
     assert.equal(store.get(LOCAL_OWNER_KEY), "tester");
     assert.equal(readLocalOwner(storage), "tester");
+  });
+
+  it("does not restore an IndexedDB copy stamped for another owner", () => {
+    assert.equal(
+      mayRestoreDeviceCopy({ localOwner: "tester", copyOwner: "joe", signedInUserId: "tester" }),
+      false,
+    );
+    assert.equal(
+      mayRestoreDeviceCopy({ localOwner: "joe", copyOwner: "joe", signedInUserId: "joe" }),
+      true,
+    );
+    assert.equal(
+      mayRestoreDeviceCopy({ localOwner: null, copyOwner: null, signedInUserId: null }),
+      true,
+    );
   });
 });

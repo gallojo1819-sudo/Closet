@@ -29,6 +29,7 @@ async function postFeedbackWebhook(payload: Record<string, unknown>): Promise<vo
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(3000),
     });
   } catch {
     /* best-effort: a webhook miss does not fail the note */

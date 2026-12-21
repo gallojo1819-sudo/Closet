@@ -94,6 +94,22 @@ export function planAccountLink(opts: {
   return { action: "merge", next: stripDemo(next), adoptLocal: true };
 }
 
+/**
+ * Whether the IndexedDB closet copy / selfie may be restored onto this device view.
+ * A copy stamped for another owner, or a local-owner marker that is not the signed-in
+ * user, must not come back after a reload.
+ */
+export function mayRestoreDeviceCopy(opts: {
+  localOwner: string | null;
+  copyOwner: string | null;
+  signedInUserId: string | null;
+}): boolean {
+  if (opts.copyOwner && opts.localOwner && opts.copyOwner !== opts.localOwner) return false;
+  if (opts.signedInUserId && opts.copyOwner && opts.copyOwner !== opts.signedInUserId) return false;
+  if (opts.signedInUserId && opts.localOwner && opts.localOwner !== opts.signedInUserId) return false;
+  return true;
+}
+
 export function readLocalOwner(storage?: Pick<Storage, "getItem"> | null): string | null {
   const store = storage ?? (typeof window !== "undefined" ? window.localStorage : null);
   if (!store) return null;

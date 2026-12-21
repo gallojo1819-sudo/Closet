@@ -53,6 +53,7 @@ export async function putClosetMeta(meta: {
   messages?: unknown;
   seenLooks?: unknown;
   taste?: unknown;
+  owner?: unknown;
 }): Promise<void> {
   const blob = new Blob([JSON.stringify({ v: 6, ...meta })], {
     type: "application/json",
@@ -72,6 +73,7 @@ export async function getClosetMeta(): Promise<{
   messages?: unknown;
   seenLooks?: unknown;
   taste?: unknown;
+  owner?: unknown;
 } | null> {
   const blob = await getImage(CLOSET_META_KEY);
   if (!blob) return null;
@@ -86,6 +88,7 @@ export async function getClosetMeta(): Promise<{
       refPhotoBackup?: unknown;
       messages?: unknown;
       taste?: unknown;
+      owner?: unknown;
       v?: number;
     };
     if (!Array.isArray(data.garments) || data.garments.length === 0) return null;

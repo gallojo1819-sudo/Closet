@@ -1,6 +1,9 @@
 import {
+  deleteImage,
   getImage,
   isIdbKey,
+  putClosetMeta,
+  putImage,
   refImageKey,
 } from "../images.ts";
 import { livePool, scrubRack } from "../rack.ts";
@@ -728,7 +731,7 @@ function schedulePush() {
   }, PUSH_MS);
 }
 
-function applyReplacement(userId: string, next: ReturnType<typeof planAccountLink>["next"]) {
+async function applyReplacement(userId: string, next: ReturnType<typeof planAccountLink>["next"]) {
   holdPush = true;
   try {
     useCloset.setState({
@@ -746,10 +749,51 @@ function applyReplacement(userId: string, next: ReturnType<typeof planAccountLin
   } finally {
     holdPush = false;
   }
+  const live = useCloset.getState();
+  try {
+    await putClosetMeta({
+      garments: live.garments,
+      looks: live.looks,
+      journal: live.journal,
+      avoid: live.avoid,
+      drop: live.drop,
+      refPhoto: null,
+      refPhotoBackup: null,
+      messages: [],
+      seenLooks: {},
+      taste: live.taste,
+      owner: userId,
+    });
+  } catch {
+    /* IDB unavailable: boot restore still skips a mismatched owner stamp */
+  }
+  try {
+    await deleteImage(refImageKey());
+  } catch {
+    /* leftover blob is ignored on the next boot when the copy is empty */
+  }
   writeLast(
     userId,
-    accountPool(useCloset.getState().garments).map((g) => g.id),
+    accountPool(live.garments).map((g) => g.id),
   );
+}
+
+async function restoreOwnRef(userId: string): Promise<void> {
+  const sb = getSupabase();
+  if (!sb) return;
+  const folder = `${userId}/me`;
+  try {
+    const { data: listed } = await sb.storage.from(closetImagesBucket()).list(folder, { limit: 20 });
+    const names = (listed ?? []).map((row) => row.name).filter((name): name is string => Boolean(name));
+    const name = names.find((n) => n === "ref.jpg") ?? names.find((n) => /^ref-.+\.jpg$/i.test(n));
+    if (!name) return;
+    const { data, error } = await sb.storage.from(closetImagesBucket()).download(`${folder}/${name}`);
+    if (error || !data) return;
+    await putImage(refImageKey(), data);
+    useCloset.setState({ refPhoto: refImageKey(), refPhotoBackup: null });
+  } catch {
+    /* the cloud selfie stays on the account; the next pull can try again */
+  }
 }
 
 async function firstLink(userId: string) {
@@ -771,8 +815,9 @@ async function firstLink(userId: string) {
       base: mem.base,
     });
     if (plan.action === "replace") {
-      applyReplacement(userId, plan.next);
+      await applyReplacement(userId, plan.next);
       mem = rememberPull(mem, fetched.cloud, plan.next);
+      if (plan.next.refPhoto) await restoreOwnRef(userId);
     } else {
       await absorb(userId, fetched);
     }
@@ -873,23 +918,32 @@ export function startCloudSync(): () => void {
     const user = session?.user
       ? { id: session.user.id, email: session.user.email ?? null }
       : null;
-    patchAccount({ user, pending: false, configured: true, access: user ? "unknown" : "unknown" });
+    const prevId = getAccount().user?.id ?? null;
+    const sameUser = Boolean(user && prevId === user.id);
     if (!user) {
+      patchAccount({ user: null, pending: false, configured: true, access: "unknown" });
       mem = freshMemory();
-      patchAccount({ access: "unknown" });
       return;
     }
-    if (event === "INITIAL_SESSION" || event === "SIGNED_IN") {
+    if (!sameUser) {
+      patchAccount({ user, pending: false, configured: true, access: "unknown" });
+    } else {
+      patchAccount({ user, pending: false, configured: true });
+    }
+    const startLink = event === "INITIAL_SESSION" || event === "SIGNED_IN" || !sameUser;
+    const refreshUnknown = sameUser && getAccount().access === "unknown";
+    if (!startLink && !refreshUnknown) return;
+    if (startLink) {
       mem = freshMemory();
       if (peekPendingEdit()) mem = markDirty(mem);
-      void (async () => {
-        const tier = await resolveAccess(user.email);
-        if (getAccount().user?.id !== user.id) return;
-        patchAccount({ access: tier === "signed_out" ? "denied" : tier });
-        if (!isAllowedTier(tier)) return;
-        await firstLink(user.id);
-      })();
     }
+    void (async () => {
+      const tier = await resolveAccess(user.email);
+      if (getAccount().user?.id !== user.id) return;
+      patchAccount({ access: tier === "signed_out" ? "denied" : tier });
+      if (!isAllowedTier(tier)) return;
+      if (startLink) await firstLink(user.id);
+    })();
   });
 
   const onVis = () => {
