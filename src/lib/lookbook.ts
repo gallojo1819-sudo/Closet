@@ -1353,7 +1353,7 @@ export function weekStripDays(input: {
   });
 }
 
-export function rackCanDress(garments: Garment[]): boolean {
+export function rackCanDress(garments: Garment[], wardrobe?: "mens" | "womens" | "both"): boolean {
   const pool = lookbookPool(garments);
   const top = pool.some((g) => {
     const s = slotOf(g);
@@ -1361,6 +1361,10 @@ export function rackCanDress(garments: Garment[]): boolean {
   });
   const bottom = pool.some((g) => slotOf(g) === "bottom");
   const shoe = pool.some((g) => slotOf(g) === "footwear");
+  if (wardrobe === "womens" || wardrobe === "both") {
+    const one = pool.some((g) => slotOf(g) === "dress" || g.category === "dress");
+    return shoe && ((top && bottom) || one);
+  }
   return top && bottom && shoe;
 }
 

@@ -21,7 +21,8 @@ import { isLinenCampPiece, isOvercoatPiece, lookFitsSeason, pieceFitsSeason, sea
 import { cardiganPiece, nonCollaredKnit, thinSoloTop } from "./outfit-rules.ts";
 import { countsAsOuter, jacketInfo, jacketRequired, jeansWithBlazer, slotPieces, wearSlot } from "./stylist/jackets.ts";
 import { JACKET_COVER_IDS, needsJacketOnly, pieceRuleFails, relaxTiers, ruleFails, type RuleCtx } from "./stylist/legal.ts";
-import { wordsCategory } from "./camera-tag.ts";
+import { isOnePiece, womenswearOn } from "./one-piece.ts";
+import { womenswearWordCategory, wordsCategory } from "./camera-tag.ts";
 import { readGarment, readPool } from "./garment-read.ts";
 import { livePool } from "./rack.ts";
 import { familyHasNoLegalJacket } from "./family-jacket.ts";
@@ -699,13 +700,20 @@ function slotTest(g: Garment): Slot | null {
   }
   // A jacket filed as a top is still outerwear. Stored category is not rewritten.
   if (jacketWord) return "outerwear";
-  if (top) return "top";
-  if (outer) return "outerwear";
-  if (piece.category === "other") return null;
-  if ((KNOWN_SLOTS as readonly string[]).includes(piece.category)) {
-    return piece.category as Slot;
-  }
-  return null;
+  let today: Slot | null = null;
+  if (top) today = "top";
+  else if (outer) today = "outerwear";
+  else if (piece.category === "other") today = null;
+  else if ((KNOWN_SLOTS as readonly string[]).includes(piece.category)) today = piece.category as Slot;
+  /* The older lists already named a slot that matches the stored category. */
+  if (today !== null && (piece.category === today || piece.category === "other")) return today;
+  /* A womenswear word fills a piece the older lists left unslotted, or agrees with the stored category. */
+  const extraCat = womenswearWordCategory(blob);
+  const extra =
+    extraCat && (KNOWN_SLOTS as readonly string[]).includes(extraCat) ? (extraCat as Slot) : null;
+  if (!extra) return today;
+  if (today === null || piece.category === extra) return extra;
+  return today;
 }
 
 export function pairKey(a: string, b: string): string {
@@ -926,6 +934,8 @@ export type PickOpts = {
   widen?: boolean;
   /** Experiment: waive the fixed soft ids and allow a FAMILY-only cross-lane mix. Absent is today's path. */
   experiment?: boolean;
+  /** Absent or "mens" is today's search. "womens" and "both" also dress a one-piece with shoes. */
+  wardrobe?: "mens" | "womens" | "both";
   /** The rotation weights' inputs; today defaults to the clock's day. */
   today?: string;
   journal?: WeightCtx["journal"];
@@ -1055,6 +1065,7 @@ export function pickLookWith(garments: Garment[], opts: PickOpts): PickResultDet
     lockedIds: lockedSet,
     ...(opts.widen ? { widen: true as const } : {}),
     ...(opts.experiment ? { experiment: true as const } : {}),
+    ...(womenswearOn(opts.wardrobe) ? { wardrobe: opts.wardrobe } : {}),
   };
   const weight = (g: Garment) => {
     if (lockedSet.has(g.id)) return 1;
@@ -1065,23 +1076,38 @@ export function pickLookWith(garments: Garment[], opts: PickOpts): PickResultDet
   const excluded = new Set(opts.excludeIds ?? []);
   const dressable = excluded.size ? pool.filter((g) => !excluded.has(g.id) || lockedSet.has(g.id)) : pool;
   const outerF = dressOuterTempF(opts.weather);
-  const familyFit = opts.widen || opts.experiment ? { ...(opts.widen ? { widen: true as const } : {}), ...(opts.experiment ? { experiment: true as const } : {}) } : undefined;
+  const familyFit =
+    opts.widen || opts.experiment || womenswearOn(opts.wardrobe)
+      ? {
+          ...(opts.widen ? { widen: true as const } : {}),
+          ...(opts.experiment ? { experiment: true as const } : {}),
+          ...(womenswearOn(opts.wardrobe) ? { wardrobe: opts.wardrobe } : {}),
+        }
+      : undefined;
   const inFamily = (g: Garment) => !family || lockedSet.has(g.id) || pieceCanJoin(g, family, slotOf(g), outerF, familyFit);
   const by = (test: (g: Garment) => boolean, required = true) => {
     const raw = dressable.filter((g) => test(g) && inFamily(g));
     const kept = raw.filter((g) => !vetoed.has(g.id) || lockedSet.has(g.id));
     return kept.length || !required ? kept : raw;
   };
+  const allowOne = womenswearOn(opts.wardrobe);
   const pin = new Map<"top" | "bottom" | "footwear" | "outerwear", Garment>();
+  let pinnedOne: Garment | null = null;
   for (const id of lockedSet) {
     const g = pool.find((x) => x.id === id);
     if (!g) continue;
     const s = slotOf(g);
     if (!s || s === "accessory") continue;
+    if (allowOne && isOnePiece(g)) {
+      pinnedOne ??= g;
+      continue;
+    }
     const key = s === "dress" ? "top" : s;
     if (!pin.has(key)) pin.set(key, g);
   }
   let tops = pin.get("top") ? [pin.get("top")!] : by(isTopSlot);
+  const onePieces = allowOne ? (pinnedOne ? [pinnedOne] : by(isOnePiece)) : [];
+  if (allowOne) tops = tops.filter((g) => !isOnePiece(g));
   const bottoms = pin.get("bottom") ? [pin.get("bottom")!] : by((g) => slotOf(g) === "bottom");
   const shoePool = pin.get("footwear") ? [pin.get("footwear")!] : by((g) => slotOf(g) === "footwear");
   /* Wet day: dress without suede shoes first. They return only when that draw finds nothing. */
@@ -1147,12 +1173,14 @@ export function pickLookWith(garments: Garment[], opts: PickOpts): PickResultDet
   const dressHero = (hero: Garment, relax: readonly string[], strict: boolean, budgetStart: number): Found | null => {
     const ctx: RuleCtx = { ...baseCtx, relax };
     let budget = budgetStart;
-    const heroSlot = isTopSlot(hero) ? "top" : slotOf(hero) === "bottom" ? "bottom" : "shoe";
-    /* A closet short of a core slot dresses nothing: a look is one top, one bottom and one pair of shoes. */
+    const heroIsOne = allowOne && isOnePiece(hero);
+    const heroSlot = heroIsOne ? "top" : isTopSlot(hero) ? "top" : slotOf(hero) === "bottom" ? "bottom" : "shoe";
+    /* A closet short of a core slot dresses nothing: a look is one top, one bottom and one pair of shoes.
+       A one-piece hero keeps the bottom empty: the look is that piece and a pair of shoes. */
     const order = (list: Garment[], own: boolean): (Garment | null)[] =>
       own ? [hero] : drawOrder(list.filter((g) => g.id !== hero.id), weight, rng);
     const topList = order(tops, heroSlot === "top");
-    const bottomList = order(bottoms, heroSlot === "bottom");
+    const bottomList = heroIsOne ? [null] : order(bottoms, heroSlot === "bottom");
     const shoeList = order(shoes, heroSlot === "shoe");
     /* Pairs of partner ranks by their sum: the two best-drawn partners first, then the next. */
     const pairs: [number, number, number][] = [];
@@ -1227,6 +1255,50 @@ export function pickLookWith(garments: Garment[], opts: PickOpts): PickResultDet
         return bare;
       }
     }
+    /* A locked shoe, or a shoe drawn as the hero, may be dressed around a one-piece when no top and bottom fit. */
+    if (allowOne && !held && heroSlot === "shoe" && !pin.get("bottom") && !pin.get("top") && onePieces.length) {
+      const pieceOrder = drawOrder(onePieces.filter((g) => g.id !== hero.id), weight, rng);
+      for (const op of pieceOrder) {
+        if (budget <= 0 || spent()) break;
+        const core = [op, hero];
+        if (!coreOk(core, strict)) continue;
+        budget -= 1;
+        tried += 1;
+        const failed = ruleFails(core, ctx);
+        const bareOk = failed.length === 0 && (!opts.legalCombo || opts.legalCombo(core));
+        const jacketOnly = needsJacketOnly(failed);
+        if (!bareOk && !jacketOnly) {
+          noteFailed(failed);
+          continue;
+        }
+        if (bareOk && !wantOuter && rng() < BARE_ODDS) {
+          const bare: Found = { ids: core.map((g) => g.id), hero: hero.id, relaxed: waivedBy(core) };
+          if (tasteSkip(core, bare)) continue;
+          return bare;
+        }
+        const outerOrder = drawOrder(outers.filter((o) => !core.some((c) => c.id === o.id)), weight, rng);
+        for (const o of outerOrder) {
+          if (budget <= 0 || spent()) break;
+          const full = [...core, o];
+          if (opts.legalCombo && !opts.legalCombo(full)) continue;
+          budget -= 1;
+          tried += 1;
+          const fullFailed = ruleFails(full, ctx);
+          if (fullFailed.length) {
+            noteFailed(fullFailed);
+            continue;
+          }
+          const found: Found = { ids: full.map((g) => g.id), hero: hero.id, relaxed: waivedBy(full) };
+          if (tasteSkip(full, found)) continue;
+          return found;
+        }
+        if (bareOk && !opts.requireOuter && !pin.get("outerwear")) {
+          const bare: Found = { ids: core.map((g) => g.id), hero: hero.id, relaxed: waivedBy(core) };
+          if (tasteSkip(core, bare)) continue;
+          return bare;
+        }
+      }
+    }
     return held;
   };
   /** The rules the found look needed waived: what it fails under the strict rules (empty when it passes them). */
@@ -1239,9 +1311,11 @@ export function pickLookWith(garments: Garment[], opts: PickOpts): PickResultDet
    * hero with WIDE_SCALE times the budget, so a closet with a passing look always yields one.
    */
   /* A locked core piece is the hero: every look holds it, and its partner draw already covers the rest, so no other hero is searched. */
-  const lockedCore = [pin.get("top"), pin.get("bottom"), pin.get("footwear")].filter((g): g is Garment => Boolean(g));
+  const lockedCore = [pin.get("top"), pin.get("bottom"), pin.get("footwear"), ...(pinnedOne ? [pinnedOne] : [])].filter((g): g is Garment => Boolean(g));
   const attempt = (strict: boolean, wide = false): Found | null => {
-    const heroPool = lockedCore.length ? lockedCore : [...tops, ...bottoms, ...shoes].filter((g, i, all) => all.findIndex((x) => x.id === g.id) === i);
+    const heroPool = lockedCore.length
+      ? lockedCore
+      : [...tops, ...bottoms, ...shoes, ...onePieces].filter((g, i, all) => all.findIndex((x) => x.id === g.id) === i);
     const ordered = drawOrder(heroPool, weight, rng);
     const heroes = wide ? ordered : ordered.slice(0, HERO_TRIES);
     const scale = wide ? WIDE_SCALE : 1;

@@ -121,9 +121,27 @@ const MODEL_CATEGORY: Record<string, Category> = {
 };
 
 /**
+ * Womenswear words the older lists do not name. Used only when those lists return nothing,
+ * so a menswear name keeps the category it already had.
+ */
+export function womenswearWordCategory(text: string): Category | null {
+  const t = text.toLowerCase();
+  if (/\b(jumpsuits?|rompers?|playsuits?)\b/.test(t)) return "dress";
+  if (/\b((midi|mini|maxi)\s+)?skirts?\b/.test(t)) return "bottom";
+  if (/\b(heels?|pumps?|stilettos?|ballet\s+flats?|flats|sandals?|ankle\s+boots?|knee[- ]high\s+boots?)\b/.test(t)) {
+    return "footwear";
+  }
+  if (/\b(blouses?|camisoles?|camis?|bodysuits?|tank\s+tops?)\b/.test(t)) return "top";
+  if (/\b(trench(\s+coats?)?|cropped\s+jackets?)\b/.test(t)) return "outerwear";
+  if (/\b(handbags?|totes?|clutches?|shoulder\s+bags?|crossbod(?:y|ies))\b/.test(t)) return "accessory";
+  return null;
+}
+
+/**
  * Category from the words alone (name, subtype, a real note). Shoes and bottoms first, so
  * "boot cut jeans" is a bottom; a hoodie is a top even next to a jacket word; then jackets,
- * then every knit / sweat / shirt word. Null when nothing names a slot.
+ * then every knit / sweat / shirt word. A womenswear word applies only when nothing above
+ * named a slot. Null when nothing names a slot.
  */
 export function wordsCategory(text: string): Category | null {
   const t = text.toLowerCase();
@@ -136,7 +154,7 @@ export function wordsCategory(text: string): Category | null {
   if (DRESS_WORDS.test(t)) return "dress";
   if (TOP_WORDS.test(t)) return "top";
   if (ACCESSORY_WORDS.test(t)) return "accessory";
-  return null;
+  return womenswearWordCategory(t);
 }
 
 /**
@@ -152,7 +170,8 @@ export function cameraPieceCategory(name: string, subtype: string, model: string
   if (listed && listed !== "other") return listed;
   const mapped = MODEL_CATEGORY[modelWord];
   if (mapped) return mapped;
-  return wordsCategory(`${name} ${subtype}`) ?? "other";
+  const fromWords = wordsCategory(`${name} ${subtype}`);
+  return fromWords ?? "other";
 }
 
 function legibleBrand(brand: string): string {

@@ -14,6 +14,7 @@ import { leadPiece } from "./look-collage.ts";
 import { comboKey } from "./lookbook.ts";
 import { seasonFromWeather, seasonWarmth, type Season } from "./season.ts";
 import { dressOuterTempF, pieceCanJoin, type StyleFamily } from "./style-family.ts";
+import { isOnePiece, lookIsShown, womenswearOn } from "./one-piece.ts";
 import { isOuterCandidate, mildWinter, slotOf } from "./style.ts";
 import { jacketRequired } from "./stylist/jackets.ts";
 import { EXPERIMENT_BOOK_QUOTA } from "./experiment-mix.ts";
@@ -50,6 +51,8 @@ export function bookSupply(
     widen?: boolean;
     color?: string | null;
     experiment?: boolean;
+    /** Absent or "mens" keeps today's book. */
+    wardrobe?: "mens" | "womens" | "both";
   } = {},
 ): BookSupply {
   const max = opts.max ?? 5;
@@ -76,17 +79,24 @@ export function bookSupply(
     },
     pool: garments,
     taste: opts.taste,
+    ...(womenswearOn(opts.wardrobe) ? { wardrobe: opts.wardrobe } : {}),
   };
+  const allowOne = womenswearOn(opts.wardrobe);
+  const longEnough = (look: Garment[]) => lookIsShown(look, opts.wardrobe);
   const heroOf = (look: Garment[]) => leadPiece(look);
   const sameSlot = (a: Garment[], b: Garment[], slot: string) => {
-    const x = a.find((g) => slotOf(g) === slot && g.id !== heroOf(a)?.id);
+    const matches = (g: Garment) => {
+      if ((slot === "top" || slot === "bottom") && allowOne && isOnePiece(g)) return true;
+      return slotOf(g) === slot;
+    };
+    const x = a.find((g) => matches(g) && g.id !== heroOf(a)?.id);
     return Boolean(x && b.some((g) => g.id === x.id));
   };
   const bottomUses = (look: Garment[]) => looks.filter((l) => sameSlot(l, look, "bottom")).length;
   const hardOf = (look: Garment[], widened: boolean) => ruleHits(look, widened ? { ...ctx, widen: true } : ctx).hard;
   /* A second look on a hero must change the top and the bottom. */
   const accept = (look: Garment[], restyle = false, widened = false): boolean => {
-    if (looks.length >= max || look.length < 3) return false;
+    if (looks.length >= max || !longEnough(look)) return false;
     if (!bookPassesColor(look, opts.color)) return false;
     if (look.some((g) => otherIds.has(g.id) || g.category === "other")) return false;
     const lead = heroOf(look);
@@ -106,13 +116,20 @@ export function bookSupply(
   };
   /* The engine page first. Look 01 stays its first card that passes. */
   for (const look of opts.seed ?? []) accept(look);
-  const slotHero = (g: Garment) => (needJacket ? isOuterCandidate(g) && slotOf(g) !== "top" : slotOf(g) === "top");
+  const slotHero = (g: Garment) => {
+    if (allowOne && isOnePiece(g)) return true;
+    return needJacket ? isOuterCandidate(g) && slotOf(g) !== "top" : slotOf(g) === "top";
+  };
   let seen = new Set<string>();
   const pickCandidates = (widened: boolean) => {
     const next: Garment[] = [];
     for (const g of garments) {
       if (otherIds.has(g.id) || g.category === "other") continue;
-      if (!slotHero(g) || !pieceCanJoin(g, family, slotOf(g), temp, widened ? { widen: true } : undefined)) continue;
+      const join =
+        widened || allowOne
+          ? { ...(widened ? { widen: true as const } : {}), ...(allowOne ? { wardrobe: opts.wardrobe } : {}) }
+          : undefined;
+      if (!slotHero(g) || !pieceCanJoin(g, family, slotOf(g), temp, join)) continue;
       if (pieceRuleFails(g, ctx).some((id) => id.startsWith("SEA-") || id === "DELETED")) continue;
       /* A jacket two warmth steps off this day cannot lead a look. Skip the draw. */
       if (needJacket && isOuterCandidate(g) && slotOf(g) !== "top") {
@@ -142,6 +159,7 @@ export function bookSupply(
          A widened miss is capped the same way: summer Modern has few of these tops. */
       ...(widened || looks.length >= 4 ? { maxTries: widened ? 400 : 200 } : {}),
       ...(widened ? { widen: true as const } : {}),
+      ...(allowOne ? { wardrobe: opts.wardrobe } : {}),
       ...(previous ? { previousIds: previous.map((g) => g.id), skip: true } : {}),
     });
     return picked.ids.map((id) => byId.get(id)).filter((g): g is Garment => Boolean(g));
@@ -183,7 +201,7 @@ export function bookSupply(
     const expCtx: RuleCtx = { ...ctx, experiment: true };
     let experimentN = looks.filter((look) => experimentOnlyLook(look, ctx)).length;
     const acceptExperiment = (look: Garment[]): boolean => {
-      if (experimentN >= EXPERIMENT_BOOK_QUOTA || look.length < 3) return false;
+      if (experimentN >= EXPERIMENT_BOOK_QUOTA || !longEnough(look)) return false;
       if (!bookPassesColor(look, opts.color)) return false;
       if (look.some((g) => otherIds.has(g.id) || g.category === "other")) return false;
       const lead = heroOf(look);
@@ -223,6 +241,7 @@ export function bookSupply(
         excludeIds: [...otherIds],
         maxTries: 80,
         experiment: true,
+        ...(allowOne ? { wardrobe: opts.wardrobe } : {}),
       });
       acceptExperiment(picked.ids.map((id) => byId.get(id)).filter((g): g is Garment => Boolean(g)));
     }

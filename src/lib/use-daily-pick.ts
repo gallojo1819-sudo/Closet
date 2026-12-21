@@ -16,6 +16,7 @@ import { useCloset } from "./store";
 import { persistGate } from "./store-persist";
 import { todayOccasion } from "./style";
 import { useExperiment } from "./experiment";
+import { useCurrentWardrobeMode, type WardrobeMode } from "./wardrobe-mode";
 import { freezeTodayConditions, freezeTodaySeason } from "./today-season";
 import { todayNY } from "./utils";
 import { getNycWeather } from "./weather";
@@ -32,11 +33,13 @@ export function useDailyPick(): void {
   const sampleOnly = garments.length > 0 && !hasRealPieces(garmentsAll);
   const settled = !sampleOnly || (!account.pending && !account.user);
   const experiment = useExperiment();
+  const wardrobe = useCurrentWardrobeMode();
 
   useEffect(() => {
     if (!hydrated || !settled) return;
     /* Experiment toggle re-picks at once. The weather call must not delay it. */
     repickTodayIfExperimentChanged(experiment);
+    repickTodayIfWardrobeChanged(wardrobe);
     let cancelled = false;
     (async () => {
       const setDrop = useCloset.getState().setDrop;
@@ -116,7 +119,40 @@ export function useDailyPick(): void {
     return () => {
       cancelled = true;
     };
-  }, [hydrated, settled, liveKey, experiment]);
+  }, [hydrated, settled, liveKey, experiment, wardrobe]);
+}
+
+/** Last wardrobe the daily pick rolled under. Null until the first settled pick. */
+let lastWardrobe: WardrobeMode | null = null;
+
+/**
+ * An unworn drop is re-picked for the new mode with the same weather.
+ * A worn drop stays. The first read only records the mode.
+ */
+export function repickTodayIfWardrobeChanged(mode: WardrobeMode): void {
+  if (lastWardrobe === null || lastWardrobe === mode) {
+    lastWardrobe = mode;
+    return;
+  }
+  lastWardrobe = mode;
+  const drop = useCloset.getState().drop;
+  const today = todayNY();
+  if (!drop || drop.date !== today || drop.worn || drop.verdict === "worn") return;
+  const season = freezeTodaySeason(drop.weather?.f);
+  const conditions = freezeTodayConditions(
+    drop.weather ? { highF: drop.weather.highF, wet: drop.weather.wet, windy: drop.weather.windy } : null,
+    today,
+  );
+  const wasOpen = persistGate.open;
+  persistGate.open = false;
+  try {
+    useCloset.getState().rerollDrop(drop.weather, todayOccasion(drop), undefined, undefined, {
+      season,
+      ...(conditions ? { conditions } : {}),
+    });
+  } finally {
+    persistGate.open = wasOpen;
+  }
 }
 
 /** Last Experiment value the daily pick rolled under. Null until the first settled pick. */

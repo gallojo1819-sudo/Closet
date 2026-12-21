@@ -11,7 +11,9 @@ import { comboKey, rackCanDress } from "../lookbook.ts";
 import { pieceLabel } from "../piece-label.ts";
 import { livePool } from "../rack.ts";
 import { seasonFromWeather } from "../season.ts";
+import { lookIsShown, womenswearOn } from "../one-piece.ts";
 import { slotOf } from "../style.ts";
+import type { WardrobeMode } from "../wardrobe-mode.ts";
 import { passesRules, type RuleCtx } from "../stylist/legal.ts";
 import type { TasteMemory } from "../taste.ts";
 import type { Garment, Occasion, WearEntry, WeatherSnap } from "../types.ts";
@@ -62,6 +64,8 @@ export type PlanTripOpts = {
   journal?: readonly Pick<WearEntry, "date" | "garmentIds" | "verdict">[];
   ownerSeed: string;
   place?: string;
+  /** Absent or "mens" packs as today. */
+  wardrobe?: WardrobeMode;
 };
 
 export type PlanTripEmpty = { empty: true };
@@ -75,7 +79,7 @@ export type ChecklistItem = {
 };
 
 export type ChecklistGroup = {
-  title: "Outerwear" | "Tops" | "Bottoms" | "Shoes" | "Accessories";
+  title: "Outerwear" | "Dresses & jumpsuits" | "Tops" | "Bottoms" | "Shoes" | "Accessories";
   items: ChecklistItem[];
 };
 
@@ -194,6 +198,7 @@ export function dayRuleCtx(
   pool: readonly Garment[],
   taste?: TasteMemory,
   relax?: readonly string[],
+  wardrobe?: WardrobeMode,
 ): RuleCtx {
   const engine = engineOccasion(occasion);
   const season = seasonFromWeather(weather.f, dateFromIso(date));
@@ -219,6 +224,7 @@ export function dayRuleCtx(
     pool,
     ...(taste ? { taste } : {}),
     ...(relax && relax.length ? { relax } : {}),
+    ...(womenswearOn(wardrobe) ? { wardrobe } : {}),
   };
 }
 
@@ -229,7 +235,7 @@ function lookPasses(
   relaxed: readonly string[],
 ): boolean {
   const pieces = piecesOf(ids, byId);
-  if (pieces.length < 3) return false;
+  if (!lookIsShown(pieces, ctx.wardrobe)) return false;
   return passesRules(pieces, { ...ctx, ...(relaxed.length ? { relax: relaxed } : {}) }).pass;
 }
 
@@ -276,6 +282,7 @@ type DrawBits = {
   ownerSeed: string;
   liveIds: string;
   startDate: string;
+  wardrobe?: WardrobeMode;
 };
 
 function firstSalt(
@@ -309,6 +316,7 @@ function drawDay(
       today: day.date,
       ...(excludeIds.length ? { excludeIds } : {}),
       ...(excludeKeys.length ? { excludeKeys } : {}),
+      ...(womenswearOn(bits.wardrobe) ? { wardrobe: bits.wardrobe } : {}),
     },
     dateFromIso(day.date),
   );
@@ -351,7 +359,7 @@ function applyReuse(
   cap: number,
 ): string[] {
   if (ids.length === 0) return ids;
-  const ctx = dayRuleCtx(day.occasion, day.weather, day.date, bits.pool, bits.taste);
+  const ctx = dayRuleCtx(day.occasion, day.weather, day.date, bits.pool, bits.taste, undefined, bits.wardrobe);
   let next = ids;
   next = reuseSlot(next, "bottom", usedBottoms, cap, bits.byId, ctx, relaxed);
   next = reuseSlot(next, "footwear", usedShoes, cap, bits.byId, ctx, relaxed);
@@ -445,7 +453,7 @@ function mapsFromDays(
 
 function bitsOf(garments: Garment[], opts: PlanTripOpts, startDate: string): DrawBits | null {
   const pool = livePool(garments);
-  if (!rackCanDress(pool)) return null;
+  if (!rackCanDress(pool, opts.wardrobe)) return null;
   return {
     pool,
     byId: byIdMap(pool),
@@ -454,6 +462,7 @@ function bitsOf(garments: Garment[], opts: PlanTripOpts, startDate: string): Dra
     ownerSeed: opts.ownerSeed,
     liveIds: liveIdsKey(pool),
     startDate,
+    ...(womenswearOn(opts.wardrobe) ? { wardrobe: opts.wardrobe } : {}),
   };
 }
 
@@ -591,8 +600,9 @@ export function setDayWeather(
   return repickDay(plan, dayIndex, garments, opts, { weather, weatherSource: source });
 }
 
-function groupTitle(slot: string | null, category: string): ChecklistGroup["title"] | null {
+function groupTitle(slot: string | null, category: string, wardrobe?: WardrobeMode): ChecklistGroup["title"] | null {
   if (slot === "outerwear" || category === "outerwear") return "Outerwear";
+  if (womenswearOn(wardrobe) && (slot === "dress" || category === "dress")) return "Dresses & jumpsuits";
   if (slot === "top" || slot === "dress" || category === "top" || category === "dress") return "Tops";
   if (slot === "bottom" || category === "bottom") return "Bottoms";
   if (slot === "footwear" || category === "footwear") return "Shoes";
@@ -604,7 +614,7 @@ export function checklistDaysLabel(days: readonly number[]): string {
   return days.map((d) => `Day ${d}`).join(", ");
 }
 
-export function packingChecklist(plan: TripPlan, garments: Garment[]): ChecklistGroup[] {
+export function packingChecklist(plan: TripPlan, garments: Garment[], wardrobe?: WardrobeMode): ChecklistGroup[] {
   const pool = livePool(garments);
   const byId = byIdMap(pool);
   const daysById = new Map<string, number[]>();
@@ -620,6 +630,7 @@ export function packingChecklist(plan: TripPlan, garments: Garment[]): Checklist
   }
   const buckets: Record<ChecklistGroup["title"], ChecklistItem[]> = {
     Outerwear: [],
+    "Dresses & jumpsuits": [],
     Tops: [],
     Bottoms: [],
     Shoes: [],
@@ -628,7 +639,7 @@ export function packingChecklist(plan: TripPlan, garments: Garment[]): Checklist
   for (const [id, days] of daysById) {
     const g = byId.get(id);
     if (!g) continue;
-    const title = groupTitle(slotOf(g), g.category);
+    const title = groupTitle(slotOf(g), g.category, wardrobe);
     if (!title) continue;
     days.sort((a, b) => a - b);
     buckets[title].push({
@@ -638,7 +649,7 @@ export function packingChecklist(plan: TripPlan, garments: Garment[]): Checklist
       days,
     });
   }
-  const order: ChecklistGroup["title"][] = ["Outerwear", "Tops", "Bottoms", "Shoes", "Accessories"];
+  const order: ChecklistGroup["title"][] = ["Outerwear", "Dresses & jumpsuits", "Tops", "Bottoms", "Shoes", "Accessories"];
   const out: ChecklistGroup[] = [];
   for (const title of order) {
     const items = buckets[title];

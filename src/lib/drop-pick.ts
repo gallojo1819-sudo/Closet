@@ -49,6 +49,8 @@ export type PickDropExtra = {
   suggested?: ReadonlyMap<string, string>;
   /** Experiment. Absent or false is today's path. */
   experiment?: boolean;
+  /** Absent or "mens" is today's pick. */
+  wardrobe?: "mens" | "womens" | "both";
 };
 
 export type PickDropDetail = { ids: string[]; relaxed: string[]; tried: number; noJacket?: boolean };
@@ -107,6 +109,7 @@ export function pickDropWith(
     excludeIds: extra.excludeIds,
     ...(extra.widen ? { widen: true as const } : {}),
     ...(extra.experiment ? { experiment: true as const } : {}),
+    ...(extra.wardrobe === "womens" || extra.wardrobe === "both" ? { wardrobe: extra.wardrobe } : {}),
     ...(extra.maxTries !== undefined ? { maxTries: extra.maxTries } : {}),
     minSlotChange: extra.skip ? 2 : 0,
     requireSilhouetteChange: Boolean(extra.skip),
@@ -153,6 +156,8 @@ export type PickOpts = {
   season?: Season;
   /** Experiment. Absent or false is today's path. */
   experiment?: boolean;
+  /** Absent or "mens" is today's pick. */
+  wardrobe?: "mens" | "womens" | "both";
 };
 
 export type PickResult = {
@@ -230,6 +235,7 @@ export function pickDropIds(state: PickState, opts: PickOpts = {}): PickResult {
       journal: state.journal,
       ...(opts.season ? { season: opts.season } : daily ? { season: daily.season } : {}),
       ...(opts.experiment ? { experiment: true as const } : {}),
+      ...(opts.wardrobe === "womens" || opts.wardrobe === "both" ? { wardrobe: opts.wardrobe } : {}),
     },
   );
   return {

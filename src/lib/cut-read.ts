@@ -52,13 +52,30 @@ function blobOf(g: CutPiece): string {
  * dropped. Bottoms get `legCut` only. Footwear and accessories get nothing.
  * Accepts the vision keys (`length`, `cut`, `leg`, `weight`) and the stored names.
  */
-export function parseCutRead(raw: unknown, category: string | undefined): CutRead {
+function skirtPiece(category: string, subtype: string | undefined): boolean {
+  return category === "bottom" && /\bskirts?\b/i.test(subtype ?? "");
+}
+
+/** Dresses, and skirts, may answer mini / midi / maxi. Stored values stay cropped / regular / long. */
+function hemLength(raw: unknown, category: string, subtype: string | undefined): CutLength | undefined {
+  const direct = oneOf(raw, CUT_LENGTHS);
+  if (direct) return direct;
+  if (typeof raw !== "string") return undefined;
+  if (category !== "dress" && !skirtPiece(category, subtype)) return undefined;
+  const v = raw.trim().toLowerCase();
+  if (v === "mini") return "cropped";
+  if (v === "midi") return "regular";
+  if (v === "maxi") return "long";
+  return undefined;
+}
+
+export function parseCutRead(raw: unknown, category: string | undefined, subtype?: string): CutRead {
   if (!raw || typeof raw !== "object") return {};
   const o = raw as Record<string, unknown>;
   const cat = String(category ?? "");
   const out: CutRead = {};
-  if (LENGTH_CATS.has(cat)) {
-    const length = oneOf(o.cutLength ?? o.length, CUT_LENGTHS);
+  if (LENGTH_CATS.has(cat) || skirtPiece(cat, subtype)) {
+    const length = hemLength(o.cutLength ?? o.length, cat, subtype);
     if (length) out.cutLength = length;
   }
   if (FIT_CATS.has(cat)) {
@@ -95,12 +112,12 @@ export function parseCues(raw: unknown): string[] {
  * was set by hand. Does not write `fit`.
  */
 export function cutPatchFromRead(
-  row: { cutSource?: CutSource; category?: string } | undefined,
+  row: { cutSource?: CutSource; category?: string; subtype?: string } | undefined,
   read: CutRead | unknown,
   category?: string,
 ): Partial<Pick<Garment, CutField | "cutSource">> {
   if (row?.cutSource === "manual") return {};
-  const parsed = parseCutRead(read, category ?? row?.category);
+  const parsed = parseCutRead(read, category ?? row?.category, row?.subtype);
   if (!parsed.cutLength && !parsed.cutFit && !parsed.legCut && !parsed.knitWeight) return {};
   return { ...parsed, cutSource: "vision" };
 }

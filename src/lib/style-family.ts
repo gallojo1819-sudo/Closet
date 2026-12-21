@@ -220,6 +220,8 @@ export type FamilyFitOptions = {
   widen?: boolean;
   /** Experiment: a dressable piece from another lane may join the draw. */
   experiment?: boolean;
+  /** Absent or "mens" keeps the family rules as they are. */
+  wardrobe?: "mens" | "womens" | "both";
 };
 
 export function isStreetwearTop(g: Garment): boolean {
@@ -426,6 +428,19 @@ function knitOverShirt(parts: LookParts): { knit: Garment; shirt: Garment } | nu
   return { knit, shirt };
 }
 
+function onePieceFamily(pieces: Garment[], slotOfPiece: SlotReader): boolean {
+  let dress = 0;
+  let shoe = 0;
+  let bottom = 0;
+  for (const g of pieces) {
+    const slot = slotOfPiece(g);
+    if (slot === "bottom") bottom += 1;
+    else if (slot === "footwear") shoe += 1;
+    else if (slot === "dress" || g.category === "dress" || /\b(jumpsuits?|rompers?|playsuits?)\b/.test(text(g))) dress += 1;
+  }
+  return dress === 1 && shoe === 1 && bottom === 0;
+}
+
 function oneCore(parts: LookParts): boolean {
   if (parts.bottoms.length !== 1 || parts.shoes.length !== 1) return false;
   if (parts.jackets.length > 1 || parts.layers.length > 1) return false;
@@ -562,7 +577,8 @@ export function lookFitsFamily(
      Widening is a separate verdict, and only when the caller asks for it. */
   const gate = coldDressOuterWeather(weatherF) ? "cold" : "base";
   const wide = options?.widen ? ":wide" : "";
-  return piecesMemo(pieces, `family:${family}:${reader}:${gate}${wide}`, (list) =>
+  const modeKey = options?.wardrobe === "womens" || options?.wardrobe === "both" ? `:${options.wardrobe}` : "";
+  return piecesMemo(pieces, `family:${family}:${reader}:${gate}${wide}${modeKey}`, (list) =>
     lookFitsFamilyUncached(list, family, slotOfPiece, weatherF, options),
   );
 }
@@ -576,6 +592,9 @@ function lookFitsFamilyUncached(
 ): boolean {
   const corrected = pieces.map(garmentForFamily);
   if (linenWithFlannel(corrected)) return false;
+  if ((options?.wardrobe === "womens" || options?.wardrobe === "both") && onePieceFamily(corrected, slotOfPiece)) {
+    return true;
+  }
   const parts = partsOf(corrected, slotOfPiece);
   if (!parts || !oneCore(parts)) return false;
   const cold = coldDressOuterWeather(weatherF);
@@ -610,6 +629,11 @@ export function pieceCanJoin(
   const widen = options?.widen === true;
   const worn = slot ?? defaultFamilySlot(piece);
   if (worn === "accessory" || worn === null) return false;
+  if (options?.wardrobe === "womens" || options?.wardrobe === "both") {
+    if (worn === "dress" || piece.category === "dress" || /\b(jumpsuits?|rompers?|playsuits?)\b/.test(text(piece))) return true;
+    if (worn === "outerwear") return true;
+    if (worn === "footwear" && /\b(heels?|pumps?|stilettos?|flats|sandals?)\b/.test(text(piece))) return true;
+  }
   if (options?.experiment) return worn === "top" || worn === "dress" || worn === "bottom" || worn === "footwear" || worn === "outerwear";
   if (worn === "footwear") {
     if (isSneaker(piece)) return family === "streetwear" || (family === "modern" && isPlainLeatherSneaker(piece));

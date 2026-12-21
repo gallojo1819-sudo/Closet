@@ -5,6 +5,7 @@ import { heroOccasionsFor, lookCountMap } from "./lookbook.ts";
 import type { TasteMemory } from "./taste.ts";
 import { livePool } from "./rack.ts";
 import { houseLegalCombo, type House } from "./houses.ts";
+import { womenswearOn } from "./one-piece.ts";
 import { anchorLookOk, isUnslottedLock, pairKey, pickLookWith, slotOf, weekUniformKeys } from "./style.ts";
 import { isStyleFamily, type StyleFamily } from "./style-family.ts";
 import {
@@ -166,6 +167,8 @@ export function dressThisPiece(opts: {
    * requireOuter. An unmeasured snap keeps the draw as it was.
    */
   season?: Season;
+  /** Absent or "mens" dresses as today. */
+  wardrobe?: "mens" | "womens" | "both";
 }): DressResult | null {
   const pool = livePool(opts.garments);
   const lockedIds = [...new Set(opts.lockedIds)].filter((id) =>
@@ -193,7 +196,9 @@ export function dressThisPiece(opts: {
     weather: opts.weather ?? { f: 68, label: "Fair", code: 2 },
     ...(gated && opts.weather && opts.season
       ? { season: opts.season, requireOuter: requireOuterFromSnap(occasion, opts.season, opts.weather) }
-      : {}),
+      : womenswearOn(opts.wardrobe) && opts.season
+        ? { season: opts.season }
+        : {}),
     lockedIds,
     previousIds: opts.previousIds,
     repeatPairs: repeats,
@@ -203,6 +208,7 @@ export function dressThisPiece(opts: {
     salt: drawSeed(today, `dress:${occasion}:${[...lockedIds].sort().join(",")}`, liveIdsKey(pool), opts.turn ?? 0),
     today,
     journal: opts.journal,
+    ...(opts.wardrobe === "womens" || opts.wardrobe === "both" ? { wardrobe: opts.wardrobe } : {}),
     legalCombo:
       house && !isStyleFamily(occasion)
         ? (p) => houseLegalCombo(p, house, occasion, undefined, pool)

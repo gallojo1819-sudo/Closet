@@ -80,6 +80,7 @@ export type EngineJob =
         /** True when weatherF is a measured reading or a frozen high, not a season bucket. */
         measured?: boolean;
         experiment?: boolean;
+        wardrobe?: "mens" | "womens" | "both";
       };
     }
   | { kind: "warmCellBook"; garments: Garment[]; season: Season; weatherF?: number; conditions?: Conditions }
@@ -141,7 +142,7 @@ function familyBook(
   const byId = new Map(garments.map((g) => [g.id, g]));
   const seeded = (row.seed ?? [])
     .map((ids) => ids.map((id) => byId.get(id)).filter((g): g is Garment => Boolean(g)))
-    .filter((look) => look.length >= 3);
+    .filter((look) => look.length >= 3 || ((row.wardrobe === "womens" || row.wardrobe === "both") && look.length >= 2));
   const high = row.conditions?.highF;
   const weather: WeatherSnap = {
     f: typeof row.weatherF === "number" ? row.weatherF : typeof high === "number" ? high : 68,
@@ -159,6 +160,7 @@ function familyBook(
     widen: true,
     color: row.color,
     ...(row.experiment ? { experiment: true as const } : {}),
+    ...(row.wardrobe === "womens" || row.wardrobe === "both" ? { wardrobe: row.wardrobe } : {}),
   });
   return {
     book: supplied.looks.map((look) => look.map((g) => g.id)),

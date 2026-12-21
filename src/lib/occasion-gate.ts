@@ -21,6 +21,7 @@ import {
 } from "./style.ts";
 import { frayedBottom, knitLoungeBottom } from "./stylist/jackets.ts";
 import { isCrossLaneMix } from "./experiment-mix.ts";
+import { onePieceCore, womenswearOn } from "./one-piece.ts";
 import { isStyleFamily, lookFitsFamily } from "./style-family.ts";
 import { mapOccasion, type Garment } from "./types.ts";
 
@@ -121,6 +122,8 @@ export type OccasionGateOptions = {
   weatherF?: number;
   /** Experiment: a cross-lane mix may pass the family gate. Hard clashes still fail later. */
   experiment?: boolean;
+  /** Absent or "mens" keeps the occasion gate as it is. */
+  wardrobe?: "mens" | "womens" | "both";
 };
 
 export function lookFitsOccasion(
@@ -170,6 +173,18 @@ export function lookFitsOccasion(
   const legalBottom = chino || trouser || jean || cord;
   const lounge = bottoms.some((g) => knitLoungeBottom(g));
   const frayed = bottoms.some((g) => frayedBottom(g) || isDistressedJean(g));
+
+  /* A one-piece plus shoes, or a top with a skirt and shoes, is a complete outfit in womens and both. */
+  if (womenswearOn(gate?.wardrobe)) {
+    const skirt = bottoms.some((g) => /\bskirts?\b/.test(pieceBlob(g)));
+    if (onePieceCore(pieces) || (skirt && tops.length > 0 && shoes.length > 0)) {
+      if (shoes.length === 0) return false;
+      if (o === "out" && (gymShoe || hoodie)) return false;
+      if (o === "weekday" && (hoodie || graphic)) return false;
+      if (o === "travel" && (hoodieOnly || gymShoe)) return false;
+      return true;
+    }
+  }
 
   if (shorts && o === "weekday") return false;
   if (distressed && o !== "weekend" && o !== "comfy") return false;

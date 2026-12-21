@@ -9,6 +9,8 @@ import {
   writeOnboardingFlag,
 } from "@/lib/onboarding";
 import { useCloset } from "@/lib/store";
+import { hasWardrobeChoice, wardrobeOwner, writeWardrobeMode, type WardrobeMode } from "@/lib/wardrobe-mode";
+import { WardrobeChoices } from "./wardrobe-choices";
 
 /** Two-step card for an allowed signed-in closet with fewer than 3 real pieces, or step 2 still open. */
 export function OnboardingCard() {
@@ -49,6 +51,13 @@ export function OnboardingCard() {
 
   if (!view.show || !userId) return null;
 
+  const owner = wardrobeOwner(userId);
+  const askWardrobe = !hasWardrobeChoice(owner);
+  const chooseWardrobe = (mode: WardrobeMode) => {
+    writeWardrobeMode(owner, mode);
+    setTick((n) => n + 1);
+  };
+
   const keys = onboardingStorageKeys(userId);
 
   const dismiss = () => {
@@ -79,6 +88,11 @@ export function OnboardingCard() {
           ×
         </button>
         <p className="micro text-ink-soft">Getting started</p>
+        {askWardrobe ? (
+          <div className="mb-4">
+            <WardrobeChoices mode={null} onPick={chooseWardrobe} />
+          </div>
+        ) : null}
         {view.step === 1 ? (
           <>
             <h2 className="mt-1 font-editorial text-2xl tracking-tight">Add your first 3–5 pieces</h2>

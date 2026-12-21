@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { callerGate, closetCaller } from "./auth/closet-caller";
 import { CAMERA_TAG_RULES, cameraPieceCategory } from "./camera-tag";
+import { womenswearOn } from "./one-piece";
 import { CRITIC_MAX, CRITIC_SYSTEM, parseCriticVerdict, type CriticRow } from "./critic";
 import {
   COMPOSE_MAX_TOKENS,
@@ -130,9 +131,17 @@ function logTag(event: "start" | "ok" | "fail", extra?: { reason?: string; statu
   console.error("[closet-name] tagGarment", { event, ...extra });
 }
 
+/** Appended to the tag prompt only for a womens or both wardrobe. Mens stays the prompt as written. */
+export const WOMENSWEAR_TAG_SENTENCE =
+  "Also recognise dresses, jumpsuits, rompers (category dress), skirts (bottom), blouses, camisoles, bodysuits (top), heels, ballet flats, ankle or knee-high boots, sandals (footwear), and handbags (accessory). Dress and skirt length: mini, midi or maxi.";
+
+export function wardrobeTagSuffix(wardrobe: unknown): string {
+  return womenswearOn(typeof wardrobe === "string" ? wardrobe : undefined) ? ` ${WOMENSWEAR_TAG_SENTENCE}` : "";
+}
+
 export const tagGarment = createServerFn({ method: "POST" })
   .middleware([closetCaller])
-  .validator((input: { image: string; context?: string }) => input)
+  .validator((input: { image: string; context?: string; wardrobe?: string }) => input)
   .handler(async ({ data, context }): Promise<TagResult> => {
     logTag("start");
     const gate = await callerGate(context, "tagGarment");
@@ -160,7 +169,8 @@ export const tagGarment = createServerFn({ method: "POST" })
         " " +
         (data.context
           ? " The second image is only the page the garment came from — you may read a brand name from it (Axel Arigato, AMI), nothing else. Never name the garment after the shop or a page ID."
-          : " Brand only if a label or logo is legible on the garment itself, else empty."),
+          : " Brand only if a label or logo is legible on the garment itself, else empty.") +
+        wardrobeTagSuffix(data.wardrobe),
     });
 
     const tagged = await xaiFetch("https://api.x.ai/v1/chat/completions", {
@@ -213,7 +223,7 @@ export const tagGarment = createServerFn({ method: "POST" })
         tuckRaw === "in" || tuckRaw === "out" || tuckRaw === "either"
           ? tuckRaw
           : undefined;
-      const cut: CutRead = parseCutRead(parsed, category);
+      const cut: CutRead = parseCutRead(parsed, category, subtype);
       const cues = parseCues(parsed.cues);
       logTag("ok");
       return {
@@ -493,10 +503,11 @@ export const GROUP_SCAN_PROMPT =
  */
 export const scanGroup = createServerFn({ method: "POST" })
   .middleware([closetCaller])
-  .validator((input: { image?: unknown }) => {
+  .validator((input: { image?: unknown; wardrobe?: unknown }) => {
     const checked = groupImageInput(input?.image);
     if (!checked.ok) throw new Error(checked.error);
-    return { image: checked.image };
+    const wardrobe = input?.wardrobe === "womens" || input?.wardrobe === "both" ? input.wardrobe : "mens";
+    return { image: checked.image, wardrobe };
   })
   .handler(async ({ data, context }): Promise<GroupScanResult> => {
     const gate = await callerGate(context, "scanGroup");
@@ -512,7 +523,7 @@ export const scanGroup = createServerFn({ method: "POST" })
         role: "user",
         content: [
           { type: "image_url", image_url: { url: data.image } },
-          { type: "text", text: GROUP_SCAN_PROMPT },
+          { type: "text", text: GROUP_SCAN_PROMPT + wardrobeTagSuffix(data.wardrobe) },
         ],
       },
     ];

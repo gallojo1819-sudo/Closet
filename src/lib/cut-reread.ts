@@ -7,6 +7,7 @@ import { cutPatchFromRead, parseCues } from "./cut-read.ts";
 import { fitFromTag, parseFit } from "./fit-tag.ts";
 import { readGarmentPhoto } from "./plate-pass.ts";
 import { useCloset } from "./store.ts";
+import { wardrobeField } from "./wardrobe-mode.ts";
 import type { Garment } from "./types.ts";
 
 export async function rereadFitAndCut(
@@ -21,7 +22,7 @@ export async function rereadFitAndCut(
   if (!photo) return false;
   let result: Awaited<ReturnType<typeof tagGarment>>;
   try {
-    result = await tag({ data: { image: photo } });
+    result = await tag({ data: { image: photo, ...wardrobeField() } });
   } catch {
     return false;
   }

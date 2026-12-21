@@ -29,6 +29,8 @@ import {
   type TripPlan,
 } from "@/lib/trip/trip-plan";
 import { clearTripPlan, readTripPlan, tripOwner, writeTripPlan } from "@/lib/trip/trip-store";
+import { useCurrentWardrobeMode } from "@/lib/wardrobe-mode";
+import { womenswearOn } from "@/lib/one-piece";
 import { dateFromIso, manualSnap, seasonalSnap, weatherLine } from "@/lib/trip/trip-weather";
 
 const MIX_OPTIONS: { id: TripMix; label: string }[] = [
@@ -97,6 +99,7 @@ export function PackPage() {
   const hydrated = useCloset((s) => s.hydrated);
   const account = useAccount();
   const owner = tripOwner(account.user?.id);
+  const wardrobe = useCurrentWardrobeMode();
   const pool = useMemo(() => livePool(garmentsAll), [garmentsAll]);
   const canDress = rackCanDress(pool);
 
@@ -124,7 +127,13 @@ export function PackPage() {
     }
   }, [owner]);
 
-  const opts = { taste, journal, ownerSeed: owner, place: plan?.place };
+  const opts = {
+    taste,
+    journal,
+    ownerSeed: owner,
+    place: plan?.place,
+    ...(womenswearOn(wardrobe) ? { wardrobe } : {}),
+  };
 
   const persist = (next: TripPlan | null) => {
     setPlan(next);
@@ -171,7 +180,13 @@ export function PackPage() {
     setManuals(rows);
     setNeedManual(fallback);
     const weather = fillDays(input.startDate, input.days, forecastDays, fallback ? rows : []);
-    const built = planTrip(pool, input, weather, { taste, journal, ownerSeed: owner, place });
+    const built = planTrip(pool, input, weather, {
+      taste,
+      journal,
+      ownerSeed: owner,
+      place,
+      ...(womenswearOn(wardrobe) ? { wardrobe } : {}),
+    });
     setLoading(false);
     if ("empty" in built) {
       persist(null);
@@ -207,7 +222,7 @@ export function PackPage() {
     persist({ ...plan, checked });
   };
 
-  const checklist = plan ? packingChecklist(plan, pool) : [];
+  const checklist = plan ? packingChecklist(plan, pool, womenswearOn(wardrobe) ? wardrobe : undefined) : [];
 
   if (!hydrated) {
     return (

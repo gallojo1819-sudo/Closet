@@ -8,7 +8,8 @@ import { displayName } from "@/lib/piece-label";
 import { shownField } from "@/lib/piece-sheet";
 import { needsReprintTile, REPRINT_CAPTION } from "@/lib/plate";
 import { noteSheetRender } from "@/lib/sheet-profile";
-import { subtypeIsTile, tileFor, tilesFor, TYPE_CATEGORIES } from "@/lib/type-tiles";
+import { categoriesForMode, subtypeIsTile, tileFor, tilesForMode } from "@/lib/type-tiles";
+import { useCurrentWardrobeMode } from "@/lib/wardrobe-mode";
 import type { Category, Garment } from "@/lib/types";
 import { useDebouncedCommit } from "@/lib/use-debounced-commit";
 import { cn } from "@/lib/utils";
@@ -348,18 +349,20 @@ export const TypeTiles = memo(function TypeTiles({
   onSubtypeText: (subtype: string) => void;
 }) {
   noteSheetRender("type");
-  const tiles = tilesFor(category);
-  const [otherOpen, setOtherOpen] = useState(() => !subtypeIsTile(category, subtype) && subtype.trim().length > 0);
+  const mode = useCurrentWardrobeMode();
+  const tiles = tilesForMode(category, mode);
+  const categories = categoriesForMode(mode);
+  const [otherOpen, setOtherOpen] = useState(() => !subtypeIsTile(category, subtype, mode) && subtype.trim().length > 0);
   const cancelRef = useRef<(() => void) | null>(null);
   useEffect(() => {
-    setOtherOpen(!subtypeIsTile(category, subtype) && subtype.trim().length > 0);
-  }, [garmentId, category, subtype]);
+    setOtherOpen(!subtypeIsTile(category, subtype, mode) && subtype.trim().length > 0);
+  }, [garmentId, category, subtype, mode]);
   return (
     <div data-type-tiles data-type-current={category} className="space-y-3">
       <div>
         <p className="text-xs text-ink-soft">Type</p>
         <div className="mt-1 flex flex-wrap gap-1">
-          {TYPE_CATEGORIES.map((item) => (
+          {categories.map((item) => (
             <button
               key={item.value}
               type="button"
@@ -378,7 +381,7 @@ export const TypeTiles = memo(function TypeTiles({
           <p className="text-xs text-ink-soft">Subtype</p>
           <div className="mt-1 flex flex-wrap gap-1">
             {tiles.map((tile) => {
-              const on = !otherOpen && tileFor(category, subtype) === tile.value;
+              const on = !otherOpen && tileFor(category, subtype, mode) === tile.value;
               return (
                 <button
                   key={tile.value}
