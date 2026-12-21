@@ -1,0 +1,593 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { rackNotes } from "./gaps.ts";
+import type { Garment } from "./types.ts";
+import { todayISO } from "./utils.ts";
+import {
+  realPieceCount,
+  whatsMissing,
+  WHATS_MISSING_MAX_ITEMS,
+  WHATS_MISSING_MIN_PIECES,
+  type WhatsMissingView,
+} from "./whats-missing.ts";
+
+/* Same house-name pin as gaps.test.ts. Case-sensitive, so a garment word like "knit polo" does not trip it. */
+const HOUSE_NAMES = /\b(Polo|Purple Label|RRL|ALD|Faloni|545|Sweet Stable|Italian summer|Italian winter|Ralph)\b/;
+const SHOP_WORDS = /\b(buy|shop|shopping|cart|store|price|\$|order|checkout|amazon|link)\b/i;
+const RATING_WORDS = /\b(score|rating|rated|grade|percent|%)\b/i;
+const RATING_MARKS = /\d+\s*\/\s*100|\d+\s*%/;
+const JOE = /\bjoe\b/i;
+
+function piece(
+  partial: Pick<Garment, "id" | "name" | "category" | "subtype"> & Partial<Garment>,
+): Garment {
+  return {
+    colors: ["navy"],
+    material: "cotton",
+    brand: "",
+    notes: "",
+    formality: 3,
+    warmth: 3,
+    seasons: ["fall"],
+    imageSrc: "/x.jpg",
+    cutoutSrc: "/x.jpg",
+    imageSource: "official",
+    matteQuality: "clean",
+    demo: false,
+    archived: false,
+    wornOn: ["2026-09-10"],
+    createdAt: "2026-01-01T12:00:00.000Z",
+    ...partial,
+  };
+}
+
+function oxfordHole(): Garment[] {
+  return [
+    piece({
+      id: "k1",
+      name: "Navy knit",
+      category: "top",
+      subtype: "knit",
+      colors: ["navy"],
+    }),
+    piece({
+      id: "b1",
+      name: "Cream trousers",
+      category: "bottom",
+      subtype: "trouser",
+      colors: ["cream"],
+    }),
+    piece({
+      id: "s1",
+      name: "Navy loafers",
+      category: "footwear",
+      subtype: "loafer",
+      colors: ["navy"],
+    }),
+  ];
+}
+
+function oxfordSix(): Garment[] {
+  return [
+    ...oxfordHole(),
+    piece({
+      id: "k2",
+      name: "Cream knit",
+      category: "top",
+      subtype: "knit",
+      colors: ["cream"],
+    }),
+    piece({
+      id: "k3",
+      name: "Grey knit",
+      category: "top",
+      subtype: "knit",
+      colors: ["grey"],
+    }),
+    piece({
+      id: "k4",
+      name: "Olive knit",
+      category: "top",
+      subtype: "knit",
+      colors: ["olive"],
+    }),
+  ];
+}
+
+function balancedRack(): Garment[] {
+  const g = [
+    piece({
+      id: "oxw",
+      name: "White oxford",
+      category: "top",
+      subtype: "oxford",
+      colors: ["white"],
+    }),
+    piece({
+      id: "lin",
+      name: "White linen shirt",
+      category: "top",
+      subtype: "linen shirt",
+      material: "linen",
+      colors: ["white"],
+      warmth: 1,
+      seasons: ["summer"],
+    }),
+    piece({
+      id: "k1",
+      name: "Navy knit",
+      category: "top",
+      subtype: "knit",
+      colors: ["navy"],
+    }),
+    piece({
+      id: "b1",
+      name: "Khaki chinos",
+      category: "bottom",
+      subtype: "chino",
+      colors: ["khaki"],
+    }),
+    piece({
+      id: "b2",
+      name: "Olive trousers",
+      category: "bottom",
+      subtype: "trouser",
+      colors: ["olive"],
+    }),
+    piece({
+      id: "s1",
+      name: "Brown loafers",
+      category: "footwear",
+      subtype: "loafer",
+      colors: ["brown"],
+    }),
+    piece({
+      id: "s2",
+      name: "White mules",
+      category: "footwear",
+      subtype: "mule",
+      colors: ["white"],
+    }),
+  ];
+  for (const item of g) item.wornOn = [todayISO()];
+  return g;
+}
+
+function sittingRack(): Garment[] {
+  return [
+    ...Array.from({ length: 5 }, (_, i) =>
+      piece({
+        id: `idle${i}`,
+        name: `Sitting knit ${i}`,
+        category: "top",
+        subtype: "knit",
+        colors: ["navy"],
+        wornOn: [],
+        createdAt: "2026-01-01T12:00:00.000Z",
+      }),
+    ),
+    piece({
+      id: "b1",
+      name: "Cream trousers",
+      category: "bottom",
+      subtype: "trouser",
+      colors: ["cream"],
+      wornOn: [],
+    }),
+    piece({
+      id: "s1",
+      name: "Navy loafers",
+      category: "footwear",
+      subtype: "loafer",
+      colors: ["navy"],
+      wornOn: [],
+    }),
+  ];
+}
+
+function knitHeavy(): Garment[] {
+  return [
+    ...Array.from({ length: 4 }, (_, i) =>
+      piece({
+        id: `k${i}`,
+        name: `Navy knit ${i}`,
+        category: "top",
+        subtype: "knit",
+        colors: ["navy"],
+      }),
+    ),
+    piece({
+      id: "b1",
+      name: "Navy chinos",
+      category: "bottom",
+      subtype: "chino",
+      colors: ["navy"],
+    }),
+    piece({
+      id: "s1",
+      name: "Brown loafers",
+      category: "footwear",
+      subtype: "loafer",
+      colors: ["brown"],
+    }),
+  ];
+}
+
+function tailored(): Garment[] {
+  return [
+    piece({
+      id: "oxn",
+      name: "Navy oxford",
+      category: "top",
+      subtype: "oxford",
+      colors: ["navy"],
+    }),
+    piece({
+      id: "k1",
+      name: "Cream knit",
+      category: "top",
+      subtype: "knit",
+      colors: ["cream"],
+    }),
+    piece({
+      id: "b1",
+      name: "Cream trousers",
+      category: "bottom",
+      subtype: "trouser",
+      colors: ["cream"],
+    }),
+    piece({
+      id: "b2",
+      name: "Charcoal trousers",
+      category: "bottom",
+      subtype: "trouser",
+      colors: ["charcoal"],
+    }),
+    piece({
+      id: "s1",
+      name: "Navy loafers",
+      category: "footwear",
+      subtype: "loafer",
+      colors: ["navy"],
+    }),
+    piece({
+      id: "s2",
+      name: "Brown loafers",
+      category: "footwear",
+      subtype: "loafer",
+      colors: ["brown"],
+    }),
+  ];
+}
+
+function manyHoles(): Garment[] {
+  return [
+    ...Array.from({ length: 4 }, (_, i) =>
+      piece({
+        id: `nk${i}`,
+        name: `Navy knit ${i}`,
+        category: "top",
+        subtype: "knit",
+        colors: ["navy"],
+        warmth: 2,
+      }),
+    ),
+    piece({
+      id: "b1",
+      name: "Cream trousers",
+      category: "bottom",
+      subtype: "trouser",
+      colors: ["cream"],
+      warmth: 1,
+      seasons: ["summer"],
+    }),
+    piece({
+      id: "b2",
+      name: "Navy chinos",
+      category: "bottom",
+      subtype: "chino",
+      colors: ["navy"],
+    }),
+    piece({
+      id: "b3",
+      name: "Burgundy cords",
+      category: "bottom",
+      subtype: "cord",
+      colors: ["burgundy"],
+    }),
+    piece({
+      id: "s1",
+      name: "Navy loafers",
+      category: "footwear",
+      subtype: "loafer",
+      colors: ["navy"],
+    }),
+    piece({
+      id: "s2",
+      name: "White sneakers",
+      category: "footwear",
+      subtype: "sneaker",
+      colors: ["white"],
+    }),
+  ];
+}
+
+function oneUnlockCloset(): Garment[] {
+  return [
+    piece({
+      id: "k1",
+      name: "Navy knit",
+      category: "top",
+      subtype: "knit",
+      colors: ["navy"],
+    }),
+    piece({
+      id: "k2",
+      name: "Cream knit",
+      category: "top",
+      subtype: "knit",
+      colors: ["cream"],
+    }),
+    piece({
+      id: "k3",
+      name: "Grey knit",
+      category: "top",
+      subtype: "knit",
+      colors: ["grey"],
+    }),
+    piece({
+      id: "k4",
+      name: "Olive knit",
+      category: "top",
+      subtype: "knit",
+      colors: ["olive"],
+    }),
+    piece({
+      id: "b1",
+      name: "Cream trousers",
+      category: "bottom",
+      subtype: "trouser",
+      colors: ["cream"],
+    }),
+    piece({
+      id: "s1",
+      name: "Navy loafers",
+      category: "footwear",
+      subtype: "loafer",
+      colors: ["navy"],
+    }),
+  ];
+}
+
+function viewBlob(view: WhatsMissingView): string {
+  const parts = [view.summary];
+  for (const item of view.items) {
+    parts.push(item.title, item.body, item.unlockLine ?? "", ...item.worksWith);
+  }
+  return parts.join(" | ");
+}
+
+function assertCopy(view: WhatsMissingView) {
+  const blob = viewBlob(view);
+  assert.equal(HOUSE_NAMES.test(blob), false, blob);
+  assert.equal(SHOP_WORDS.test(blob), false, blob);
+  assert.equal(RATING_WORDS.test(blob), false, blob);
+  assert.equal(RATING_MARKS.test(blob), false, blob);
+  assert.equal(JOE.test(blob), false, blob);
+}
+
+function gapTitles(garments: Garment[]): string[] {
+  return rackNotes(garments)
+    .filter((n) => n.title !== "The rack is even" && n.title !== "Wear what’s sitting")
+    .map((n) => n.title)
+    .slice(0, WHATS_MISSING_MAX_ITEMS);
+}
+
+function shuffle<T>(list: T[], salt: number): T[] {
+  const out = [...list];
+  let s = salt;
+  for (let i = out.length - 1; i > 0; i--) {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    const j = s % (i + 1);
+    const tmp = out[i]!;
+    out[i] = out[j]!;
+    out[j] = tmp;
+  }
+  return out;
+}
+
+function cloneGarments(garments: Garment[]): Garment[] {
+  return JSON.parse(JSON.stringify(garments)) as Garment[];
+}
+
+describe("whatsMissing", () => {
+  it("hides under 6 real pieces; demo and archived do not count", () => {
+    assert.equal(WHATS_MISSING_MIN_PIECES, 6);
+    assert.equal(whatsMissing([]).show, false);
+    assert.equal(whatsMissing(oxfordHole()).show, false);
+    assert.equal(whatsMissing(oxfordHole().slice(0, 3)).show, false);
+    const five = oxfordSix().slice(0, 5);
+    assert.equal(realPieceCount(five), 5);
+    assert.equal(whatsMissing(five).show, false);
+
+    const padded = [
+      ...five,
+      piece({
+        id: "d1",
+        name: "Demo oxford",
+        category: "top",
+        subtype: "oxford",
+        demo: true,
+      }),
+      piece({
+        id: "a1",
+        name: "Archived oxford",
+        category: "top",
+        subtype: "oxford",
+        archived: true,
+      }),
+    ];
+    assert.equal(realPieceCount(padded), 5);
+    assert.equal(whatsMissing(padded).show, false);
+    assert.deepEqual(whatsMissing(five), { show: false, items: [], summary: "" });
+  });
+
+  it("shows White oxford on a 6-piece hole, with cream trousers and navy loafers", () => {
+    const g = oxfordSix();
+    assert.ok(realPieceCount(g) >= 6);
+    const view = whatsMissing(g);
+    assert.equal(view.show, true);
+    assert.equal(view.items[0]!.title, "White oxford");
+    assert.ok(view.items[0]!.worksWith.includes("Cream trousers"), view.items[0]!.worksWith.join(","));
+    assert.ok(view.items[0]!.worksWith.includes("Navy loafers"), view.items[0]!.worksWith.join(","));
+    assert.equal(view.summary, view.items.length === 1 ? "1 gap" : `${view.items.length} gaps`);
+    assertCopy(view);
+  });
+
+  it("hides a balanced rack: the even note is never a gap", () => {
+    const g = balancedRack();
+    assert.ok(realPieceCount(g) >= 6);
+    assert.equal(rackNotes(g)[0]!.title, "The rack is even");
+    const view = whatsMissing(g);
+    assert.equal(view.show, false);
+    assert.deepEqual(view.items, []);
+  });
+
+  it("never lists Wear what’s sitting", () => {
+    const g = sittingRack();
+    assert.ok(realPieceCount(g) >= 6);
+    assert.equal(rackNotes(g)[0]!.title, "Wear what’s sitting");
+    const view = whatsMissing(g);
+    assert.equal(
+      view.items.some((item) => item.title === "Wear what’s sitting"),
+      false,
+    );
+    if (view.show) {
+      assert.ok(view.items.some((item) => item.title === "White oxford"));
+    }
+    assertCopy(view);
+  });
+
+  it("keeps at most 4 items in rackNotes order", () => {
+    const g = manyHoles();
+    const view = whatsMissing(g);
+    assert.ok(view.items.length <= WHATS_MISSING_MAX_ITEMS);
+    assert.deepEqual(
+      view.items.map((item) => item.title),
+      gapTitles(g),
+    );
+    assertCopy(view);
+  });
+
+  it("unlock counts are stable integers; filling the gap drops the item", () => {
+    const g = oxfordSix();
+    const a = whatsMissing(g);
+    const b = whatsMissing(g);
+    assert.deepEqual(a, b);
+    for (const item of a.items) {
+      assert.equal(Number.isInteger(item.unlocks), true);
+      assert.ok(item.unlocks >= 0);
+      if (item.unlocks === 0) assert.equal(item.unlockLine, null);
+      else if (item.unlocks === 1) {
+        assert.equal(item.unlockLine, "Could finish 1 outfit with pieces you own.");
+      } else {
+        assert.equal(item.unlockLine, `Could finish ${item.unlocks} outfits with pieces you own.`);
+      }
+    }
+
+    const filled = [
+      ...g,
+      piece({
+        id: "oxw",
+        name: "White oxford",
+        category: "top",
+        subtype: "oxford",
+        colors: ["white"],
+      }),
+    ];
+    const after = whatsMissing(filled);
+    assert.equal(
+      after.items.some((item) => item.title === "White oxford"),
+      false,
+    );
+
+    const one = whatsMissing(oneUnlockCloset());
+    const oxford = one.items.find((item) => item.title === "White oxford");
+    assert.ok(oxford, one.items.map((item) => item.title).join(","));
+    if (oxford!.unlocks === 1) {
+      assert.equal(oxford!.unlockLine, "Could finish 1 outfit with pieces you own.");
+    }
+  });
+
+  it("copy carries no house, shop, rating or per-user words", () => {
+    for (const g of [oxfordSix(), sittingRack(), knitHeavy(), tailored(), manyHoles(), balancedRack()]) {
+      assertCopy(whatsMissing(g));
+    }
+  });
+
+  it("is deterministic; shuffle matches only when rackNotes is order-independent", () => {
+    const knit = knitHeavy();
+    const dress = tailored();
+    assert.deepEqual(whatsMissing(knit), whatsMissing(knit));
+    assert.deepEqual(whatsMissing(dress), whatsMissing(dress));
+
+    const knitShuffled = shuffle(knit, 7);
+    const dressShuffled = shuffle(dress, 11);
+    const notesStable =
+      JSON.stringify(rackNotes(knit)) === JSON.stringify(rackNotes(knitShuffled)) &&
+      JSON.stringify(rackNotes(dress)) === JSON.stringify(rackNotes(dressShuffled));
+    if (notesStable) {
+      assert.deepEqual(whatsMissing(knit), whatsMissing(knitShuffled));
+      assert.deepEqual(whatsMissing(dress), whatsMissing(dressShuffled));
+    } else {
+      assert.deepEqual(whatsMissing(knitShuffled), whatsMissing(knitShuffled));
+      assert.deepEqual(whatsMissing(dressShuffled), whatsMissing(dressShuffled));
+    }
+  });
+
+  it("does not mutate the input or leak a hypothetical piece", () => {
+    const g = oxfordSix();
+    const before = cloneGarments(g);
+    const ids = g.map((item) => item.id);
+    whatsMissing(g);
+    assert.deepEqual(g, before);
+    assert.deepEqual(
+      g.map((item) => item.id),
+      ids,
+    );
+    assert.equal(
+      g.some((item) => item.id.startsWith("whats-missing:")),
+      false,
+    );
+  });
+
+  it("ignores closet.experiment.v1", () => {
+    const g = oxfordSix();
+    const store = new Map<string, string>();
+    const fake = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        store.set(k, v);
+      },
+      removeItem: (k: string) => {
+        store.delete(k);
+      },
+    };
+    const prev = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+    Object.defineProperty(globalThis, "localStorage", { value: fake, configurable: true });
+    try {
+      store.delete("closet.experiment.v1");
+      const off = whatsMissing(g);
+      store.set("closet.experiment.v1", "1");
+      const on = whatsMissing(g);
+      assert.deepEqual(on, off);
+    } finally {
+      if (prev) Object.defineProperty(globalThis, "localStorage", prev);
+      else delete (globalThis as { localStorage?: unknown }).localStorage;
+    }
+    const src = readFileSync(new URL("./whats-missing.ts", import.meta.url), "utf8");
+    assert.equal(src.includes("closet.experiment.v1"), false);
+    assert.equal(src.includes("experiment"), false);
+  });
+});
