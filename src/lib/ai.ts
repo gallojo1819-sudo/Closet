@@ -10,7 +10,8 @@ import {
   parseCompose,
 } from "./compose";
 import { CLEANUP_FIDELITY, cleanupEditFields } from "./clean-up";
-import { runCleanupPrint } from "./auth/ai-quota";
+import { limitMessageForTier, runCleanupPrint } from "./auth/ai-quota";
+import { callerAccessTier } from "./auth/beta-access";
 import { heldCleanupPrompt } from "./held-prompt";
 import { groupImageInput, parseGroupScan, type GroupScanResult } from "./group-scan";
 import { parseScanClass, type ScanClass, type ScanSlot } from "./scan";
@@ -392,13 +393,20 @@ export const printGarment = createServerFn({ method: "POST" })
     if (data.cleanup) {
       const { takeQuota } = await import("./auth/closet-caller.server");
       const { takeCleanupMonthFor } = await import("./auth/cleanup-cap.server");
-      const ctx = context as { callerId?: string | null; sbToken?: string | null } | undefined;
+      const ctx = context as {
+        callerId?: string | null;
+        sbToken?: string | null;
+        callerEmail?: string | null;
+      } | undefined;
       const callerId = ctx?.callerId ?? null;
       const token = ctx?.sbToken ?? null;
+      const tier = callerAccessTier(callerId, ctx?.callerEmail ?? null, process.env);
+      const allowedTier = tier === "beta" ? "beta" : "owner";
       return runCleanupPrint({
         callerId,
-        takeDay: () => takeQuota(callerId ?? "", token, "cleanup"),
-        takeMonth: () => takeCleanupMonthFor(callerId),
+        takeDay: () => takeQuota(callerId ?? "", token, "cleanup", allowedTier),
+        takeMonth: () => takeCleanupMonthFor(callerId, allowedTier),
+        limitCopy: (sec) => limitMessageForTier(allowedTier, sec),
         edit: () =>
           imagineEdit(`${PRINT_PROMPT} ${CLEANUP_FIDELITY}`, data.image, cleanupEditFields()),
       });

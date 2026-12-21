@@ -379,5 +379,14 @@ Personal wardrobe app (TanStack Start + React 19, Zustand store persisted as `cl
   shoes for this?") uses it; with linen, XC-SEA-3 (resort in fall, never waived) failed the look
   on out/fall so no shoe swap could pass. Coverage stays on the 90-day window. Bench:
   `closet-bench scripted: 23/23 passed, 0 known engine gaps, 7 skipped`.
+- beta-login (Dec 21 2026): invite allowlist replaces the Joe-only wrong-account gate.
+  `src/lib/auth/beta-access.ts` reads `OWNER_EMAILS` (default `joe@prereal.com`) and
+  `BETA_ALLOWED_EMAILS` on the server. `verifyCaller` returns the verified email; `callerGate`
+  refuses a denied caller with `BETA_CLOSED` before any quota take. `judgeSingleGarment` is on
+  the vision bucket. Beta caps live in `BETA_LIMITS`. Device isolation: `planAccountLink` in
+  `device-owner.ts` replaces the local view when `closet.local.owner` / `closet.cloud.last`
+  names a different user and the rack has real pieces, so a shared laptop cannot push the
+  previous owner's closet. Empty-closet onboarding is `onboarding-card.tsx`. Feedback is
+  `sendFeedback`: structured log, optional `FEEDBACK_WEBHOOK_URL`, no table, no rating.
 
 Follow-ups (logged, not fixed): season.ts / outfit-check XC-SEA-3 shows "A summer piece in fall." for a summer piece checked in winter (bench row 16, mules in winter); in winter it should read "A summer piece in winter."

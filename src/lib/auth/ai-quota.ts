@@ -4,6 +4,8 @@
  * limits, and the in-memory fallback one serverless instance uses when the RPC is missing.
  */
 
+import { BETA_CLOSED, type AccessTier } from "./beta-access.ts";
+
 export type AiBucket = "chat" | "vision" | "image" | "search" | "outfit_check" | "tryon" | "cleanup";
 
 /**
@@ -20,6 +22,7 @@ export const AI_FN_BUCKET: Record<string, AiBucket> = {
   classifyScan: "vision",
   scanGroup: "vision",
   judgeHeldPlate: "vision",
+  judgeSingleGarment: "vision",
   identifyPiece: "vision",
   printGarment: "image",
   extractGarment: "image",
@@ -101,10 +104,11 @@ export async function runCleanupPrint<T>(input: {
   takeDay: () => Promise<QuotaTake>;
   takeMonth: () => { ok: true } | { ok: false; error: string };
   edit: () => Promise<T>;
+  limitCopy?: (retryAfterSec: number) => string;
 }): Promise<T | { ok: false; error: string }> {
   if (!input.callerId) return { ok: false, error: SIGNED_OUT };
   const day = await input.takeDay();
-  if (!day.ok) return { ok: false, error: limitMessage(day.retryAfterSec) };
+  if (!day.ok) return { ok: false, error: (input.limitCopy ?? limitMessage)(day.retryAfterSec) };
   const month = input.takeMonth();
   if (!month.ok) return month;
   return input.edit();
@@ -132,6 +136,38 @@ export function readAiLimits(): Record<AiBucket, AiLimit> {
 }
 
 export const AI_LIMITS: Record<AiBucket, AiLimit> = readAiLimits();
+
+/* Tighter than the owner: a 30-piece group add is about 4 vision calls per piece. */
+const DEFAULT_BETA_LIMITS: Record<AiBucket, AiLimit> = {
+  chat: { hour: 30, day: 100 },
+  vision: { hour: 120, day: 400 },
+  image: { hour: 40, day: 120 },
+  search: { hour: 30, day: 80 },
+  tryon: { hour: 5, day: 15 },
+  outfit_check: { hour: 10, day: 15 },
+  cleanup: { hour: 10, day: 20 },
+};
+
+/** Defaults, with AI_BETA_LIMIT_<BUCKET>_HOUR / _DAY overrides read on the server only. */
+export function readBetaLimits(): Record<AiBucket, AiLimit> {
+  const out = {} as Record<AiBucket, AiLimit>;
+  for (const bucket of Object.keys(DEFAULT_BETA_LIMITS) as AiBucket[]) {
+    const upper = bucket.toUpperCase();
+    out[bucket] = {
+      hour: envNumber(`AI_BETA_LIMIT_${upper}_HOUR`) ?? DEFAULT_BETA_LIMITS[bucket].hour,
+      day: envNumber(`AI_BETA_LIMIT_${upper}_DAY`) ?? DEFAULT_BETA_LIMITS[bucket].day,
+    };
+  }
+  return out;
+}
+
+export const BETA_LIMITS: Record<AiBucket, AiLimit> = readBetaLimits();
+
+/** Owner keeps today's caps. Beta uses the tighter table. Denied never reaches a take. */
+export function limitsForTier(tier: AccessTier): Record<AiBucket, AiLimit> {
+  if (tier === "beta") return BETA_LIMITS;
+  return AI_LIMITS;
+}
 
 /** The start of the window holding `now` (ms since epoch), in ms. */
 export function windowStart(now: number, seconds: number): number {
@@ -195,8 +231,27 @@ export function limitMessage(retryAfterSec: number): string {
   return `Too many requests. Try again in ${hr} hr.`;
 }
 
+/** "You've hit today's beta limit for this. Try again in 12 min." */
+export function betaLimitMessage(retryAfterSec: number): string {
+  const sec = Math.max(1, Math.ceil(retryAfterSec));
+  if (sec < 60) return "You've hit today's beta limit for this. Try again in a minute.";
+  const min = Math.ceil(sec / 60);
+  if (min < 120) return `You've hit today's beta limit for this. Try again in ${min} min.`;
+  const hr = Math.ceil(min / 60);
+  return `You've hit today's beta limit for this. Try again in ${hr} hr.`;
+}
+
+export function limitMessageForTier(tier: AccessTier, retryAfterSec: number): string {
+  return tier === "beta" ? betaLimitMessage(retryAfterSec) : limitMessage(retryAfterSec);
+}
+
 /** A gate answer the client should not retry. */
 export function isGateMessage(error: string | undefined | null): boolean {
   if (!error) return false;
-  return error === SIGNED_OUT || error.startsWith("Too many requests");
+  return (
+    error === SIGNED_OUT ||
+    error === BETA_CLOSED ||
+    error.startsWith("Too many requests") ||
+    error.startsWith("You've hit today's beta limit")
+  );
 }

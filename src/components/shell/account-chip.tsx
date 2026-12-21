@@ -11,6 +11,8 @@ import { backupPhotos, retryCloudSave } from "@/lib/cloud/sync";
 import { LOCAL_ONLY_CAPTION, SAVE_RETRY, SIGN_IN_PROMPT, savedAccountCopy } from "@/lib/cloud/copy";
 import { getCopyParity, subscribeCopyParity } from "@/lib/data/copies";
 import { cn } from "@/lib/utils";
+import { isAllowedTier } from "@/lib/auth/beta-access";
+import { FeedbackDialog } from "./feedback-dialog";
 
 export function AccountChip({ night, count }: { night: boolean; count: number }) {
   const account = useAccount();
@@ -131,6 +133,9 @@ function SignInDialog({ night }: { night: boolean }) {
 }
 
 function SignedInDialog({ night, email }: { night: boolean; email: string | null }) {
+  const account = useAccount();
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const allowed = isAllowedTier(account.access);
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center px-4">
       <button
@@ -150,16 +155,27 @@ function SignedInDialog({ night, email }: { night: boolean; email: string | null
         <p className="mt-2 text-sm text-ink-soft">
           {email ?? "Signed in"}. The rack on this phone is a cache of your account.
         </p>
-        <button
-          type="button"
-          onClick={() => {
-            backupPhotos();
-            closeAccountDialog();
-          }}
-          className="mt-5 h-11 w-full bg-accent text-sm text-paper"
-        >
-          Backup photos
-        </button>
+        {allowed ? (
+          <button
+            type="button"
+            onClick={() => {
+              backupPhotos();
+              closeAccountDialog();
+            }}
+            className="mt-5 h-11 w-full bg-accent text-sm text-paper"
+          >
+            Backup photos
+          </button>
+        ) : null}
+        {allowed ? (
+          <button
+            type="button"
+            onClick={() => setFeedbackOpen(true)}
+            className="mt-3 h-11 w-full border border-hairline text-sm"
+          >
+            Send feedback
+          </button>
+        ) : null}
         <button
           type="button"
           onClick={() => void signOutAccount()}
@@ -175,6 +191,7 @@ function SignedInDialog({ night, email }: { night: boolean; email: string | null
           Close
         </button>
       </div>
+      {feedbackOpen ? <FeedbackDialog onClose={() => setFeedbackOpen(false)} /> : null}
     </div>
   );
 }

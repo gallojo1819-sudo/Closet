@@ -145,7 +145,7 @@ describe("clean-up cost and cap", () => {
     const capAt = block.indexOf("takeCleanupMonthFor(");
     const editAt = block.indexOf("imagineEdit(");
     assert.ok(gateAt > 0 && dayAt > gateAt && capAt > dayAt && editAt > capAt);
-    assert.match(block, /takeQuota\(callerId \?\? "", token, "cleanup"\)/);
+    assert.match(block, /takeQuota\(callerId \?\? "", token, "cleanup", allowedTier\)/);
     assert.match(block, /cleanupEditFields\(\)/);
     assert.match(block, /CLEANUP_FIDELITY/);
     assert.equal(AI_LIMITS.cleanup.hour, 30);

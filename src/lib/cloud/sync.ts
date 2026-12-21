@@ -40,7 +40,13 @@ import {
   type WriteResult,
 } from "./commit.ts";
 import { clearPendingEdit, notePushSettled, onRefPhotoEdit, onUserEdit, peekPendingEdit } from "./edit.ts";
-import { isHomeEmail, WRONG_ACCOUNT } from "./home.ts";
+import {
+  planAccountLink,
+  readLocalOwner,
+  stripDemo,
+  writeLocalOwner,
+} from "./device-owner.ts";
+import { isAllowedTier } from "../auth/beta-access.ts";
 import { idbCount, isCloudSrc, rewriteCloudSrcs } from "./src.ts";
 import {
   addLookTombstone,
@@ -68,12 +74,9 @@ import { changedKeys, keepSameRefs } from "./keep-refs.ts";
 import { accountPool, type CloudMeta } from "./merge.ts";
 
 
-const LAST_KEY = "closet.cloud.last";
 const PUSH_MS = 1000;
 const BASE_COLS = "garments, looks, journal, avoid, drop, ref_photo, v, updated_at";
 const EXT_COLS = `${BASE_COLS}, rev, deleted_garments, deleted_looks`;
-
-type LastSnap = { userId: string; ids: string[] };
 
 let linking = false;
 let pushing = false;
@@ -91,12 +94,54 @@ let backupRunning = false;
 const uploadedRef = new Set<string>();
 
 function writeLast(userId: string, ids: string[]) {
-  if (typeof window === "undefined") return;
+  writeLocalOwner(userId, ids);
+}
+
+function allowedNow(): boolean {
+  return isAllowedTier(getAccount().access);
+}
+
+type AccessCheck = (email: string | null) => Promise<"owner" | "beta" | "denied" | "signed_out">;
+
+let accessCheckForTests: AccessCheck | null = null;
+
+/** Tests stub the invite check so startCloudSync does not call the server. */
+export function setAccessCheckForTests(fn: AccessCheck | null): void {
+  accessCheckForTests = fn;
+}
+
+async function resolveAccess(email: string | null): Promise<"owner" | "beta" | "denied" | "signed_out"> {
+  if (accessCheckForTests) return accessCheckForTests(email);
   try {
-    const snap: LastSnap = { userId, ids };
-    window.localStorage.setItem(LAST_KEY, JSON.stringify(snap));
+    const { betaAccess } = await import("../auth/beta-gate.ts");
+    const result = await betaAccess();
+    return result.tier;
   } catch {
-    /* private mode */
+    return "denied";
+  }
+}
+
+function dropDemoFromStore(): void {
+  const s = useCloset.getState();
+  const stripped = stripDemo({
+    garments: s.garments,
+    looks: s.looks,
+    journal: s.journal,
+    avoid: s.avoid,
+    drop: s.drop,
+    refPhoto: Boolean(s.refPhoto),
+    v: 6,
+    taste: s.taste,
+  });
+  if (stripped.garments.length === s.garments.length && stripped.looks.length === s.looks.length) return;
+  holdPush = true;
+  try {
+    useCloset.setState({
+      garments: stripped.garments as typeof s.garments,
+      looks: stripped.looks as typeof s.looks,
+    });
+  } finally {
+    holdPush = false;
   }
 }
 
@@ -477,6 +522,7 @@ function finishDeferredEdit() {
 async function pushNow() {
   const user = getAccount().user;
   if (!user) return;
+  if (!allowedNow()) return;
   if (linking || holdPush) {
     pushAgain = true;
     return;
@@ -600,6 +646,7 @@ async function pushNow() {
 export function backupPhotos(): void {
   const user = getAccount().user;
   if (!user) return;
+  if (!allowedNow()) return;
   void runBackup(user.id);
 }
 
@@ -613,6 +660,7 @@ async function deviceHasPlate(garments: Garment[]): Promise<boolean> {
 }
 
 async function runBackup(userId: string): Promise<void> {
+  if (!allowedNow()) return;
   if (backupRunning) return;
   backupRunning = true;
   try {
@@ -672,6 +720,7 @@ function schedulePush() {
     return;
   }
   if (!getAccount().user) return;
+  if (!allowedNow()) return;
   if (typeof window === "undefined") return;
   window.clearTimeout(pushTimer);
   pushTimer = window.setTimeout(() => {
@@ -679,23 +728,54 @@ function schedulePush() {
   }, PUSH_MS);
 }
 
+function applyReplacement(userId: string, next: ReturnType<typeof planAccountLink>["next"]) {
+  holdPush = true;
+  try {
+    useCloset.setState({
+      garments: next.garments.filter((g) => g.tombstone !== true) as Garment[],
+      looks: next.looks.filter((l) => l.tombstone !== true) as Look[],
+      journal: next.journal as WearEntry[],
+      avoid: next.avoid,
+      drop: (next.drop as DailyDrop | null) ?? null,
+      seenLooks: {},
+      messages: [],
+      refPhoto: null,
+      refPhotoBackup: null,
+      ...(next.taste ? { taste: next.taste } : {}),
+    });
+  } finally {
+    holdPush = false;
+  }
+  writeLast(
+    userId,
+    accountPool(useCloset.getState().garments).map((g) => g.id),
+  );
+}
+
 async function firstLink(userId: string) {
+  if (!allowedNow()) return;
   linking = true;
-  let deferEdit = true;
+  const deferEdit = true;
   let autoBackup = false;
   try {
-    const email = getAccount().user?.email;
+    dropDemoFromStore();
     const fetched = await fetchCloud(userId);
     if (!fetched.ok) return;
-    const cloudCount = fetched.cloud ? accountPool(fetched.cloud.garments).length : 0;
-    if (!isHomeEmail(email) && cloudCount === 0) {
-      deferEdit = false;
-      pushAgain = false;
-      patchAccount({ wrongAccount: true, progress: WRONG_ACCOUNT });
-      return;
+    const localOwner = readLocalOwner();
+    const plan = planAccountLink({
+      userId,
+      localOwner,
+      local: snapshot(),
+      cloud: fetched.cloud,
+      tombstones: tombstonesNow(),
+      base: mem.base,
+    });
+    if (plan.action === "replace") {
+      applyReplacement(userId, plan.next);
+      mem = rememberPull(mem, fetched.cloud, plan.next);
+    } else {
+      await absorb(userId, fetched);
     }
-    patchAccount({ wrongAccount: false });
-    await absorb(userId, fetched);
     const pool = livePool(useCloset.getState().garments);
     if (pool.length > 0) void prefetchEagerThumbs(pool.map((g) => g.id));
     const idbN = idbCount(accountPool(useCloset.getState().garments));
@@ -727,6 +807,7 @@ async function pullOnVisible() {
   if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
   const user = getAccount().user;
   if (!user) return;
+  if (!allowedNow()) return;
   const sb = getSupabase();
   if (sb) {
     try {
@@ -748,6 +829,7 @@ async function pullOnVisible() {
 
 /** Tests start from a cold module. Production never calls this. */
 export function resetCloudSyncForTests(): void {
+  accessCheckForTests = null;
   started = false;
   linking = false;
   pushing = false;
@@ -768,6 +850,7 @@ export function resetCloudSyncForTests(): void {
 
 /** The Retry line, or the next edit, sends the dirty rack again. */
 export function retryCloudSave(): void {
+  if (!allowedNow()) return;
   if (!peekPendingEdit() && !mem.dirty) return;
   mem = markDirty(mem);
   schedulePush();
@@ -790,15 +873,22 @@ export function startCloudSync(): () => void {
     const user = session?.user
       ? { id: session.user.id, email: session.user.email ?? null }
       : null;
-    patchAccount({ user, pending: false, configured: true });
+    patchAccount({ user, pending: false, configured: true, access: user ? "unknown" : "unknown" });
     if (!user) {
       mem = freshMemory();
+      patchAccount({ access: "unknown" });
       return;
     }
     if (event === "INITIAL_SESSION" || event === "SIGNED_IN") {
       mem = freshMemory();
       if (peekPendingEdit()) mem = markDirty(mem);
-      void firstLink(user.id);
+      void (async () => {
+        const tier = await resolveAccess(user.email);
+        if (getAccount().user?.id !== user.id) return;
+        patchAccount({ access: tier === "signed_out" ? "denied" : tier });
+        if (!isAllowedTier(tier)) return;
+        await firstLink(user.id);
+      })();
     }
   });
 
@@ -844,6 +934,7 @@ export function startCloudSync(): () => void {
     }
   });
   const unsubEdit = onUserEdit(() => {
+    if (!allowedNow()) return;
     mem = markDirty(mem);
     schedulePush();
   });
