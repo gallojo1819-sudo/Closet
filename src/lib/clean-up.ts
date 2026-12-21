@@ -22,7 +22,7 @@ export const CLEAN_UP_HIDDEN = "That cleanup didn't keep this piece. The photo i
 
 /** Appended to the product prompt for an opt-in clean-up. */
 export const CLEANUP_FIDELITY =
-  "Keep the exact colour, pattern, knit, logos and text. Do not add or remove details. Neatly folded or flat-laid as a product image.";
+  "Keep the exact colour, pattern, knit, logos and text. Do not add or remove details. Neatly folded or flat-laid as a product image. Keep exact stitching, trim, print, texture and proportions; plain neutral studio background #F4EFE6.";
 
 /** 1K low. An edit otherwise comes back at medium, which costs more than 5¢. */
 export function cleanupEditFields(): { resolution: "1k"; quality: "low" } {

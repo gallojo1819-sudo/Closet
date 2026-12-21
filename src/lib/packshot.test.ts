@@ -12,6 +12,7 @@ import {
   packshotCandidates,
   packshotFetchMiss,
   packshotPlan,
+  uploadPackshotPlan,
   packshotRank,
   responseText,
   visionRejects,
@@ -93,6 +94,28 @@ describe("official search queries", () => {
     assert.equal(maySearchOfficial(reiss.id, reiss.brand), true);
     assert.equal(maySearchOfficial(doubleRl.id, doubleRl.brand), true);
     assert.equal(packshotPlan({ ...otherSuede, id: "g_other", brand: "" }), null);
+    assert.equal(uploadPackshotPlan(otherSuede, ["suede"]), null);
+  });
+
+  it("upload search can run with no stored brand, from colour, cloth, and cues", () => {
+    const plan = uploadPackshotPlan(
+      {
+        id: "g_brandless",
+        brand: "",
+        name: "Navy field jacket",
+        color: "navy",
+        subtype: "field jacket",
+        material: "cotton",
+      },
+      ["corduroy collar", "zip front"],
+    );
+    assert.ok(plan);
+    assert.ok(plan!.queries[0]?.includes("navy"));
+    assert.ok(plan!.queries[0]?.includes("cotton"));
+    assert.ok(plan!.queries[0]?.includes("field jacket"));
+    assert.ok(plan!.queries[0]?.includes("corduroy collar"));
+    assert.equal(plan!.queries.length <= 2, true);
+    assert.equal(maySearchOfficial("g_brandless", ""), false);
   });
 
   it("builds other brands from the stored words only", () => {

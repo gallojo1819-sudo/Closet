@@ -20,6 +20,7 @@
  */
 import { dailySalt } from "./daily-pick.ts";
 import { jeansWithBlazer } from "./stylist/jackets.ts";
+import { croppedLegNudge } from "./stylist/proportion.ts";
 import { lookTasteNudge } from "./taste-learn.ts";
 import type { TasteMemory } from "./taste.ts";
 import type { Garment, WearEntry } from "./types.ts";
@@ -46,6 +47,9 @@ export const WEIGHT_POWER = 2;
  * rotation; it applies to every draw surface.
  */
 export const JEANS_BLAZER_ODDS = 0.5;
+
+/** Cropped outer with a tapered or straight leg. A draw nudge, never a fail. */
+export const CROPPED_LEG_NUDGE = 1.15;
 
 export type Rng = () => number;
 
@@ -142,6 +146,7 @@ export function lookWeight(pieces: readonly Garment[], ctx: WeightCtx): number {
   let w = 1;
   for (const g of pieces) w *= pieceWeight(g, ctx);
   if (jeansWithBlazer([...pieces])) w *= JEANS_BLAZER_ODDS;
+  if (croppedLegNudge(pieces)) w *= CROPPED_LEG_NUDGE;
   const nudge = lookTasteNudge(pieces, ctx.taste);
   return w > 0 ? w * nudge : w;
 }

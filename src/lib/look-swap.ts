@@ -11,6 +11,7 @@ import { clashes } from "./style.ts";
 import { explain, isLegal } from "./stylist/legal.ts";
 import { oversizedOf } from "./stylist/oversized.ts";
 import { shortOuterHits } from "./stylist/short-outer.ts";
+import { proportionHits } from "./stylist/proportion.ts";
 import { isKnitTop, tuckMark } from "./tuck.ts";
 import type { Garment, Occasion, Season } from "./types.ts";
 
@@ -60,6 +61,8 @@ export function swapIsLegal(pieces: readonly Garment[], ctx: JacketContext, clos
   if (!lookFitsSeason([...pieces], season)) return false;
   if (clashes([...pieces])) return false;
   if (shortOuterHits(pieces).length > 0) return false;
+  const cut = proportionHits(pieces);
+  if (cut.hard.length > 0 || cut.soft.length > 0) return false;
   const lead = leadTop(pieces);
   const mark = tuckMark(lookTuckDecision(pieces, occasion), lead);
   if (lead && oversizedOf(lead) && mark === "tucked") return false;

@@ -53,6 +53,15 @@ export type CameraTag = {
   count?: number;
   /** A person in the frame is not one top. */
   person?: boolean;
+  cutLength?: string;
+  cutFit?: string;
+  legCut?: string;
+  knitWeight?: string;
+  length?: string;
+  cut?: string;
+  leg?: string;
+  weight?: string;
+  cues?: string[];
 } | null;
 
 export type CameraTagDecision =

@@ -148,6 +148,37 @@ export function mergeGarmentFields<T extends CloudGarment>(base: T | undefined, 
     out.manualFields = manual;
     if (manual.includes("fit")) out.fitSource = "manual";
   }
+  const cutKeys = ["cutLength", "cutFit", "legCut", "knitWeight", "cutSource"] as const;
+  const localCutManual = (local as { cutSource?: string }).cutSource === "manual";
+  const cloudCutManual = (cloud as { cutSource?: string }).cutSource === "manual";
+  if (localCutManual || cloudCutManual) {
+    const winner =
+      localCutManual && cloudCutManual
+        ? sameJson(
+            {
+              cutLength: (local as Record<string, unknown>).cutLength,
+              cutFit: (local as Record<string, unknown>).cutFit,
+              legCut: (local as Record<string, unknown>).legCut,
+              knitWeight: (local as Record<string, unknown>).knitWeight,
+            },
+            {
+              cutLength: (base as Record<string, unknown>).cutLength,
+              cutFit: (base as Record<string, unknown>).cutFit,
+              legCut: (base as Record<string, unknown>).legCut,
+              knitWeight: (base as Record<string, unknown>).knitWeight,
+            },
+          )
+          ? cloud
+          : local
+        : localCutManual
+          ? local
+          : cloud;
+    for (const key of cutKeys) {
+      const v = (winner as Record<string, unknown>)[key];
+      if (v !== undefined) out[key] = v;
+    }
+    out.cutSource = "manual";
+  }
   out.imageSrc = srcs.imageSrc;
   out.cutoutSrc = cutoutSrc;
   return out as T;

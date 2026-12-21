@@ -51,6 +51,8 @@ import { SEASONS, type Category, type Garment } from "@/lib/types";
 import { seasonsOf } from "@/lib/season";
 import { findThisHref } from "@/lib/scan";
 import { FIT_CHIP_CATEGORIES, FIT_CHIPS, shownFit } from "@/lib/fit-tag";
+import { cutChipOptions, cutFieldsApply, stampCutManual } from "@/lib/cut-read";
+import { rereadFitAndCut } from "@/lib/cut-reread";
 import { guessTuck } from "@/lib/tuck";
 import { fetchCloudBlob } from "@/lib/cloud/blobs";
 import { noteSheetRender } from "@/lib/sheet-profile";
@@ -197,6 +199,7 @@ export function GarmentDetailSheet({
   const [coverError, setCoverError] = useState<string | null>(null);
   const [plating, setPlating] = useState(false);
   const [finding, setFinding] = useState(false);
+  const [rereading, setRereading] = useState(false);
   /* "Redo cut-out": the outline box-crop on the original, then the single-garment check. */
   const [redo, setRedo] = useState(false);
   useCoverByteRev();
@@ -683,6 +686,61 @@ export function GarmentDetailSheet({
                 })}
               </div>
             </div>
+          )}
+          {cutFieldsApply(garment.category) && (
+            <div data-cut-row>
+              {(
+                [
+                  ["cutLength", "Length"],
+                  ["cutFit", "Cut"],
+                  ["legCut", "Leg"],
+                  ["knitWeight", "Knit"],
+                ] as const
+              ).map(([field, title]) => {
+                const chips = cutChipOptions(garment.category).filter((c) => c.field === field);
+                if (!chips.length) return null;
+                return (
+                  <div key={field} className="mt-2">
+                    <p className="text-xs text-ink-soft">{title}</p>
+                    <div className="mt-1 flex flex-wrap gap-1">
+                      {chips.map(({ value, label }) => {
+                        const on = garment[field] === value;
+                        return (
+                          <button
+                            key={value}
+                            type="button"
+                            data-cut-field={field}
+                            data-cut-value={value}
+                            aria-pressed={on}
+                            onClick={() => write(stampCutManual({ [field]: value }))}
+                            className={cn(
+                              "min-h-11 border px-3 py-2 text-xs",
+                              on ? "border-ink bg-ink text-paper" : "border-hairline text-ink-soft",
+                            )}
+                          >
+                            {label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          {!garment.demo && (
+            <button
+              type="button"
+              data-reread-fit
+              disabled={rereading}
+              onClick={() => {
+                setRereading(true);
+                void rereadFitAndCut(garment.id).finally(() => setRereading(false));
+              }}
+              className="min-h-11 self-start border border-hairline px-3 py-2 text-xs text-ink-soft"
+            >
+              {rereading ? "Reading fit and cut…" : "Re-read fit & cut"}
+            </button>
           )}
           <div>
             <p className="text-xs text-ink-soft">Material</p>

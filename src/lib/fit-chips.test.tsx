@@ -18,6 +18,7 @@ vi.mock("@/lib/ai", () => ({
   describeCover: vi.fn(),
   readAiStatus: vi.fn(async () => ({ print: false, chat: false })),
   recolorCover: vi.fn(),
+  tagGarment: vi.fn(),
 }));
 
 function piece(partial: Partial<Garment> & Pick<Garment, "id" | "name" | "category">): Garment {

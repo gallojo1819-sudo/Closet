@@ -111,6 +111,11 @@ export type GroupSave = {
   colors: string[];
   material: string;
   fit: GarmentFit;
+  cutLength?: GroupItem["cutLength"];
+  cutFit?: GroupItem["cutFit"];
+  legCut?: GroupItem["legCut"];
+  knitWeight?: GroupItem["knitWeight"];
+  cues?: string[];
   fileHash: string;
   original: string;
   cutout: string;
@@ -247,6 +252,11 @@ export function commitKeptGroup(opts: {
       colors: card.item.colors,
       material: card.item.material,
       fit,
+      ...(card.item.cutLength ? { cutLength: card.item.cutLength } : {}),
+      ...(card.item.cutFit ? { cutFit: card.item.cutFit } : {}),
+      ...(card.item.legCut ? { legCut: card.item.legCut } : {}),
+      ...(card.item.knitWeight ? { knitWeight: card.item.knitWeight } : {}),
+      ...(card.item.cues?.length ? { cues: card.item.cues } : {}),
       fileHash,
       original: card.original,
       cutout: card.cutout || card.original,

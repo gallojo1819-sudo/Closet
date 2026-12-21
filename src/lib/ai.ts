@@ -18,7 +18,8 @@ import type { StylistPageContext } from "./stylist-page";
 import { askStylistCore, phasesLine, type ChatFn, type StylistAskResult } from "./stylist-ask";
 import type { TasteMemory } from "./taste";
 import { parseFit } from "./fit-tag";
-import type { Category, Garment, GarmentFit } from "./types";
+import { parseCues, parseCutRead, type CutRead } from "./cut-read";
+import type { Category, CutFit, CutLength, Garment, GarmentFit, KnitWeight, LegCut } from "./types";
 import { ONME_TIMEOUT_MS, SERVER_DEADLINE_MS, onMeDownloadMs } from "./ai-budget";
 import { IMAGINE_EDIT_URL, imagineEditBody } from "./tryon/model";
 import { runFashnPass, type FashnCategory, type TryOnPassResult } from "./try-on";
@@ -39,6 +40,12 @@ export type TagResult = {
   count?: number;
   /** A person wearing clothes is not one garment. */
   person?: boolean;
+  cutLength?: CutLength;
+  cutFit?: CutFit;
+  legCut?: LegCut;
+  knitWeight?: KnitWeight;
+  /** Search-only visual phrases. Never displayed. */
+  cues?: string[];
 } | { ok: false; error: string };
 
 type XaiResult = {
@@ -147,7 +154,7 @@ export const tagGarment = createServerFn({ method: "POST" })
     userContent.push({
       type: "text",
       text:
-        'Return ONLY JSON: {"name":"Brown suede mules","category":"top|bottom|outerwear|dress|footwear|accessory|other","subtype":"mules","colors":["brown"],"material":"suede","brand":"Giuseppe Zanotti","fit":"slim|regular|relaxed|oversized","formality":3,"warmth":2,"tuck":"in|out|either","count":1,"person":false}. Name the FIRST image like a closet label: color + garment (Navy oxford, Grey merino, Brown suede mules, Brown jacket). A pair of shoes is footwear. Two trouser legs joined at a crotch is bottom. Fit from how it lies. oversized = clearly loose, dropped shoulder, or much wider than the body; relaxed = a little loose; regular if unsure. tuck: oxford/shirttail/point collar = in; camp collar/straight hem/resort = out; polo/rugby/overshirt = either; omit if not a shirt. Name the GARMENT fabric color as worn, not the background. Navy is navy, not olive, not black, not charcoal. Maroon/burgundy is not brown. Light blue denim is light blue, not white. Loafers: the leather, not the sole. Brand only when a label is legible, else "". Return colors[] from this list only: navy, light blue, cream, white, ivory, khaki, beige, tan, camel, brown, chocolate, olive, forest, maroon, burgundy, wine, pink, blush, grey, charcoal, black, rust, gold. ' +
+        'Return ONLY JSON: {"name":"Brown suede mules","category":"top|bottom|outerwear|dress|footwear|accessory|other","subtype":"mules","colors":["brown"],"material":"suede","brand":"Giuseppe Zanotti","fit":"slim|regular|relaxed|oversized","formality":3,"warmth":2,"tuck":"in|out|either","count":1,"person":false,"length":"cropped|regular|long","cut":"fitted|regular|boxy|oversized","leg":"slim|tapered|straight|wide","weight":"light|mid|heavy","cues":["flap pockets","horn buttons"]}. Name the FIRST image like a closet label: color + garment (Navy oxford, Grey merino, Brown suede mules, Brown jacket). A pair of shoes is footwear. Two trouser legs joined at a crotch is bottom. Fit from how it lies. oversized = clearly loose, dropped shoulder, or much wider than the body; relaxed = a little loose; regular if unsure. length is the hem: cropped above the hip, long below the hip, regular otherwise; omit on bottoms, shoes and accessories. cut is how the body sits: fitted, regular, boxy, or oversized; omit on bottoms, shoes and accessories. leg is slim, tapered, straight, or wide; bottoms only. weight is light, mid, or heavy; knits and jackets only. cues are short visual phrases (silhouette, pattern, trim, pockets, closure, collar); no brand unless a label is legible. tuck: oxford/shirttail/point collar = in; camp collar/straight hem/resort = out; polo/rugby/overshirt = either; omit if not a shirt. Name the GARMENT fabric color as worn, not the background. Navy is navy, not olive, not black, not charcoal. Maroon/burgundy is not brown. Light blue denim is light blue, not white. Loafers: the leather, not the sole. Brand only when a label is legible, else "". Return colors[] from this list only: navy, light blue, cream, white, ivory, khaki, beige, tan, camel, brown, chocolate, olive, forest, maroon, burgundy, wine, pink, blush, grey, charcoal, black, rust, gold. ' +
         CAMERA_TAG_RULES +
         " " +
         (data.context
@@ -157,7 +164,7 @@ export const tagGarment = createServerFn({ method: "POST" })
 
     const tagged = await xaiFetch("https://api.x.ai/v1/chat/completions", {
       model: "grok-4.5",
-      max_tokens: 400,
+      max_tokens: 600,
       temperature: 0.1,
       messages: [
         {
@@ -205,6 +212,8 @@ export const tagGarment = createServerFn({ method: "POST" })
         tuckRaw === "in" || tuckRaw === "out" || tuckRaw === "either"
           ? tuckRaw
           : undefined;
+      const cut: CutRead = parseCutRead(parsed, category);
+      const cues = parseCues(parsed.cues);
       logTag("ok");
       return {
         ok: true,
@@ -222,6 +231,8 @@ export const tagGarment = createServerFn({ method: "POST" })
         warmth: (warmth >= 1 && warmth <= 5 ? warmth : 3) as 1 | 2 | 3 | 4 | 5,
         tuck,
         person,
+        ...cut,
+        ...(cues.length ? { cues } : {}),
       };
     } catch {
       logTag("fail", { reason: "parse" });
@@ -456,11 +467,14 @@ export const classifyScan = createServerFn({ method: "POST" })
   });
 
 export const GROUP_SCAN_PROMPT =
-  'Return ONLY JSON: {"items":[{"box":{"x":0.1,"y":0.2,"w":0.3,"h":0.4},"name":"Navy knit","category":"top","subtype":"knit","colors":["navy"],"material":"wool","fit":"regular","count":1,"overlaps":false}]}. ' +
+  'Return ONLY JSON: {"items":[{"box":{"x":0.1,"y":0.2,"w":0.3,"h":0.4},"name":"Navy knit","category":"top","subtype":"knit","colors":["navy"],"material":"wool","fit":"regular","length":"regular","cut":"regular","leg":"straight","weight":"mid","cues":["crew neck"],"count":1,"overlaps":false}]}. ' +
   "Up to 8 garments laid out in one photo, on a bed, a table, or the floor. Each item is one garment, or one pair of shoes. " +
   "box x,y,w,h are fractions of the frame from 0 to 1, tight on that garment. " +
   "category is top, bottom, outerwear, dress, footwear, or accessory. " +
   "fit is slim, regular, relaxed, or oversized. " +
+  "length is cropped, regular, or long on tops, jackets and dresses. cut is fitted, regular, boxy, or oversized on those. " +
+  "leg is slim, tapered, straight, or wide on bottoms. weight is light, mid, or heavy on knits and jackets. " +
+  "cues are short visual phrases; no brand unless a label is legible. " +
   "overlaps is true when this garment touches another garment, else false. count is 1. " +
   "NEVER a face, head, hand, arm, sleeve, hanger, or the person as an item. NEVER invent a garment that is not clearly visible. " +
   'If nothing wearable is laid out, return {"items":[]}.';
@@ -497,7 +511,7 @@ export const scanGroup = createServerFn({ method: "POST" })
     for (const model of ["grok-4.3", "grok-4.5", "grok-4"] as const) {
       const r = await xaiFetch("https://api.x.ai/v1/chat/completions", {
         model,
-        max_tokens: 1200,
+        max_tokens: 1800,
         temperature: 0,
         messages,
       });

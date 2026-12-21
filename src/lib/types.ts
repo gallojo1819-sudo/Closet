@@ -27,6 +27,21 @@ export type GarmentFit = "slim" | "regular" | "relaxed" | "oversized";
 /** Who set the fit. Missing means the tag, or that nobody has chosen. A manual tap is never overwritten. */
 export type FitSource = "tag" | "manual";
 
+/** Hem length read from the photo. Separate from `fit`. Absent on old rows. */
+export type CutLength = "cropped" | "regular" | "long";
+
+/** How the body of a top or jacket sits. Not the same words as `GarmentFit`. */
+export type CutFit = "fitted" | "regular" | "boxy" | "oversized";
+
+/** Trouser leg, from the photo. Bottoms only. */
+export type LegCut = "slim" | "tapered" | "straight" | "wide";
+
+/** Knit weight from the photo. Tops and outerwear. */
+export type KnitWeight = "light" | "mid" | "heavy";
+
+/** Who set the cut fields. A manual tap is never overwritten by a later read. */
+export type CutSource = "vision" | "manual";
+
 /**
  * A field the person set by hand. Absent on an old row means nothing is manual,
  * except `fitSource: "manual"`, which still means fit. `size` is reserved for a later chip.
@@ -95,6 +110,21 @@ export type Garment = {
   fit?: GarmentFit;
   /** Who chose `fit`. Missing on old rows: a later tag may still fill it. */
   fitSource?: FitSource;
+  /** Hem length from the photo. Tops, knitwear, outerwear, dresses. Absent on old rows. */
+  cutLength?: CutLength;
+  /** Body cut from the photo. Tops, knitwear, outerwear, dresses. Absent on old rows. */
+  cutFit?: CutFit;
+  /** Leg cut from the photo. Bottoms only. Absent on old rows. */
+  legCut?: LegCut;
+  /** Knit weight from the photo. Tops, knitwear, outerwear. Absent on old rows. */
+  knitWeight?: KnitWeight;
+  /** Who set the cut fields. Missing: a later read may fill them. Manual is never overwritten. */
+  cutSource?: CutSource;
+  /**
+   * Short visual phrases from the tag, for the upload photo search only.
+   * Never shown. Absent on old rows.
+   */
+  cues?: string[];
   /**
    * Fields set by hand. A tag, a plate, or a sync must not overwrite these.
    * Missing on old rows: nothing is sticky, and `fitSource: "manual"` still protects fit.

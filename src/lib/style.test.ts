@@ -485,3 +485,17 @@ describe("pickLook", () => {
     }
   });
 });
+
+describe("cut fields on a closet that has none", () => {
+  it("pickLook still returns a look when no piece carries cut fields", () => {
+    const closet = [
+      piece({ id: "ox", name: "White oxford", category: "top", subtype: "oxford" }),
+      piece({ id: "ch", name: "Khaki chinos", category: "bottom", subtype: "chino" }),
+      piece({ id: "lf", name: "Brown loafers", category: "footwear", subtype: "loafer" }),
+    ];
+    const ids = pickLook(closet, { occasion: "weekend", weather: { f: 62, label: "Mild", code: 1 } });
+    assert.ok(ids.includes("ox"));
+    assert.ok(ids.includes("ch"));
+    assert.ok(ids.includes("lf"));
+  });
+});

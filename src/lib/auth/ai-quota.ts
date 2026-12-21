@@ -28,6 +28,7 @@ export const AI_FN_BUCKET: Record<string, AiBucket> = {
   tryOnPass: "tryon",
   onMePass: "tryon",
   findOfficialCover: "search",
+  matchUploadCover: "search",
   searchOfficial: "search",
   fetchListing: "search",
   checkOutfit: "outfit_check",
