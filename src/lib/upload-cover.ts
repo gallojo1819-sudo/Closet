@@ -90,10 +90,11 @@ export function autoMatchUploadCover(id: string, deps: UploadCoverDeps = {}): vo
   void runMatch(id, deps).catch(() => {});
 }
 
-async function runMatch(id: string, deps: UploadCoverDeps): Promise<void> {
+export async function runMatch(id: string, deps: UploadCoverDeps): Promise<void> {
   const first = useCloset.getState().garments.find((item) => item.id === id);
   if (!first || first.demo || first.archived) return;
   if (first.id === UNBRANDED_SUEDE_ID) return;
+  if (first.imageSource === "official") return;
   const stamp0 = coverStamp(first);
   const named = deps.waitNamed ? await deps.waitNamed(id) : await waitUntilNamed(id);
   if (!named) return;

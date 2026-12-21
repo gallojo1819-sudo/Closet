@@ -39,10 +39,21 @@ function croppedOuter(pieces: readonly Garment[]): Garment | undefined {
   return pieces.find((g) => isOuter(g) && lengthOf(g) === "cropped");
 }
 
+/** Older rows with no stored cut fields skip the regex readers. */
+function hasStoredCut(g: Garment): boolean {
+  return g.cutLength != null || g.cutFit != null || g.legCut != null || g.knitWeight != null;
+}
+
+function anyStoredCut(pieces: readonly Garment[]): boolean {
+  for (const g of pieces) if (hasStoredCut(g)) return true;
+  return false;
+}
+
 /**
  * Hard and soft proportion ids for one look. Empty when every cut field is unknown.
  */
 export function proportionHits(pieces: readonly Garment[]): ProportionHits {
+  if (!anyStoredCut(pieces)) return { hard: [], soft: [] };
   const hard: string[] = [];
   const soft: string[] = [];
   const outer = pieces.find(isOuter);
@@ -81,6 +92,7 @@ export function proportionHits(pieces: readonly Garment[]): ProportionHits {
 
 /** Cropped outer with a tapered or straight leg: a draw nudge, never a fail. */
 export function croppedLegNudge(pieces: readonly Garment[]): boolean {
+  if (!anyStoredCut(pieces)) return false;
   const cropped = croppedOuter(pieces);
   if (!cropped) return false;
   const bottom = pieces.find((g) => slotOfPiece(g) === "bottom");

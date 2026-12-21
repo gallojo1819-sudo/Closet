@@ -347,7 +347,7 @@ export function Studio() {
         { quiet: opts.quiet },
       );
       mirrorAdded(id);
-      autoMatchUploadCover(id);
+      if (opts.source !== "official") autoMatchUploadCover(id);
       return {
         id,
         name: opts.name,

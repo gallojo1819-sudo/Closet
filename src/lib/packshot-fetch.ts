@@ -22,25 +22,41 @@ function ipv4Octets(ip: string): number[] | null {
   return oct;
 }
 
+/** Node URL turns `::ffff:127.0.0.1` into `::ffff:7f00:1`. Decode those two hex groups. */
+function mappedIpv4(ip: string): string | null {
+  const dotted = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i.exec(ip);
+  if (dotted) return dotted[1]!;
+  const hex = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i.exec(ip);
+  if (!hex) return null;
+  const hi = Number.parseInt(hex[1]!, 16);
+  const lo = Number.parseInt(hex[2]!, 16);
+  if (!Number.isFinite(hi) || !Number.isFinite(lo)) return null;
+  return `${(hi >> 8) & 255}.${hi & 255}.${(lo >> 8) & 255}.${lo & 255}`;
+}
+
+function ipv4Private(ip: string): boolean | null {
+  const v4 = ipv4Octets(ip);
+  if (!v4) return null;
+  const [a, b] = v4;
+  if (a === 127) return true;
+  if (a === 10) return true;
+  if (a === 0) return true;
+  if (a === 169 && b === 254) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 172 && b! >= 16 && b! <= 31) return true;
+  if (a === 100 && b! >= 64 && b! <= 127) return true;
+  return false;
+}
+
 /** Loopback, private, link-local, metadata, unique-local. */
 export function isPrivateAddress(ip: string): boolean {
-  const mapped = ip.toLowerCase().startsWith("::ffff:") ? ip.slice(7) : ip;
-  const v4 = ipv4Octets(mapped);
-  if (v4) {
-    const [a, b] = v4;
-    if (a === 127) return true;
-    if (a === 10) return true;
-    if (a === 0) return true;
-    if (a === 169 && b === 254) return true;
-    if (a === 192 && b === 168) return true;
-    if (a === 172 && b! >= 16 && b! <= 31) return true;
-    if (a === 100 && b! >= 64 && b! <= 127) return true;
-    return false;
-  }
-  const h = ip.toLowerCase();
-  if (h === "::1" || h === "::") return true;
-  if (h.startsWith("fc") || h.startsWith("fd")) return true;
-  if (h.startsWith("fe8") || h.startsWith("fe9") || h.startsWith("fea") || h.startsWith("feb")) return true;
+  const host = ip.replace(/^\[|\]$/g, "").toLowerCase();
+  const mapped = mappedIpv4(host);
+  const v4 = ipv4Private(mapped ?? host);
+  if (v4 != null) return v4;
+  if (host === "::1" || host === "::") return true;
+  if (host.startsWith("fc") || host.startsWith("fd")) return true;
+  if (host.startsWith("fe8") || host.startsWith("fe9") || host.startsWith("fea") || host.startsWith("feb")) return true;
   return false;
 }
 
@@ -48,7 +64,7 @@ export function hostnameBlocked(hostname: string): boolean {
   const host = hostname.replace(/^\[|\]$/g, "").toLowerCase();
   if (!host) return true;
   if (BLOCKED_HOST.test(host)) return true;
-  if (isIP(host) && isPrivateAddress(host)) return true;
+  if (isIP(host)) return true;
   return false;
 }
 
@@ -86,7 +102,6 @@ export async function hostResolvesPublic(
   resolve: PackshotLookup = defaultLookup,
 ): Promise<boolean> {
   if (hostnameBlocked(hostname)) return false;
-  if (isIP(hostname.replace(/^\[|\]$/g, ""))) return !isPrivateAddress(hostname.replace(/^\[|\]$/g, ""));
   try {
     const addrs = await resolve(hostname);
     if (!addrs.length) return false;
@@ -116,6 +131,59 @@ export type FetchLike = (
   url: string,
   init: { headers: Record<string, string>; redirect: "manual"; signal: AbortSignal },
 ) => Promise<Response>;
+
+async function cancelBody(res: Response): Promise<void> {
+  try {
+    await res.body?.cancel();
+  } catch {
+    /* already closed */
+  }
+}
+
+/**
+ * Read at most `max` bytes. Content-Length over the cap is refused before any
+ * body read. A stream that grows past the cap cancels the reader at once.
+ */
+export async function readCappedBody(res: Response, max: number): Promise<Buffer | null> {
+  const rawLen = res.headers.get("content-length");
+  if (rawLen) {
+    const n = Number(rawLen);
+    if (Number.isFinite(n) && n > max) {
+      await cancelBody(res);
+      return null;
+    }
+  }
+  const body = res.body;
+  if (!body) {
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.byteLength > max) return null;
+    return buf;
+  }
+  const reader = body.getReader();
+  const chunks: Buffer[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      total += value.byteLength;
+      if (total > max) {
+        await reader.cancel();
+        return null;
+      }
+      chunks.push(Buffer.from(value));
+    }
+  } catch {
+    try {
+      await reader.cancel();
+    } catch {
+      /* */
+    }
+    return null;
+  }
+  return Buffer.concat(chunks, total);
+}
 
 /**
  * GET an image. Follows at most 3 redirects, re-checking each hop.
@@ -154,9 +222,9 @@ export async function fetchPackshot(
         current = new URL(loc, safe).href;
         continue;
       }
-      const buf = Buffer.from(await res.arrayBuffer());
+      const buf = await readCappedBody(res, PACKSHOT_MAX_BYTES);
+      if (!buf) return null;
       if (packshotFetchMiss(res.status, buf.byteLength)) return null;
-      if (buf.byteLength > PACKSHOT_MAX_BYTES) return null;
       const mime = (res.headers.get("content-type") ?? "").split(";")[0]!.trim().toLowerCase();
       if (mime && !mime.startsWith("image/")) return null;
       const magic = imageMagic(buf);
