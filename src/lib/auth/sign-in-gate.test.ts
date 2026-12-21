@@ -44,7 +44,7 @@ describe("resolveSignInGateState", () => {
 
 const SPENDERS: Record<AiBucket, string[]> = {
   chat: ["askStylist", "trendLayer", "composeChapter", "judgeChapter", "describeCover"],
-  vision: ["tagGarment", "classifyScan", "scanGroup", "judgeHeldPlate", "identifyPiece"],
+  vision: ["tagGarment", "classifyScan", "scanGroup", "judgeHeldPlate", "judgeSingleGarment", "identifyPiece"],
   image: ["printGarment", "extractGarment", "recolorCover", "onMePreview"],
   search: ["findOfficialCover", "matchUploadCover", "searchOfficial", "fetchListing"],
   outfit_check: ["checkOutfit", "askAboutLook"],
@@ -101,16 +101,17 @@ describe("xAI caller gate", () => {
     assert.equal([...store.keys()].some((key) => key.endsWith(`|${windowStart(T0, HOUR_SECONDS)}`)), false, "old keys pruned");
   });
 
-  it("every spender has a bucket, and the buckets cover exactly the 22 spenders", () => {
+  it("every spender has a bucket, and the buckets cover exactly the 23 spenders", () => {
     const names = Object.keys(AI_FN_BUCKET).sort();
     const expected = Object.values(SPENDERS).flat().sort();
-    assert.equal(expected.length, 22);
+    assert.equal(expected.length, 23);
     assert.deepEqual(names, expected);
     for (const [bucket, fns] of Object.entries(SPENDERS) as [AiBucket, string[]][]) {
       for (const fn of fns) assert.equal(AI_FN_BUCKET[fn], bucket, fn);
     }
     assert.equal(SPENDERS.chat.length, 5);
-    assert.equal(SPENDERS.vision.length, 5);
+    assert.equal(SPENDERS.vision.length, 6);
+    assert.equal(AI_FN_BUCKET.judgeSingleGarment, "vision");
     assert.equal(SPENDERS.image.length, 4);
     assert.equal(SPENDERS.search.length, 4);
     assert.equal(SPENDERS.outfit_check.length, 2);

@@ -52,11 +52,12 @@ import {
   type House,
 } from "./style";
 import { isStoredOccasion, isStyleFamily, mapOccasion, occasionLabel, type DailyDrop, type Garment, type Look, type Occasion, type Season, type StyleFamily, type StylistMessage, type WearEntry, type WeatherSnap } from "./types";
-import { isAccountSignedIn } from "./cloud/account";
+import { getAccount, isAccountSignedIn } from "./cloud/account";
 import { forgetCoverSha } from "./cloud/blobs";
 import { noteRefPhotoEdit, noteUserEdit } from "./cloud/edit";
 import { addLookTombstone, addTombstone, readTombstones } from "./cloud/tombstone";
 import { allowSampleRack } from "./cloud/home";
+import { mayRestoreDeviceCopy, readLocalOwner } from "./cloud/device-owner";
 import { EMPTY_ACCOUNT_CONFIRM } from "./cloud/copy";
 import { dressAcrossOccasions } from "./dress";
 import { notifyGarmentRemoved, notifyLookRemoved, notifyLookSaved } from "./data/v2-port";
@@ -170,7 +171,17 @@ const guardedStorage: StateStorage = {
     }
     try {
       const meta = await getClosetMeta();
-      if (meta && Array.isArray(meta.garments) && meta.garments.length > 0) {
+      const copyOwner = typeof meta?.owner === "string" ? meta.owner : null;
+      if (
+        meta &&
+        Array.isArray(meta.garments) &&
+        meta.garments.length > 0 &&
+        mayRestoreDeviceCopy({
+          localOwner: readLocalOwner(),
+          copyOwner,
+          signedInUserId: null,
+        })
+      ) {
         const packed = packPersist(meta as PersistedCloset);
         if (typeof localStorage !== "undefined") {
           try {
@@ -211,9 +222,10 @@ bindPersistWriter((name, value) => {
     }
   }
   const state = unpackPersist(value);
-  /* An empty rack is not written to IndexedDB. The gate already blocked the empty first tick. */
+  /* An empty rack is not written to IndexedDB. The gate already blocked the empty first tick.
+     Account switch overwrites the copy itself, even when the replacement is empty. */
   if (state && state.garments.length > 0) {
-    void putClosetMeta(state).catch(() => {});
+    void putClosetMeta({ ...state, owner: readLocalOwner() }).catch(() => {});
   }
 });
 
@@ -870,6 +882,16 @@ export const useCloset = create<ClosetState>()(
         if (get().garments.length > 0) return;
         const meta = await getClosetMeta();
         if (!meta || !Array.isArray(meta.garments) || meta.garments.length === 0) return;
+        const copyOwner = typeof meta.owner === "string" ? meta.owner : null;
+        if (
+          !mayRestoreDeviceCopy({
+            localOwner: readLocalOwner(),
+            copyOwner,
+            signedInUserId: getAccount().user?.id ?? null,
+          })
+        ) {
+          return;
+        }
         set({
           garments: meta.garments as Garment[],
           looks: Array.isArray(meta.looks) ? (meta.looks as Look[]) : get().looks,
@@ -896,6 +918,20 @@ export const useCloset = create<ClosetState>()(
         get().purgeDemoRack();
       },
       restoreRefPhoto: async () => {
+        const meta = await getClosetMeta().catch(() => null);
+        const copyOwner = typeof meta?.owner === "string" ? meta.owner : null;
+        const localOwner = readLocalOwner();
+        if (
+          !mayRestoreDeviceCopy({
+            localOwner,
+            copyOwner,
+            signedInUserId: getAccount().user?.id ?? null,
+          })
+        ) {
+          return;
+        }
+        /* After an account switch the closet copy is empty. A leftover selfie blob is not this user's. */
+        if (localOwner && !meta) return;
         const s = get();
         const key = s.refPhoto && isIdbKey(s.refPhoto) ? s.refPhoto : refImageKey();
         try {

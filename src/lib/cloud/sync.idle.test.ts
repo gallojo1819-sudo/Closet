@@ -9,7 +9,7 @@ register(new URL("../../../scripts/ts-ext.mjs", import.meta.url), {
 
 const { setSupabaseForTests } = await import("./client.ts");
 const { peekPendingEdit } = await import("./edit.ts");
-const { resetCloudSyncForTests, startCloudSync } = await import("./sync.ts");
+const { resetCloudSyncForTests, setAccessCheckForTests, startCloudSync } = await import("./sync.ts");
 const { getAccount, patchAccount, setAccountProgress } = await import("./account.ts");
 const { isSavedAccountCopy } = await import("./copy.ts");
 const { useCloset } = await import("../store.ts");
@@ -189,6 +189,7 @@ async function waitUntil(pred: () => boolean, label: string) {
 describe("startCloudSync idle", () => {
   it("focus, visibility, and online do not write, and a refused push does not retry", async () => {
     resetCloudSyncForTests();
+    setAccessCheckForTests(async () => "owner");
     setOnline(true);
     installDom();
     const calls: Calls = { rpc: 0, update: 0, upload: 0 };
@@ -241,6 +242,7 @@ describe("startCloudSync idle", () => {
 
   it("an edit during a slow push stays in the store and is pushed", async () => {
     resetCloudSyncForTests();
+    setAccessCheckForTests(async () => "owner");
     setAccountProgress(null);
     setOnline(true);
     installDom();
@@ -347,6 +349,7 @@ describe("startCloudSync idle", () => {
 
   it("an edit during a push does not revert another device's change", async () => {
     resetCloudSyncForTests();
+    setAccessCheckForTests(async () => "owner");
     setAccountProgress(null);
     setOnline(true);
     installDom();
@@ -475,6 +478,7 @@ describe("startCloudSync idle", () => {
 
   it("an offline edit survives going back online and a focus pull", async () => {
     resetCloudSyncForTests();
+    setAccessCheckForTests(async () => "owner");
     setOnline(true);
     installDom();
     const calls: Calls = { rpc: 0, update: 0, upload: 0 };
@@ -532,6 +536,7 @@ describe("startCloudSync idle", () => {
 
   it("a table update errcode 40001 is retried instead of aborting", async () => {
     resetCloudSyncForTests();
+    setAccessCheckForTests(async () => "owner");
     setAccountProgress(null);
     setOnline(true);
     installDom();
@@ -634,6 +639,7 @@ describe("startCloudSync idle", () => {
 
   it("a failed thumb count keeps its error, not the saved line", async () => {
     resetCloudSyncForTests();
+    setAccessCheckForTests(async () => "owner");
     setAccountProgress(null);
     patchAccount({ localOnly: false });
     setOnline(true);
@@ -712,6 +718,7 @@ describe("startCloudSync idle", () => {
 
   it("an unchanged cloud pull keeps the garment, look and drop references", async () => {
     resetCloudSyncForTests();
+    setAccessCheckForTests(async () => "owner");
     setAccountProgress(null);
     setOnline(true);
     installDom();

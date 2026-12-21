@@ -18,7 +18,10 @@ import { cn } from "@/lib/utils";
 import { setJacketDraftAccount } from "@/lib/jacket-draft";
 import { noteRoute } from "@/lib/stylist-page";
 import { LookAskPreview } from "@/components/closet/look-ask-preview";
+import { isAllowedTier } from "@/lib/auth/beta-access";
+import { BetaAccessPending, BetaClosedGate } from "./beta-closed-gate";
 import { BottomNav } from "./bottom-nav";
+import { OnboardingCard } from "./onboarding-card";
 import { StylistDock } from "./stylist-dock";
 import { Toasts } from "./toasts";
 import { TopBar } from "./top-bar";
@@ -134,12 +137,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!hydrated || !userId) return;
+    if (!isAllowedTier(account.access)) return;
     scheduleOuterwearPlates();
-  }, [hydrated, userId, garments]);
+  }, [hydrated, userId, garments, account.access]);
 
   useEffect(() => {
     if (!hydrated) return;
     if (!userId) {
+      setV2Port(null);
+      setCopyParity(null);
+      return;
+    }
+    if (!isAllowedTier(account.access)) {
       setV2Port(null);
       setCopyParity(null);
       return;
@@ -152,7 +161,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       metaGarments: () => useCloset.getState().garments.filter((g) => g.demo !== true).length,
       metaLooks: () => useCloset.getState().looks.length,
     }).catch(() => {});
-  }, [hydrated, userId]);
+  }, [hydrated, userId, account.access]);
 
   useEffect(() => {
     noteRoute(pathname);
@@ -197,6 +206,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     };
   }, [pathname, hydrated]);
 
+  if (account.user && account.access === "denied") {
+    return <BetaClosedGate />;
+  }
+  if (account.user && account.access === "unknown") {
+    return <BetaAccessPending />;
+  }
+
   return (
     <div className="paper-grain min-h-dvh bg-paper text-ink">
       <TopBar />
@@ -208,6 +224,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         )}
       >
         {cleaning ? <p className="micro px-4 py-1 text-ink-soft md:px-6">{cleaning}</p> : null}
+        <OnboardingCard />
         {children}
       </main>
       {import.meta.env.DEV ? <LookAskPreview /> : null}

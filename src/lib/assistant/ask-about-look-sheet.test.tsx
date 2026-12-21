@@ -98,7 +98,7 @@ function resetAccount() {
     emailSent: false,
     error: null,
     localOnly: false,
-    wrongAccount: false,
+    access: "unknown",
     listedThumbs: null,
   });
 }
