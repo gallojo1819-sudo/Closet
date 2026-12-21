@@ -252,6 +252,55 @@ describe("experiment", () => {
     }
   });
 
+  it("a short chapter keeps every Experiment-off look when Experiment is on", () => {
+    mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-11-14T16:00:00.000Z") });
+    try {
+    const chapters: { family: StyleFamily; f: number }[] = [
+      { family: "streetwear", f: 72 },
+      { family: "workwear", f: 72 },
+      { family: "workwear", f: 82 },
+      { family: "workwear", f: 84 },
+    ];
+    const key = (look: Garment[]) => look.map((g) => g.id).sort().join(".");
+    for (const { family, f } of chapters) {
+      const season = seasonFromWeather(f, new Date("2026-11-14T16:00:00.000Z"));
+      const weather = { f, highF: f, label: "x", code: 0, measured: true as const, wet: false, windy: false };
+      const conditions = { highF: f, wet: false, windy: false };
+      const bookCtx = { occasion: family, season, weatherF: f, pool: CLOSET, conditions };
+      const offSupply = bookSupply(CLOSET, family, weather, { season, taste: emptyTaste(), widen: true });
+      const onSupply = bookSupply(CLOSET, family, weather, { season, taste: emptyTaste(), widen: true, experiment: true });
+      const offBook = selectBook(offSupply.looks, {
+        season,
+        weatherF: f,
+        occasion: family,
+        pool: CLOSET,
+        conditions,
+        max: 5,
+        supply: offSupply.looks,
+      });
+      assert.equal(offBook.looks.length, 4, `${family} ${f} off book`);
+      const onBook = selectBook(onSupply.looks, {
+        season,
+        weatherF: f,
+        occasion: family,
+        pool: CLOSET,
+        conditions,
+        max: 5,
+        supply: onSupply.looks,
+        baseSupply: onSupply.baseLooks,
+        experiment: true,
+      });
+      const onKeys = new Set(onBook.looks.map(key));
+      for (const look of offBook.looks) assert.equal(onKeys.has(key(look)), true, `${family} ${f} ${look.map((g) => g.name).join(" + ")}`);
+      const extra = onBook.looks.filter((look) => experimentOnlyLook(look, bookCtx));
+      assert.ok(extra.length <= EXPERIMENT_BOOK_QUOTA, `${family} ${f} experiment-only ${extra.length}`);
+      assert.ok(onBook.looks.length <= 5);
+    }
+    } finally {
+      mock.timers.reset();
+    }
+  });
+
   it("a full chapter with no legal mix keeps the Experiment-off book", () => {
     mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-11-14T16:00:00.000Z") });
     try {

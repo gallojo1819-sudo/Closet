@@ -481,6 +481,7 @@ export function selectBook(cards: readonly (readonly Garment[])[], opts: BookOpt
     }
   }
   /* Experiment looks fill only after in-lane looks, and at most two of five. */
+  const fullBeforeQuota = looks.length >= max;
   if (opts.experiment && looks.length < max) {
     let experimentN = looks.filter((look) => experimentOnlyLook(look, bookCtx(opts, pool))).length;
     const poolLooks = [...candidates.map((row) => row.look), ...supply];
@@ -505,7 +506,7 @@ export function selectBook(cards: readonly (readonly Garment[])[], opts: BookOpt
     }
   }
   /* A full book still swaps its tail for experiment-only supply looks. Looks 01–03 stay. */
-  if (opts.experiment && looks.length >= max && supply.length) {
+  if (opts.experiment && fullBeforeQuota && looks.length >= max && supply.length) {
     let experimentN = looks.filter((look) => isOnly(look)).length;
     const appended: Garment[][] = [];
     for (const look of supply) {
