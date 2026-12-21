@@ -50,6 +50,7 @@ import {
   writeLocalOwner,
 } from "./device-owner.ts";
 import { isAllowedTier } from "../auth/beta-access.ts";
+import { clearOtherTripPlans } from "../trip/trip-store.ts";
 import { idbCount, isCloudSrc, rewriteCloudSrcs } from "./src.ts";
 import {
   addLookTombstone,
@@ -776,6 +777,7 @@ async function applyReplacement(userId: string, next: ReturnType<typeof planAcco
     userId,
     accountPool(live.garments).map((g) => g.id),
   );
+  clearOtherTripPlans(userId);
 }
 
 async function restoreOwnRef(userId: string): Promise<void> {

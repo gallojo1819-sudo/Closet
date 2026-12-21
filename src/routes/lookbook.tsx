@@ -911,6 +911,9 @@ export function LookbookPage({ focusLook }: { focusLook?: string } = {}) {
           </button>
         </div>
       </div>
+      <a href="/pack" className="mt-2 inline-flex micro text-ink-soft hover:text-ink md:hidden">
+        Pack a trip
+      </a>
       {(hydrated || gap) && (
         <div className="mt-1.5 flex flex-wrap items-baseline gap-x-4 gap-y-1">
           {hydrated ? (
