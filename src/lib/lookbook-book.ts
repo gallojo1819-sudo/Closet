@@ -328,12 +328,29 @@ export function selectBook(cards: readonly (readonly Garment[])[], opts: BookOpt
   const twins = twinGroups(pool);
   const seen = new Set<string>();
   const candidates: { look: Garment[]; index: number }[] = [];
+  const baseKeys =
+    opts.experiment && opts.baseSupply
+      ? new Set(opts.baseSupply.map((row) => idKey(row.filter((g): g is Garment => Boolean(g)))))
+      : null;
+  const expCtx = opts.experiment ? bookCtx(opts, pool) : null;
+  const onlyMemo = opts.experiment ? new Map<Garment[], boolean>() : null;
+  const isOnly = (look: Garment[]) => {
+    if (!expCtx || !onlyMemo) return false;
+    const hit = onlyMemo.get(look);
+    if (hit !== undefined) return hit;
+    const value = experimentOnlyLook(look, expCtx);
+    onlyMemo.set(look, value);
+    return value;
+  };
   cards.forEach((raw, index) => {
     const look = raw.filter((g): g is Garment => Boolean(g));
     const key = idKey(look);
     if (!key || seen.has(key)) return;
     seen.add(key);
     if (hitsAny(look, opts, pool)) return;
+    /* Experiment-only looks wait for the quota or tail pass, unless they were
+       already in the Experiment-off supply. Pass 1 must not move looks 01–03. */
+    if (baseKeys && isOnly(look) && !baseKeys.has(key)) return;
     candidates.push({ look, index });
   });
 
@@ -485,6 +502,35 @@ export function selectBook(cards: readonly (readonly Garment[])[], opts: BookOpt
       if (shoe && usedShoe >= 2) continue;
       looks.push(look);
       experimentN += 1;
+    }
+  }
+  /* A full book still swaps its tail for experiment-only supply looks. Looks 01–03 stay. */
+  if (opts.experiment && looks.length >= max && supply.length) {
+    let experimentN = looks.filter((look) => isOnly(look)).length;
+    const appended: Garment[][] = [];
+    for (const look of supply) {
+      if (experimentN >= EXPERIMENT_BOOK_QUOTA) break;
+      const key = idKey(look);
+      if (!key || looks.some((kept) => idKey(kept) === key)) continue;
+      if (!isOnly(look)) continue;
+      looks.push(look);
+      appended.push(look);
+      experimentN += 1;
+    }
+    while (looks.length > max) {
+      let at = -1;
+      for (let i = looks.length - 1; i >= 3; i -= 1) {
+        if (!isOnly(looks[i]!)) {
+          at = i;
+          break;
+        }
+      }
+      if (at < 0) {
+        const last = appended[appended.length - 1];
+        at = last ? looks.lastIndexOf(last) : looks.length - 1;
+      }
+      if (at < 0) break;
+      looks.splice(at, 1);
     }
   }
   return { looks, shortBy: bookShortBy(looks.length) };

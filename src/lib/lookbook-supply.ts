@@ -177,12 +177,13 @@ export function bookSupply(
   }
   /* Looks kept with Experiment off, including a widened FAMILY look. */
   const baseLooks = looks.map((look) => [...look]);
-  /* Experiment looks fill only after in-lane looks, and at most two of the book. */
-  if (opts.experiment && looks.length < max) {
+  /* Experiment looks fill after in-lane looks, even when the chapter is already full.
+     They are supply for selectBook, which keeps the book at `max`. */
+  if (opts.experiment) {
     const expCtx: RuleCtx = { ...ctx, experiment: true };
     let experimentN = looks.filter((look) => experimentOnlyLook(look, ctx)).length;
     const acceptExperiment = (look: Garment[]): boolean => {
-      if (looks.length >= max || experimentN >= EXPERIMENT_BOOK_QUOTA || look.length < 3) return false;
+      if (experimentN >= EXPERIMENT_BOOK_QUOTA || look.length < 3) return false;
       if (!bookPassesColor(look, opts.color)) return false;
       if (look.some((g) => otherIds.has(g.id) || g.category === "other")) return false;
       const lead = heroOf(look);
@@ -209,7 +210,7 @@ export function bookSupply(
     });
     let expTries = 0;
     for (const hero of expHeroes) {
-      if (looks.length >= max || experimentN >= EXPERIMENT_BOOK_QUOTA || expTries >= 4) break;
+      if (experimentN >= EXPERIMENT_BOOK_QUOTA || expTries >= 4) break;
       if (pieceCanJoin(hero, family, slotOf(hero), temp)) continue;
       expTries += 1;
       tried += 1;
