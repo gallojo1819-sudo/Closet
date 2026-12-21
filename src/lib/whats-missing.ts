@@ -3,8 +3,13 @@
  * drops the idle-wear nudge and the even-rack note, and counts legal outfits a
  * hypothetical missing piece would complete with pieces already owned. No storage,
  * no fetch, no model. The rule check is called with occasion and pool only.
+ *
+ * The shell (titles, bodies, works-with) is cheap. Unlock counts walk the same
+ * capped look grid as before and are filled after first paint on the Closet page.
  */
 import { rackNotes, type RackNote } from "./gaps.ts";
+import { readPool } from "./garment-read.ts";
+import { lookFitsOccasion } from "./occasion-gate.ts";
 import { ruleFails } from "./stylist/legal.ts";
 import { slotOf } from "./style.ts";
 import type { Garment, Occasion } from "./types.ts";
@@ -140,39 +145,184 @@ function unlockLineOf(n: number): string | null {
   return `Could finish ${n} outfits with pieces you own.`;
 }
 
-function countUnlocks(title: string, owned: Garment[]): number {
+type CountJob = {
+  hyp: Garment;
+  slot: "top" | "bottom" | "footwear";
+  occasion: Occasion;
+  pool: Garment[];
+  tops: Garment[];
+  bottoms: Garment[];
+  shoes: Garment[];
+  outers: Garment[];
+  ti: number;
+  bi: number;
+  si: number;
+  oi: number;
+  seen: Set<string>;
+  n: number;
+  done: boolean;
+};
+
+function startCount(title: string, owned: Garment[]): CountJob {
   const hyp = hypotheticalPiece(title);
   const slot = slotForTitle(title);
-  const occasion = occasionForTitle(title);
-  const pool = [...owned, hyp];
-  const tops = slot === "top" ? [hyp] : takeSlot(owned, "top", SLOT_CAP);
-  const bottoms = slot === "bottom" ? [hyp] : takeSlot(owned, "bottom", SLOT_CAP);
-  const shoes = slot === "footwear" ? [hyp] : takeSlot(owned, "footwear", SLOT_CAP);
-  const outers = takeSlot(owned, "outerwear", OUTER_CAP);
-  const seen = new Set<string>();
-  let n = 0;
-
-  const consider = (look: Garment[]) => {
-    if (!fillsSlot(look, hyp, slot)) return;
-    const key = lookKey(look);
-    if (seen.has(key)) return;
-    seen.add(key);
-    if (ruleFails(look, { occasion, pool }).length === 0) n += 1;
+  return {
+    hyp,
+    slot,
+    occasion: occasionForTitle(title),
+    pool: [...owned, hyp],
+    tops: slot === "top" ? [hyp] : takeSlot(owned, "top", SLOT_CAP),
+    bottoms: slot === "bottom" ? [hyp] : takeSlot(owned, "bottom", SLOT_CAP),
+    shoes: slot === "footwear" ? [hyp] : takeSlot(owned, "footwear", SLOT_CAP),
+    outers: takeSlot(owned, "outerwear", OUTER_CAP),
+    ti: 0,
+    bi: 0,
+    si: 0,
+    oi: -1,
+    seen: new Set<string>(),
+    n: 0,
+    done: false,
   };
+}
 
-  for (const top of tops) {
-    for (const bottom of bottoms) {
-      for (const shoe of shoes) {
-        consider([top, bottom, shoe]);
-        for (const outer of outers) consider([top, bottom, shoe, outer]);
-      }
-    }
+function consider(job: CountJob, look: Garment[]): void {
+  if (!fillsSlot(look, job.hyp, job.slot)) return;
+  const key = lookKey(look);
+  if (job.seen.has(key)) return;
+  job.seen.add(key);
+  const view = readPool(look);
+  if (!lookFitsOccasion(view, job.occasion, job.pool, undefined, { wideWeekdayTops: true })) return;
+  if (ruleFails(look, { occasion: job.occasion, pool: job.pool }).length === 0) job.n += 1;
+}
+
+function advanceLook(job: CountJob): void {
+  if (job.done) return;
+  if (job.ti >= job.tops.length || job.bottoms.length === 0 || job.shoes.length === 0) {
+    job.done = true;
+    return;
   }
-  return n;
+  const top = job.tops[job.ti]!;
+  const bottom = job.bottoms[job.bi]!;
+  const shoe = job.shoes[job.si]!;
+  if (job.oi < 0) {
+    consider(job, [top, bottom, shoe]);
+    job.oi = 0;
+    if (job.outers.length === 0) stepCursor(job);
+    return;
+  }
+  consider(job, [top, bottom, shoe, job.outers[job.oi]!]);
+  job.oi += 1;
+  if (job.oi >= job.outers.length) stepCursor(job);
+}
+
+function stepCursor(job: CountJob): void {
+  job.oi = -1;
+  job.si += 1;
+  if (job.si < job.shoes.length) return;
+  job.si = 0;
+  job.bi += 1;
+  if (job.bi < job.bottoms.length) return;
+  job.bi = 0;
+  job.ti += 1;
+  if (job.ti >= job.tops.length) job.done = true;
 }
 
 function summaryOf(count: number): string {
   return count === 1 ? "1 gap" : `${count} gaps`;
+}
+
+function shellItems(garments: Garment[]): { owned: Garment[]; items: MissingItem[] } | null {
+  if (realPieceCount(garments) < WHATS_MISSING_MIN_PIECES) return null;
+  const notes = rackNotes(garments).filter((n) => !SKIP_TITLES.has(n.title));
+  if (!notes.length) return null;
+  const owned = realPieces(garments);
+  const ownedNames = new Set(owned.map((g) => g.name));
+  const items: MissingItem[] = [];
+  for (const note of notes) {
+    if (items.length >= WHATS_MISSING_MAX_ITEMS) break;
+    items.push({
+      title: note.title,
+      body: note.body,
+      worksWith: worksWithOf(note, ownedNames),
+      unlocks: 0,
+      unlockLine: null,
+    });
+  }
+  return { owned, items };
+}
+
+function viewOf(items: MissingItem[]): WhatsMissingView {
+  return { show: true, items, summary: summaryOf(items.length) };
+}
+
+/**
+ * Cheap Closet-page view: same titles, bodies, works-with, order and hidden
+ * states as `whatsMissing`, with unlocks left at 0 so first paint stays light.
+ */
+export function whatsMissingShell(garments: Garment[], opts?: { today?: string }): WhatsMissingView {
+  void opts;
+  const built = shellItems(garments);
+  if (!built) return HIDDEN;
+  return viewOf(built.items);
+}
+
+export type UnlockFill = {
+  owned: Garment[];
+  items: MissingItem[];
+  index: number;
+  job: CountJob | null;
+};
+
+/** Start filling unlock counts for a shell view. */
+export function beginUnlockFill(shell: WhatsMissingView, garments: Garment[]): UnlockFill | null {
+  if (!shell.show) return null;
+  const owned = realPieces(garments);
+  const items = shell.items.map((item) => ({ ...item, worksWith: [...item.worksWith] }));
+  return {
+    owned,
+    items,
+    index: 0,
+    job: items[0] ? startCount(items[0].title, owned) : null,
+  };
+}
+
+function applyCount(fill: UnlockFill): void {
+  const item = fill.items[fill.index];
+  if (!item || !fill.job) return;
+  item.unlocks = fill.job.n;
+  item.unlockLine = unlockLineOf(fill.job.n);
+}
+
+/**
+ * Advance an unlock fill by about `budgetMs` of work. Returns the finished view
+ * when every item has a count; otherwise null.
+ */
+export function stepUnlockFill(fill: UnlockFill, budgetMs = 8): WhatsMissingView | null {
+  const started = performance.now();
+  while (fill.index < fill.items.length) {
+    if (!fill.job) fill.job = startCount(fill.items[fill.index]!.title, fill.owned);
+    while (!fill.job.done) {
+      advanceLook(fill.job);
+      if (performance.now() - started >= budgetMs) return null;
+    }
+    applyCount(fill);
+    fill.index += 1;
+    fill.job = null;
+  }
+  return viewOf(fill.items);
+}
+
+function fillUnlocks(shell: WhatsMissingView, garments: Garment[]): WhatsMissingView {
+  const fill = beginUnlockFill(shell, garments);
+  if (!fill) return shell;
+  while (fill.index < fill.items.length) {
+    if (!fill.job) fill.job = startCount(fill.items[fill.index]!.title, fill.owned);
+    while (!fill.job.done) advanceLook(fill.job);
+    applyCount(fill);
+    fill.index += 1;
+    fill.job = null;
+  }
+  return viewOf(fill.items);
 }
 
 /**
@@ -181,26 +331,5 @@ function summaryOf(count: number): string {
  * because sitting notes are dropped and rackNotes is left unchanged.
  */
 export function whatsMissing(garments: Garment[], opts?: { today?: string }): WhatsMissingView {
-  void opts;
-  if (realPieceCount(garments) < WHATS_MISSING_MIN_PIECES) return HIDDEN;
-
-  const notes = rackNotes(garments).filter((n) => !SKIP_TITLES.has(n.title));
-  if (!notes.length) return HIDDEN;
-
-  const owned = realPieces(garments);
-  const ownedNames = new Set(owned.map((g) => g.name));
-  const items: MissingItem[] = [];
-  for (const note of notes) {
-    if (items.length >= WHATS_MISSING_MAX_ITEMS) break;
-    const unlocks = countUnlocks(note.title, owned);
-    items.push({
-      title: note.title,
-      body: note.body,
-      worksWith: worksWithOf(note, ownedNames),
-      unlocks,
-      unlockLine: unlockLineOf(unlocks),
-    });
-  }
-
-  return { show: true, items, summary: summaryOf(items.length) };
+  return fillUnlocks(whatsMissingShell(garments, opts), garments);
 }

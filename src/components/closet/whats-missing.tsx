@@ -1,11 +1,47 @@
-import { useMemo } from "react";
-import { whatsMissing } from "@/lib/whats-missing";
+import { useEffect, useMemo, useState } from "react";
+import {
+  beginUnlockFill,
+  stepUnlockFill,
+  whatsMissingShell,
+  type WhatsMissingView,
+} from "@/lib/whats-missing";
 import type { Garment } from "@/lib/types";
+
+function scheduleIdle(run: () => void): () => void {
+  const id = window.setTimeout(run, 0);
+  return () => window.clearTimeout(id);
+}
 
 /** Collapsed gap list for the Closet page. Hidden until the closet has real holes. */
 export function WhatsMissing({ garments, hydrated }: { garments: Garment[]; hydrated: boolean }) {
-  const view = useMemo(() => whatsMissing(garments), [garments]);
-  if (!hydrated || !view.show) return null;
+  const shell = useMemo(() => whatsMissingShell(garments), [garments]);
+  const [filled, setFilled] = useState<WhatsMissingView | null>(null);
+
+  useEffect(() => {
+    setFilled(null);
+    if (!hydrated || !shell.show) return;
+    const fill = beginUnlockFill(shell, garments);
+    if (!fill) return;
+    let cancelled = false;
+    let cancelSchedule = () => {};
+    const tick = () => {
+      if (cancelled) return;
+      const done = stepUnlockFill(fill, 8);
+      if (done) {
+        setFilled(done);
+        return;
+      }
+      cancelSchedule = scheduleIdle(tick);
+    };
+    cancelSchedule = scheduleIdle(tick);
+    return () => {
+      cancelled = true;
+      cancelSchedule();
+    };
+  }, [garments, hydrated, shell]);
+
+  if (!hydrated || !shell.show) return null;
+  const view = filled ?? shell;
 
   return (
     <details data-testid="whats-missing" className="mt-8 border border-hairline bg-paper">

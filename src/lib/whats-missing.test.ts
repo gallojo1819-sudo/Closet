@@ -7,6 +7,7 @@ import { todayISO } from "./utils.ts";
 import {
   realPieceCount,
   whatsMissing,
+  whatsMissingShell,
   WHATS_MISSING_MAX_ITEMS,
   WHATS_MISSING_MIN_PIECES,
   type WhatsMissingView,
@@ -590,4 +591,60 @@ describe("whatsMissing", () => {
     assert.equal(src.includes("closet.experiment.v1"), false);
     assert.equal(src.includes("experiment"), false);
   });
+
+  it("keeps the 157-piece fixture view and a cheap synchronous shell", () => {
+    const closet = JSON.parse(
+      readFileSync(new URL("./__fixtures__/engine-garments.json", import.meta.url), "utf8"),
+    ) as Garment[];
+    const shellTimes: number[] = [];
+    let shell = whatsMissingShell(closet);
+    for (let i = 0; i < 5; i++) {
+      const t0 = performance.now();
+      shell = whatsMissingShell(closet);
+      shellTimes.push(performance.now() - t0);
+    }
+    const shellMs = Math.max(...shellTimes);
+    assert.ok(shellMs < 50, `shell ${shellMs.toFixed(1)}ms`);
+    assert.equal(shell.show, true);
+    for (const item of shell.items) {
+      assert.equal(item.unlocks, 0);
+      assert.equal(item.unlockLine, null);
+    }
+
+    const view = whatsMissing(closet);
+    assert.deepEqual(view, FIXTURE_VIEW);
+    assert.deepEqual(
+      shell.items.map((item) => ({ title: item.title, body: item.body, worksWith: item.worksWith })),
+      view.items.map((item) => ({ title: item.title, body: item.body, worksWith: item.worksWith })),
+    );
+
+    const noLeather = closet.filter((g) => !/loafer|mule/i.test(`${g.subtype} ${g.name}`));
+    const t1 = performance.now();
+    const thinShell = whatsMissingShell(noLeather);
+    const thinMs = performance.now() - t1;
+    assert.ok(thinMs < 50, `no-leather shell ${thinMs.toFixed(1)}ms`);
+    assert.equal(thinShell.show, true);
+    assert.ok(thinShell.items.length >= 3);
+  });
 });
+
+const FIXTURE_VIEW: WhatsMissingView = {
+  show: true,
+  items: [
+    {
+      title: "White oxford",
+      body: "Tucked into the light blue striped trousers with the navy leather tassel loafers for a weekday. You have the bottom and the shoe. The cream ribbed half-zip sweater is doing the shirt’s job.",
+      worksWith: ["light blue striped trousers", "navy leather tassel loafers"],
+      unlocks: 980,
+      unlockLine: "Could finish 980 outfits with pieces you own.",
+    },
+    {
+      title: "Khaki chino",
+      body: "navy sweater and the rest of the navy knits have no khaki or olive bottom — weekday is navy-on-navy. Earth tones sit better under navy. Not another navy knit.",
+      worksWith: ["navy sweater", "navy leather tassel loafers"],
+      unlocks: 782,
+      unlockLine: "Could finish 782 outfits with pieces you own.",
+    },
+  ],
+  summary: "2 gaps",
+};
