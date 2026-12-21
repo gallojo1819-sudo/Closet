@@ -1,4 +1,5 @@
 import { printGarment, tagGarment, type TagResult } from "./ai.ts";
+import { cutPatchFromRead, parseCues } from "./cut-read.ts";
 import { fitFromTag, parseFit } from "./fit-tag.ts";
 import { applyAiTag } from "./manual-fields.ts";
 import { CAMERA_TAG_MS, decideCameraTag, type CameraPatch, type CameraTag, type CameraTagDecision } from "./camera-tag.ts";
@@ -150,7 +151,11 @@ function applyTag(id: string, patch: CameraPatch, tag: CameraTag, mirror?: () =>
     ...(patch.brand ? { brand: patch.brand } : {}),
     ...tagExtras(id, tag, patch),
   };
-  const next = row ? applyAiTag(row, raw) : raw;
+  const tagged = tag && tag.ok === true ? tag : null;
+  const cut = cutPatchFromRead(row, tagged ?? {}, patch.category);
+  const cues = tagged ? parseCues(tagged.cues) : [];
+  const withCut = { ...raw, ...cut, ...(cues.length ? { cues } : {}) };
+  const next = row ? applyAiTag(row, withCut) : withCut;
   useCloset.getState().updateGarment(id, next);
   if (mirror) {
     mirror();

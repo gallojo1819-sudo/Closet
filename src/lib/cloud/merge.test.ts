@@ -403,3 +403,33 @@ describe("mergeDrop", () => {
     assert.deepEqual(merged?.garmentIds, ["a", "b"]);
   });
 });
+
+describe("cut fields merge", () => {
+  it("keeps new cut fields through a two-device merge", () => {
+    const base = [{ id: "a", imageSrc: "idb:a:o", cutoutSrc: "idb:a:c" }];
+    const local = [{ id: "a", imageSrc: "idb:a:o", cutoutSrc: "idb:a:c", cutLength: "cropped", cutFit: "boxy", cutSource: "vision" }];
+    const cloud = [{ id: "a", imageSrc: "idb:a:o", cutoutSrc: "idb:a:c" }];
+    const next = mergeGarmentFields(base[0], local[0]!, cloud[0]!) as {
+      cutLength?: string;
+      cutFit?: string;
+      cutSource?: string;
+    };
+    assert.equal(next.cutLength, "cropped");
+    assert.equal(next.cutFit, "boxy");
+    assert.equal(next.cutSource, "vision");
+  });
+
+  it("a manual cut edit wins over a vision value", () => {
+    const base = [{ id: "a", cutLength: "regular", cutSource: "vision" }];
+    const local = [{ id: "a", cutLength: "cropped", cutFit: "boxy", cutSource: "manual" }];
+    const cloud = [{ id: "a", cutLength: "long", cutFit: "fitted", cutSource: "vision" }];
+    const next = mergeGarmentFields(base[0], local[0]!, cloud[0]!) as {
+      cutLength?: string;
+      cutFit?: string;
+      cutSource?: string;
+    };
+    assert.equal(next.cutLength, "cropped");
+    assert.equal(next.cutFit, "boxy");
+    assert.equal(next.cutSource, "manual");
+  });
+});

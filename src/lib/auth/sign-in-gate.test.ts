@@ -46,7 +46,7 @@ const SPENDERS: Record<AiBucket, string[]> = {
   chat: ["askStylist", "trendLayer", "composeChapter", "judgeChapter", "describeCover"],
   vision: ["tagGarment", "classifyScan", "scanGroup", "judgeHeldPlate", "identifyPiece"],
   image: ["printGarment", "extractGarment", "recolorCover", "onMePreview"],
-  search: ["findOfficialCover", "searchOfficial", "fetchListing"],
+  search: ["findOfficialCover", "matchUploadCover", "searchOfficial", "fetchListing"],
   outfit_check: ["checkOutfit", "askAboutLook"],
   tryon: ["tryOnPass", "onMePass"],
   /* Not a server-function name. printGarment takes this bucket only on the cleanup branch. */
@@ -101,10 +101,10 @@ describe("xAI caller gate", () => {
     assert.equal([...store.keys()].some((key) => key.endsWith(`|${windowStart(T0, HOUR_SECONDS)}`)), false, "old keys pruned");
   });
 
-  it("every spender has a bucket, and the buckets cover exactly the 21 spenders", () => {
+  it("every spender has a bucket, and the buckets cover exactly the 22 spenders", () => {
     const names = Object.keys(AI_FN_BUCKET).sort();
     const expected = Object.values(SPENDERS).flat().sort();
-    assert.equal(expected.length, 21);
+    assert.equal(expected.length, 22);
     assert.deepEqual(names, expected);
     for (const [bucket, fns] of Object.entries(SPENDERS) as [AiBucket, string[]][]) {
       for (const fn of fns) assert.equal(AI_FN_BUCKET[fn], bucket, fn);
@@ -112,7 +112,7 @@ describe("xAI caller gate", () => {
     assert.equal(SPENDERS.chat.length, 5);
     assert.equal(SPENDERS.vision.length, 5);
     assert.equal(SPENDERS.image.length, 4);
-    assert.equal(SPENDERS.search.length, 3);
+    assert.equal(SPENDERS.search.length, 4);
     assert.equal(SPENDERS.outfit_check.length, 2);
     assert.equal(SPENDERS.tryon.length, 2);
     assert.equal(AI_FN_BUCKET.tryOnPass, "tryon");

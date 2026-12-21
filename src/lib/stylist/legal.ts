@@ -28,6 +28,7 @@ import { evaluateColor } from "./colorChip.ts";
 import { piecesFromIds, stylistHits, type StylistHit } from "./rules.ts";
 import { blazerUnderCover, coatSharesLookWithGraphic, isJacketAddition, jacketHits, jacketRequired, slotPieces, supersededStylist, wearSlot } from "./jackets.ts";
 import { shortOuterHits } from "./short-outer.ts";
+import { proportionHits } from "./proportion.ts";
 import { DELETED_SET, DELETED_SNEAKERS } from "./deleted.ts";
 
 export { DELETED_SNEAKERS };
@@ -106,7 +107,7 @@ export const RELAX_TIERS: readonly { id: string; rules: readonly string[] }[] = 
     id: "texture",
     rules: ["PATTERN-SCALE", "XC-PAT-1", "XC-TEX-7", "XC-TEX-9", "XC-TEX-6", "XC-TEX-5", "XC-TEX-3", "JKT-LAY-7", "JKT-FORM-2", "JKT-LAY-3", "JKT-LAY-4", "JKT-WET-2", "JKT-FORM-1", "TREND-BLAZER-CASUAL", "VETO-PAIR"],
   },
-  { id: "proportion", rules: ["XC-PROP-2", "XC-PROP-1"] },
+  { id: "proportion", rules: ["XC-PROP-2", "XC-PROP-1", "CUT-LEN-1", "CUT-LEG-1"] },
 ];
 
 export function deletedSneaker(ids: string[]): boolean {
@@ -176,6 +177,7 @@ export function isLegal(pieces: Garment[], ctx: LegalCtx): boolean {
   if (view.length < 3) return false;
   if (coatSharesLookWithGraphic(view)) return false;
   if (shortOuterHits(view).length) return false;
+  if (proportionHits(view).hard.length) return false;
   if (deletedSneaker(view.map((p) => p.id))) return false;
   if (clashes(view)) return false;
   const ps = slotted(view);
@@ -237,6 +239,9 @@ export function ruleHits(pieces: Garment[], ctx: RuleCtx): RuleHits {
   if (clashes(view)) pushHard("CLASH");
   if (coatSharesLookWithGraphic(view)) pushHard("GRAPHIC-COAT");
   for (const id of shortOuterHits(view)) pushHard(id);
+  const cut = proportionHits(view);
+  for (const id of cut.hard) pushHard(id);
+  for (const id of cut.soft) pushSoft(id);
   const verdict = houseVerdict(ps, ctx);
   if (ctx.house && !verdict.passed) {
     for (const id of verdict.eval?.hardFails ?? []) pushHard(id);

@@ -1,4 +1,5 @@
 import { cameraPieceCategory } from "./camera-tag.ts";
+import { parseCues, parseCutRead, type CutRead } from "./cut-read.ts";
 import { parseFit } from "./fit-tag.ts";
 import { isFakeName } from "./rack.ts";
 import {
@@ -8,7 +9,7 @@ import {
   type CropBox,
   type ScanSlot,
 } from "./scan.ts";
-import type { Category, GarmentFit } from "./types.ts";
+import type { Category, CutFit, CutLength, GarmentFit, KnitWeight, LegCut } from "./types.ts";
 
 /** Laid-out pieces in one photo. Worn selfies stay on the six-box picker. */
 export const GROUP_MAX = 8;
@@ -32,6 +33,11 @@ export type GroupItem = {
   colors: string[];
   material: string;
   fit: GarmentFit;
+  cutLength?: CutLength;
+  cutFit?: CutFit;
+  legCut?: LegCut;
+  knitWeight?: KnitWeight;
+  cues?: string[];
   /** Always one garment. A pair of shoes is one item. */
   count: 1;
   /** The model says this box touches another garment. */
@@ -155,6 +161,8 @@ function itemFromUnknown(raw: unknown): GroupItem | null {
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, 32);
+  const cut: CutRead = parseCutRead(o, category);
+  const cues = parseCues(o.cues);
   return {
     box,
     name,
@@ -163,6 +171,8 @@ function itemFromUnknown(raw: unknown): GroupItem | null {
     colors: readColors(o.colors),
     material,
     fit: parseFit(o.fit),
+    ...cut,
+    ...(cues.length ? { cues } : {}),
     count: 1,
     overlaps: readOverlaps(o.overlaps),
     slot: slotOf(category),

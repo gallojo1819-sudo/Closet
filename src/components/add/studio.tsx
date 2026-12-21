@@ -42,6 +42,8 @@ import {
 import { imageBorderIsCleanStudio, matteToPaper, NO_GARMENT_REASON, readAsImageSrc } from "@/lib/matte";
 import { CLEAN_UP_COST, CLEAN_UP_TOGGLE, cleanUpWanted, setCleanUpWanted } from "@/lib/clean-up";
 import { enqueuePrint, enqueueTag, singleBoxHint } from "@/lib/print-queue";
+import { cutPatchFromRead, parseCues } from "@/lib/cut-read";
+import { autoMatchUploadCover } from "@/lib/upload-cover";
 import { WornPicker } from "@/components/add/worn-picker";
 import { classifyScan, printGarment, readAiStatus, scanGroup, tagGarment } from "@/lib/ai";
 import {
@@ -105,7 +107,18 @@ import { savedFlashCopy } from "@/lib/cloud/copy";
 import { useCloset } from "@/lib/store";
 import { fitFromTag } from "@/lib/fit-tag";
 import { applyAiTag, stampUserPatch } from "@/lib/manual-fields";
-import type { Category, Garment, GarmentFit, ImageSource, ManualField, Tuck } from "@/lib/types";
+import type {
+  Category,
+  CutFit,
+  CutLength,
+  Garment,
+  GarmentFit,
+  ImageSource,
+  KnitWeight,
+  LegCut,
+  ManualField,
+  Tuck,
+} from "@/lib/types";
 import { uid } from "@/lib/utils";
 import { guessTuck } from "@/lib/tuck";
 import {
@@ -275,6 +288,11 @@ export function Studio() {
       brand?: string;
       fit?: GarmentFit;
       fitSource?: "tag" | "manual";
+      cutLength?: CutLength;
+      cutFit?: CutFit;
+      legCut?: LegCut;
+      knitWeight?: KnitWeight;
+      cues?: string[];
       formality?: 1 | 2 | 3 | 4 | 5;
       warmth?: 1 | 2 | 3 | 4 | 5;
       notes?: string;
@@ -323,10 +341,13 @@ export function Studio() {
           productUrl: opts.productUrl,
           fileHash: opts.fileHash,
           tuck: opts.tuck ?? guessTuck({ name: opts.name, subtype: opts.subtype ?? "", notes: opts.notes ?? "" }),
+          ...cutPatchFromRead(undefined, opts, opts.category),
+          ...(opts.cues?.length ? { cues: opts.cues } : {}),
         },
         { quiet: opts.quiet },
       );
       mirrorAdded(id);
+      autoMatchUploadCover(id);
       return {
         id,
         name: opts.name,
@@ -354,6 +375,11 @@ export function Studio() {
         colors: string[];
         material: string;
         fit: GarmentFit;
+        cutLength?: CutLength;
+        cutFit?: CutFit;
+        legCut?: LegCut;
+        knitWeight?: KnitWeight;
+        cues?: string[];
       };
       /** Group review already named the piece. No tag call and no product shot. */
       skipAi?: boolean;
@@ -390,12 +416,14 @@ export function Studio() {
           fileHash: opts.hash,
           tuck: guessTuck({ name, subtype, notes: opts.notes }),
           ...(tagged ? fitFromTag(undefined, tagged.fit) : {}),
+          ...(tagged ? cutPatchFromRead(undefined, tagged, tagged.category) : {}),
+          ...(tagged?.cues?.length ? { cues: tagged.cues } : {}),
           ...(opts.manualFields?.length ? { manualFields: opts.manualFields } : {}),
         },
         { quiet: true },
       );
       if (!groupSkipsAi(opts.skipAi)) {
-        enqueueTag(opts.id, opts.cover, {
+        void enqueueTag(opts.id, opts.cover, {
           hint: opts.hint ?? null,
           onNamed: (patch) => {
             setSaved((cur) =>
@@ -409,7 +437,9 @@ export function Studio() {
           onAsk: () => {
             setSaved((cur) => cur.map((s) => (s.id === opts.id ? { ...s, needsName: true } : s)));
           },
-        });
+        }).finally(() => autoMatchUploadCover(opts.id));
+      } else {
+        autoMatchUploadCover(opts.id);
       }
       mirrorAdded(opts.id);
       /* Clean it up is opt-in. A group add (skipAi) does not start a print here. */
@@ -450,9 +480,11 @@ export function Studio() {
     [landMatte],
   );
 
-  const applyCameraPatch = useCallback((pieceId: string, patch: CameraPatch) => {
+  const applyCameraPatch = useCallback((pieceId: string, patch: CameraPatch, tag?: { ok?: boolean } | null) => {
     const row = useCloset.getState().garments.find((g) => g.id === pieceId);
     if (!row) return;
+    const cut = tag && tag.ok === true ? cutPatchFromRead(row, tag, patch.category) : {};
+    const cues = tag && tag.ok === true ? parseCues((tag as { cues?: unknown }).cues) : [];
     const next = applyAiTag(row, {
       name: patch.name,
       category: patch.category,
@@ -462,6 +494,8 @@ export function Studio() {
       needsCategory: false,
       ...(patch.brand ? { brand: patch.brand } : {}),
       ...fitFromTag(row, patch.fit),
+      ...cut,
+      ...(cues.length ? { cues } : {}),
     });
     useCloset.getState().updateGarment(pieceId, next);
     const name = typeof next.name === "string" ? next.name : row.name;
@@ -508,12 +542,14 @@ export function Studio() {
         markNeedsName(pieceId);
         return;
       }
+      let lastTag: Awaited<ReturnType<typeof tagGarment>> | null = null;
       const outcome = await nameWithRetry({
         firstMs: CAMERA_TAG_MS,
         retryMs: CAMERA_TAG_MS * 2,
         read: async (ms) => {
           try {
             const tag = await withTimeout(tagGarment({ data: { image } }), ms);
+            lastTag = tag && "ok" in tag ? tag : null;
             return decideCameraTag(tag);
           } catch {
             return { action: "keep" as const };
@@ -558,7 +594,7 @@ export function Studio() {
           markNeedsName(pieceId);
           return;
         case "apply":
-          applyCameraPatch(pieceId, outcome.patch);
+          applyCameraPatch(pieceId, outcome.patch, lastTag);
           return;
         default: {
           const neverStep: never = outcome;
@@ -924,6 +960,11 @@ export function Studio() {
               colors: row.colors,
               material: row.material,
               fit: row.fit,
+              cutLength: row.cutLength,
+              cutFit: row.cutFit,
+              legCut: row.legCut,
+              knitWeight: row.knitWeight,
+              cues: row.cues,
             },
             manualFields: row.manualFields,
             skipAi: true,
@@ -1346,7 +1387,11 @@ export function Studio() {
             setBusy(false);
             if (jpeg) {
               void writeJpeg(jpeg).catch(() => {});
-              void nameCameraPiece(id, jpeg, hash).catch(() => {});
+              void nameCameraPiece(id, jpeg, hash)
+                .catch(() => {})
+                .finally(() => autoMatchUploadCover(id));
+            } else {
+              autoMatchUploadCover(id);
             }
             if (cleanUpWanted()) enqueuePrint(id, original);
           },
@@ -1489,12 +1534,16 @@ export function Studio() {
       let subtype = "";
       let colors: string[] = [];
       let taggedFit: ReturnType<typeof fitFromTag> = {};
+      let taggedCut: ReturnType<typeof cutPatchFromRead> = {};
+      let taggedCues: string[] = [];
       try {
         const tag = await tagGarment({
           data: { image: await shrinkDataUrl(matte.cutoutSrc, 768) },
         });
         if (tag.ok) {
           taggedFit = fitFromTag(undefined, tag.fit);
+          taggedCut = cutPatchFromRead(undefined, tag, tag.category);
+          taggedCues = parseCues(tag.cues);
           if (!badName(tag.name)) {
             name = tag.name;
             category = tag.category;
@@ -1524,6 +1573,8 @@ export function Studio() {
         notes: `Official plate · ${listing.source}`,
         productUrl: listing.pageUrl,
         ...taggedFit,
+        ...taggedCut,
+        ...(taggedCues.length ? { cues: taggedCues } : {}),
       });
       setSaved((cur) => [piece, ...cur]);
       setSavedFlash(

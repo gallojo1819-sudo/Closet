@@ -17,6 +17,7 @@ export type PackshotFields = {
   cutoutSrc?: string;
   imageSource?: string;
   reprint?: boolean;
+  cues?: readonly string[];
 };
 
 export type PackshotPlan = {
@@ -89,6 +90,39 @@ export function packshotPlan(input: PackshotFields): PackshotPlan | null {
   const query = parts.join(" ").trim();
   if (!query) return null;
   return { queries: [query], site: null };
+}
+
+/**
+ * Upload-only search plan. A stored brand uses the same branded queries.
+ * With no brand, colour + material + subtype/name + visual cues. The unbranded
+ * suede id never searches. Existing "Find the real photo" still uses packshotPlan.
+ */
+export function uploadPackshotPlan(fields: PackshotFields, cues: readonly string[] = []): PackshotPlan | null {
+  if (fields.id === UNBRANDED_SUEDE_ID) return null;
+  const branded = packshotPlan(fields);
+  if (branded) {
+    const extra = cues.map((c) => c.replace(/\s+/g, " ").trim()).filter(Boolean).slice(0, 4);
+    if (!extra.length) return branded;
+    const first = `${branded.queries[0] ?? ""} ${extra.join(" ")}`.trim();
+    const queries = [first, ...branded.queries.slice(1)].filter(Boolean).slice(0, 2);
+    return { queries, site: branded.site };
+  }
+  const cueWords = (cues.length ? cues : fields.cues ?? [])
+    .map((c) => c.replace(/\s+/g, " ").trim())
+    .filter(Boolean)
+    .slice(0, 6);
+  const parts = [fields.color, fields.material, fields.subtype || fields.name, ...cueWords]
+    .map((s) => (s ?? "").replace(/\s+/g, " ").trim())
+    .filter(Boolean);
+  const query = parts.join(" ").trim();
+  if (!query) return null;
+  const second = [fields.color, fields.subtype || fields.name, fields.material]
+    .map((s) => (s ?? "").replace(/\s+/g, " ").trim())
+    .filter(Boolean)
+    .join(" ")
+    .trim();
+  const queries = second && second !== query ? [query, second] : [query];
+  return { queries: queries.slice(0, 2), site: null };
 }
 
 /** Search, or the locked plate, or leave a cover that is already a plate. */
