@@ -16,7 +16,8 @@ import { seasonFromWeather, seasonWarmth, type Season } from "./season.ts";
 import { dressOuterTempF, pieceCanJoin, type StyleFamily } from "./style-family.ts";
 import { isOuterCandidate, mildWinter, slotOf } from "./style.ts";
 import { jacketRequired } from "./stylist/jackets.ts";
-import { pieceRuleFails, ruleHits, type RuleCtx } from "./stylist/legal.ts";
+import { EXPERIMENT_BOOK_QUOTA } from "./experiment-mix.ts";
+import { experimentOnlyLook, pieceRuleFails, ruleFails, ruleHits, type RuleCtx } from "./stylist/legal.ts";
 import type { TasteMemory } from "./taste.ts";
 import type { Garment, WeatherSnap } from "./types.ts";
 
@@ -42,6 +43,7 @@ export function bookSupply(
     seed?: Garment[][];
     widen?: boolean;
     color?: string | null;
+    experiment?: boolean;
   } = {},
 ): BookSupply {
   const max = opts.max ?? 5;
@@ -166,6 +168,55 @@ export function bookSupply(
     seen = new Set();
     candidates = pickCandidates(true);
     pass1(tried + WIDEN_TRIES, true);
+  }
+  /* Experiment looks fill only after in-lane looks, and at most two of the book. */
+  if (opts.experiment && looks.length < max) {
+    const expCtx: RuleCtx = { ...ctx, experiment: true };
+    let experimentN = 0;
+    const acceptExperiment = (look: Garment[]): boolean => {
+      if (looks.length >= max || experimentN >= EXPERIMENT_BOOK_QUOTA || look.length < 3) return false;
+      if (!bookPassesColor(look, opts.color)) return false;
+      if (look.some((g) => otherIds.has(g.id) || g.category === "other")) return false;
+      const lead = heroOf(look);
+      if (!lead || otherIds.has(lead.id)) return false;
+      if (bottomUses(look) >= 2) return false;
+      if (used.has(comboKey(look.map((g) => g.id)))) return false;
+      if (ruleFails(look, expCtx).length) return false;
+      if (!experimentOnlyLook(look, ctx)) return false;
+      heroes.add(key(lead));
+      used.add(comboKey(look.map((g) => g.id)));
+      looks.push(look);
+      experimentN += 1;
+      return true;
+    };
+    for (const look of opts.seed ?? []) acceptExperiment(look);
+    seen = new Set();
+    const expHeroes = garments.filter((g) => {
+      if (otherIds.has(g.id) || g.category === "other") return false;
+      if (!slotHero(g) || !pieceCanJoin(g, family, slotOf(g), temp, { experiment: true })) return false;
+      const k = key(g);
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
+    let expTries = 0;
+    for (const hero of expHeroes) {
+      if (looks.length >= max || experimentN >= EXPERIMENT_BOOK_QUOTA || expTries >= 4) break;
+      if (pieceCanJoin(hero, family, slotOf(hero), temp)) continue;
+      expTries += 1;
+      tried += 1;
+      const picked = pickDropWith(garments, weather, family, {
+        lockedIds: [hero.id],
+        salt: 1 + tried,
+        season,
+        taste: opts.taste,
+        excludeKeys: [...used],
+        excludeIds: [...otherIds],
+        maxTries: 80,
+        experiment: true,
+      });
+      acceptExperiment(picked.ids.map((id) => byId.get(id)).filter((g): g is Garment => Boolean(g)));
+    }
   }
   return { looks, tried, heroes: [...heroes] };
 }

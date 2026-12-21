@@ -46,6 +46,7 @@ export type EngineJob =
         stuck?: string[];
         cap: number;
         pin: string | null;
+        experiment?: boolean;
       };
     }
   | {
@@ -78,6 +79,7 @@ export type EngineJob =
         taste?: TasteMemory;
         /** True when weatherF is a measured reading or a frozen high, not a season bucket. */
         measured?: boolean;
+        experiment?: boolean;
       };
     }
   | { kind: "warmCellBook"; garments: Garment[]; season: Season; weatherF?: number; conditions?: Conditions }
@@ -152,6 +154,7 @@ function familyBook(garments: Garment[], row: Extract<EngineJob, { kind: "ideaRo
     seed: [...seeded, ...ideaLooks(shown, occasion)],
     widen: true,
     color: row.color,
+    ...(row.experiment ? { experiment: true as const } : {}),
   });
   return supplied.looks.map((look) => look.map((g) => g.id));
 }
@@ -190,6 +193,7 @@ export function runEngineJob(job: EngineJob): PickResult | WeekJobResult | IdeaR
         stuck: job.ctx.stuck ? new Set(job.ctx.stuck) : undefined,
         cap: job.ctx.cap,
         pin: job.ctx.pin,
+        ...(job.ctx.experiment ? { experiment: true as const } : {}),
       });
       return {
         looks: built.looks.map((look) => look.map((g) => g.id)),
@@ -220,6 +224,7 @@ export function runEngineJob(job: EngineJob): PickResult | WeekJobResult | IdeaR
         stuck: job.row.stuck ? new Set(job.row.stuck) : undefined,
         pin: job.row.pin,
         shoePrior: job.row.shoePrior,
+        ...(job.row.experiment ? { experiment: true as const } : {}),
       });
       const book = familyBook(job.garments, job.row, shown);
       return book !== undefined ? { ways: found, shown, book } : { ways: found, shown };

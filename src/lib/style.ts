@@ -924,6 +924,8 @@ export type PickOpts = {
    * Today and the engine page leave it unset.
    */
   widen?: boolean;
+  /** Experiment: waive the fixed soft ids and allow a FAMILY-only cross-lane mix. Absent is today's path. */
+  experiment?: boolean;
   /** The rotation weights' inputs; today defaults to the clock's day. */
   today?: string;
   journal?: WeightCtx["journal"];
@@ -1052,6 +1054,7 @@ export function pickLookWith(garments: Garment[], opts: PickOpts): PickResultDet
     taste,
     lockedIds: lockedSet,
     ...(opts.widen ? { widen: true as const } : {}),
+    ...(opts.experiment ? { experiment: true as const } : {}),
   };
   const weight = (g: Garment) => {
     if (lockedSet.has(g.id)) return 1;
@@ -1062,7 +1065,7 @@ export function pickLookWith(garments: Garment[], opts: PickOpts): PickResultDet
   const excluded = new Set(opts.excludeIds ?? []);
   const dressable = excluded.size ? pool.filter((g) => !excluded.has(g.id) || lockedSet.has(g.id)) : pool;
   const outerF = dressOuterTempF(opts.weather);
-  const familyFit = opts.widen ? { widen: true as const } : undefined;
+  const familyFit = opts.widen || opts.experiment ? { ...(opts.widen ? { widen: true as const } : {}), ...(opts.experiment ? { experiment: true as const } : {}) } : undefined;
   const inFamily = (g: Garment) => !family || lockedSet.has(g.id) || pieceCanJoin(g, family, slotOf(g), outerF, familyFit);
   const by = (test: (g: Garment) => boolean, required = true) => {
     const raw = dressable.filter((g) => test(g) && inFamily(g));

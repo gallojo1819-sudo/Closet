@@ -1,6 +1,7 @@
 import { startTransition, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { CheckMyFitButton } from "@/components/check-my-fit/check-my-fit-button";
+import { ExperimentSwitch } from "@/components/closet/experiment-switch";
 import { TasteButtons } from "@/components/closet/taste-buttons";
 import { DetectorSections } from "@/components/closet/detector-sections";
 import { BookView } from "@/components/closet/lookbook-book";
@@ -29,6 +30,7 @@ import {
   type Way,
 } from "@/lib/detectors";
 import { engineCacheReady } from "@/lib/engine-cache";
+import { useExperiment } from "@/lib/experiment";
 import { runInEngine } from "@/lib/engine-client";
 import type { IdeaRowsResult, WeekJobResult } from "@/lib/engine-jobs";
 import { sneakerPiece } from "@/lib/outfit-rules";
@@ -304,6 +306,7 @@ export function LookbookPage({ focusLook }: { focusLook?: string } = {}) {
     clearAllBooks();
   }, [garments]);
   const taste = useCloset((s) => s.taste) ?? emptyTaste();
+  const experiment = useExperiment();
   const byId = useMemo(() => {
     const m = new Map<string, Garment>();
     for (const g of garments) m.set(g.id, g);
@@ -391,7 +394,7 @@ export function LookbookPage({ focusLook }: { focusLook?: string } = {}) {
   /* The vetoes and the explicit likes and dislikes are the taste inputs the rows read; the stored technique weights are never read. */
   const tasteKey = `${taste.vetoes.length}:${(taste.feedback ?? []).map((row) => `${row.source}:${row.id}:${row.signal}:${row.at}`).join(",")}`;
   const condKey = `${pageWeather ?? ""}:${pageConditions?.wet ?? ""}:${pageConditions?.windy ?? ""}:${pageConditions?.highF ?? ""}`;
-  const filterKey = `${occasion}:${season}:${color ?? ""}:${garments.length}:${tasteKey}:${condKey}`;
+  const filterKey = `${occasion}:${season}:${color ?? ""}:${garments.length}:${tasteKey}:${condKey}${experiment ? ":exp" : ""}`;
   const preview = useMemo(
     () =>
       firstWeekLooks(garments, occasion, {
@@ -475,6 +478,7 @@ export function LookbookPage({ focusLook }: { focusLook?: string } = {}) {
         stuck: stuck ? [...stuck] : undefined,
         cap: 8,
         pin: sittingPieceId(garments),
+        ...(experiment ? { experiment: true as const } : {}),
       },
     }).then((built) => {
       if (stamp !== engineEpoch.current) return null;
@@ -617,6 +621,7 @@ export function LookbookPage({ focusLook }: { focusLook?: string } = {}) {
             .map((ids) => ids.split(",")),
           taste,
           measured: pageJacket.measured,
+          ...(experiment ? { experiment: true as const } : {}),
         },
       }).then((result) => {
         if (stamp !== rowEpoch.current || engineStamp !== engineEpoch.current || weekDone.current !== engineStamp) {
@@ -670,6 +675,7 @@ export function LookbookPage({ focusLook }: { focusLook?: string } = {}) {
             taste,
             max: 5,
             supply: supplyLooks,
+            ...(experiment ? { experiment: true as const } : {}),
           }).looks.map((look) => look.map((g) => g.id)),
           unpairable: [...(stuckRef.current?.key === filterKey ? stuckRef.current.ids : [])],
         });
@@ -808,6 +814,7 @@ export function LookbookPage({ focusLook }: { focusLook?: string } = {}) {
       taste,
       max: 5,
       supply: supplyLooks,
+      ...(experiment ? { experiment: true as const } : {}),
     };
     if (savedBook) {
       const rebuilt: Garment[][] = [];
@@ -821,7 +828,7 @@ export function LookbookPage({ focusLook }: { focusLook?: string } = {}) {
     return selectBook(chapterPieces(weekRow, idea.shown ?? NO_WAYS, idea.book ?? []), opts).looks;
     // weekKey is the week row. chapterPieces reads that row when the key changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [countResolved, savedBook, byId, weekKey, idea.shown, idea.book, season, pageWeather, occasion, garments, pageConditions, taste, jacketRev]);
+  }, [countResolved, savedBook, byId, weekKey, idea.shown, idea.book, season, pageWeather, occasion, garments, pageConditions, taste, jacketRev, experiment]);
   const chapterGate = weekRow.find((look) => look.gate)?.gate ?? null;
   /* The count line: the week cards that render (a card with under three pieces renders nothing)
      plus the idea-row cards, the same arrays the JSX draws from. */
@@ -876,6 +883,7 @@ export function LookbookPage({ focusLook }: { focusLook?: string } = {}) {
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <CheckMyFitButton />
+          <ExperimentSwitch />
           <button
             type="button"
             data-redress

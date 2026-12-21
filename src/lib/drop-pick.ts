@@ -47,6 +47,8 @@ export type PickDropExtra = {
   today?: string;
   journal?: readonly Pick<WearEntry, "date" | "garmentIds" | "verdict">[];
   suggested?: ReadonlyMap<string, string>;
+  /** Experiment. Absent or false is today's path. */
+  experiment?: boolean;
 };
 
 export type PickDropDetail = { ids: string[]; relaxed: string[]; tried: number; noJacket?: boolean };
@@ -104,6 +106,7 @@ export function pickDropWith(
     excludeKeys: extra.excludeKeys,
     excludeIds: extra.excludeIds,
     ...(extra.widen ? { widen: true as const } : {}),
+    ...(extra.experiment ? { experiment: true as const } : {}),
     ...(extra.maxTries !== undefined ? { maxTries: extra.maxTries } : {}),
     minSlotChange: extra.skip ? 2 : 0,
     requireSilhouetteChange: Boolean(extra.skip),
@@ -148,6 +151,8 @@ export type PickOpts = {
   today?: string;
   /** A season the empty-state control asked for. The daily pick's season wins when this is absent. */
   season?: Season;
+  /** Experiment. Absent or false is today's path. */
+  experiment?: boolean;
 };
 
 export type PickResult = {
@@ -224,6 +229,7 @@ export function pickDropIds(state: PickState, opts: PickOpts = {}): PickResult {
       today,
       journal: state.journal,
       ...(opts.season ? { season: opts.season } : daily ? { season: daily.season } : {}),
+      ...(opts.experiment ? { experiment: true as const } : {}),
     },
   );
   return {

@@ -37,6 +37,7 @@ export function todaySuggestions(
     season: Season;
     today?: string;
     count?: number;
+    experiment?: boolean;
     /** Frozen high, rain and wind. Absent: today's key. Null: the bucket alone. */
     conditions?: FrozenConditions | null;
   },
@@ -65,6 +66,7 @@ export function todaySuggestions(
         taste: state.taste,
         today,
         journal: state.journal,
+        ...(input.experiment ? { experiment: true as const } : {}),
       },
     );
     if (picked.ids.length < 3) break;
