@@ -15,6 +15,7 @@ import { hasRealPieces, livePool } from "./rack";
 import { useCloset } from "./store";
 import { persistGate } from "./store-persist";
 import { todayOccasion } from "./style";
+import { useExperiment } from "./experiment";
 import { freezeTodayConditions, freezeTodaySeason } from "./today-season";
 import { todayNY } from "./utils";
 import { getNycWeather } from "./weather";
@@ -30,6 +31,7 @@ export function useDailyPick(): void {
      (or still pending) account loads its closet from the cloud after hydration. */
   const sampleOnly = garments.length > 0 && !hasRealPieces(garmentsAll);
   const settled = !sampleOnly || (!account.pending && !account.user);
+  const experiment = useExperiment();
 
   useEffect(() => {
     if (!hydrated || !settled) return;
@@ -84,13 +86,15 @@ export function useDailyPick(): void {
         current &&
         current.date === todayNY() &&
         current.garmentIds.filter((id) => owned.some((g) => g.id === id)).length >= 2;
-      if (liveToday) {
+      if (liveToday && (lastExperiment === null || lastExperiment === experiment)) {
+        lastExperiment = experiment;
         /* Today's look stays. Only its weather is refreshed, in memory. */
         if (weather && current.weather?.f !== weather.f) {
           inMemory(() => setDrop({ ...current, weather }));
         }
         return;
       }
+      lastExperiment = experiment;
       /* No look for today, or a broken one. The day's pick (daily-pick.ts): the same closet on
          the same day gives the same look, under the season bucket frozen for today. It stays in
          memory: an automatic pick must not carry a setAt stamp, which a gate-open write would
@@ -110,5 +114,8 @@ export function useDailyPick(): void {
     return () => {
       cancelled = true;
     };
-  }, [hydrated, settled, liveKey]);
+  }, [hydrated, settled, liveKey, experiment]);
 }
+
+/** Last Experiment value the daily pick rolled under. Null until the first settled pick. */
+let lastExperiment: boolean | null = null;

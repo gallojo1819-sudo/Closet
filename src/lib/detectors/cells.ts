@@ -11,7 +11,8 @@ import { readPool } from "../garment-read.ts";
 import { livePool } from "../rack.ts";
 import { lookFitsSeason, seasonsOf, type Season } from "../season.ts";
 import { isStyleFamily, pieceCanJoin, type StyleFamily } from "../style-family.ts";
-import { slotOf } from "../style.ts";
+import { clashes, slotOf } from "../style.ts";
+import { EXPERIMENT_SOFT_IDS, isCrossLaneMix } from "../experiment-mix.ts";
 import { relaxTiers, ruleHits, type RuleHits } from "../stylist/legal.ts";
 import { DELETED_SET } from "../stylist/deleted.ts";
 import { jacketRequired } from "../stylist/jackets.ts";
@@ -542,6 +543,12 @@ function hitsOf(
  * context. `relax` names the soft rules a relax tier waives (ideas.ts: a hero no strict look
  * can hold); a hard rule is never waived.
  */
+function experimentHardOpen(pieces: Garment[], hits: RuleHits, occasion: string, experiment?: boolean): boolean {
+  if (!hits.hard.length) return true;
+  if (!experiment) return false;
+  return hits.hard.length === 1 && hits.hard[0] === "FAMILY" && isCrossLaneMix(pieces) && !clashes(pieces) && isStyleFamily(occasion);
+}
+
 function legalOk(
   pieces: Garment[],
   occasion: string,
@@ -549,12 +556,15 @@ function legalOk(
   weatherF?: number,
   relax?: readonly string[],
   conditions?: { highF?: number; wet?: boolean; windy?: boolean },
+  experiment?: boolean,
 ): boolean {
   const hits = hitsOf(pieces, occasion, season, weatherF, conditions);
-  if (hits.hard.length) return false;
+  if (!experimentHardOpen(pieces, hits, occasion, experiment)) return false;
+  const waived = new Set(relax ?? []);
+  if (experiment) for (const id of EXPERIMENT_SOFT_IDS) waived.add(id);
   if (!hits.soft.length) return true;
-  if (!relax?.length) return false;
-  return hits.soft.every((id) => relax.includes(id));
+  if (!waived.size) return false;
+  return hits.soft.every((id) => waived.has(id));
 }
 
 /**
@@ -567,12 +577,14 @@ function ruleTier(
   season: string,
   weatherF?: number,
   conditions?: { highF?: number; wet?: boolean; windy?: boolean },
+  experiment?: boolean,
 ): number {
   const hits = hitsOf(pieces, occasion, season, weatherF, conditions);
-  if (hits.hard.length) return -1;
-  if (!hits.soft.length) return 0;
+  if (!experimentHardOpen(pieces, hits, occasion, experiment)) return -1;
+  const soft = experiment ? hits.soft.filter((id) => !EXPERIMENT_SOFT_IDS.has(id)) : hits.soft;
+  if (!soft.length) return 0;
   const tiers = relaxTiers();
-  for (let t = 1; t < tiers.length; t += 1) if (hits.soft.every((id) => tiers[t]!.includes(id))) return t;
+  for (let t = 1; t < tiers.length; t += 1) if (soft.every((id) => tiers[t]!.includes(id))) return t;
   return -1;
 }
 
@@ -586,6 +598,7 @@ function passesCheap(
   /** Weekday admits any long-sleeve top (the idea rows); the stored rows keep the engine's gate. */
   wideTops = false,
   weatherF?: number,
+  experiment?: boolean,
 ): boolean {
   if (pieces.some((g) => DELETED.has(g.id))) return false;
   const top = pieces.find((g) => slotRole(g, cell) === "top");
@@ -599,6 +612,7 @@ function passesCheap(
   const gate = {
     ...(wideTops ? { wideWeekdayTops: true as const } : {}),
     ...(weatherF !== undefined ? { weatherF } : {}),
+    ...(experiment ? { experiment: true as const } : {}),
   };
   if (!lookFitsOccasion(pieces, occasion, pool, undefined, gate)) return false;
   if (!seasonOk(pieces, season)) return false;

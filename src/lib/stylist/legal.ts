@@ -18,6 +18,7 @@ import { harmony } from "../color.ts";
 import { readPool } from "../garment-read.ts";
 import { lookFitsOccasion } from "../occasion-gate.ts";
 import { dressOuterTempF, isStyleFamily, lookFitsFamily } from "../style-family.ts";
+import { EXPERIMENT_SOFT_IDS, isCrossLaneMix } from "../experiment-mix.ts";
 import { clashes, occasionFails, sameScaleChecks, seasonFails, slotOf, trendFails } from "../style.ts";
 import type { Garment, Occasion, Season } from "../types.ts";
 import type { House } from "../houses.ts";
@@ -60,6 +61,11 @@ export type RuleCtx = LegalCtx & {
    * Absent, the family rules stay strict.
    */
   widen?: boolean;
+  /**
+   * Experiment: waive a fixed set of soft lane, formality and colour ids, and
+   * let a FAMILY-only cross-lane mix through. Absent or false is today's path.
+   */
+  experiment?: boolean;
 };
 
 export type RuleVerdict = { pass: boolean; failed: string[] };
@@ -295,7 +301,27 @@ export function ruleHits(pieces: Garment[], ctx: RuleCtx): RuleHits {
 export function ruleFails(pieces: Garment[], ctx: RuleCtx): string[] {
   const hits = ruleHits(pieces, ctx);
   const relax = new Set(ctx.relax ?? []);
-  return [...hits.hard, ...(relax.size ? hits.soft.filter((id) => !relax.has(id)) : hits.soft)];
+  if (ctx.experiment) {
+    for (const id of EXPERIMENT_SOFT_IDS) relax.add(id);
+  }
+  let hard = hits.hard;
+  if (
+    ctx.experiment &&
+    isStyleFamily(String(ctx.occasion)) &&
+    hard.length === 1 &&
+    hard[0] === "FAMILY" &&
+    !clashes(pieces) &&
+    isCrossLaneMix(pieces)
+  ) {
+    hard = [];
+  }
+  return [...hard, ...(relax.size ? hits.soft.filter((id) => !relax.has(id)) : hits.soft)];
+}
+
+/** True when the look fails today's rules and passes only because Experiment is on. */
+export function experimentOnlyLook(pieces: Garment[], ctx: RuleCtx): boolean {
+  if (ruleFails(pieces, { ...ctx, experiment: true }).length) return false;
+  return ruleFails(pieces, { ...ctx, experiment: false }).length > 0;
 }
 
 /** The pass/fail verdict: pass when no rule trips; `failed` lists every rule that did. */

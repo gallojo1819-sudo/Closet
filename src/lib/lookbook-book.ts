@@ -7,7 +7,8 @@
 import { looseColor, nameLeadColor } from "./garment-color.ts";
 import { collageSlots, leadPiece } from "./look-collage.ts";
 import { colorFamily, twinGroups } from "./detectors.ts";
-import { ruleHits, type RuleCtx } from "./stylist/legal.ts";
+import { EXPERIMENT_BOOK_QUOTA } from "./experiment-mix.ts";
+import { experimentOnlyLook, ruleFails, ruleHits, type RuleCtx } from "./stylist/legal.ts";
 import { OCCASIONS, type Garment, type StyleFamily } from "./types.ts";
 
 export type BookPick = {
@@ -27,6 +28,13 @@ export type BookOpts = {
   taste?: RuleCtx["taste"];
   /** bookSupply looks, in that order. Pass 2 fills from these. */
   supply?: readonly (readonly Garment[])[];
+  /** Experiment. Absent or false is today's path. */
+  experiment?: boolean;
+  /**
+   * bookSupply looks kept with Experiment off. Pass 2 may still admit one of
+   * these when it is experiment-only, so an Experiment-off look stays.
+   */
+  baseSupply?: readonly (readonly Garment[])[];
 };
 
 const LIGHT = new Set([
@@ -264,6 +272,7 @@ function bookHits(look: Garment[], opts: BookOpts, pool: readonly Garment[]): { 
     ...(opts.conditions ? { conditions: opts.conditions } : {}),
     pool,
     ...(opts.taste ? { taste: opts.taste } : {}),
+    ...(opts.experiment ? { experiment: true as const } : {}),
   });
 }
 
@@ -423,6 +432,12 @@ export function selectBook(cards: readonly (readonly Garment[])[], opts: BookOpt
         const hits = bookHits(look, opts, pool);
         /* FAMILY is the widened family gate. bookSupply already kept that look. */
         if (hits.hard.some((id) => id !== "FAMILY")) continue;
+        /* Experiment-only looks wait for the quota pass, unless they were already
+           in the Experiment-off supply (a widened FAMILY look). */
+        if (opts.experiment && experimentOnlyLook(look, bookCtx(opts, pool))) {
+          const baseKeys = new Set((opts.baseSupply ?? []).map((row) => idKey(row.filter((g): g is Garment => Boolean(g)))));
+          if (!baseKeys.has(idKey(look))) continue;
+        }
         if (hits.soft.length && looks.length >= 4) continue;
         const bottom = bottomKey(look);
         let counts = bottomsNow();
@@ -448,7 +463,47 @@ export function selectBook(cards: readonly (readonly Garment[])[], opts: BookOpt
       if (!added) break;
     }
   }
+  /* Experiment looks fill only after in-lane looks, and at most two of five. */
+  if (opts.experiment && looks.length < max) {
+    let experimentN = looks.filter((look) => experimentOnlyLook(look, bookCtx(opts, pool))).length;
+    const poolLooks = [...candidates.map((row) => row.look), ...supply];
+    for (const look of poolLooks) {
+      if (looks.length >= max || experimentN >= EXPERIMENT_BOOK_QUOTA) break;
+      const key = idKey(look);
+      if (!key || looks.some((kept) => idKey(kept) === key)) continue;
+      if (!experimentOnlyLook(look, bookCtx(opts, pool))) continue;
+      if (ruleFails(look, { ...bookCtx(opts, pool), experiment: true }).length) continue;
+      const bottom = bottomKeySafe(look, twins);
+      const usedBottom = looks.filter((kept) => bottomKeySafe(kept, twins) === bottom && bottom).length;
+      if (bottom && usedBottom >= 2) continue;
+      const shoePiece = slotPiece(look, "shoes");
+      const shoe = shoePiece ? twins.key(shoePiece) : "";
+      const usedShoe = looks.filter((kept) => {
+        const piece = slotPiece(kept, "shoes");
+        return Boolean(shoe && piece && twins.key(piece) === shoe);
+      }).length;
+      if (shoe && usedShoe >= 2) continue;
+      looks.push(look);
+      experimentN += 1;
+    }
+  }
   return { looks, shortBy: bookShortBy(looks.length) };
+}
+
+function bookCtx(opts: BookOpts, pool: readonly Garment[]): RuleCtx {
+  return {
+    occasion: opts.occasion ?? "weekday",
+    season: opts.season,
+    ...(opts.weatherF !== undefined ? { weatherF: opts.weatherF } : {}),
+    ...(opts.conditions ? { conditions: opts.conditions } : {}),
+    pool,
+    ...(opts.taste ? { taste: opts.taste } : {}),
+  };
+}
+
+function bottomKeySafe(look: readonly Garment[], twins: ReturnType<typeof twinGroups>): string {
+  const piece = slotPiece(look, "bottom");
+  return piece ? twins.key(piece) : "";
 }
 
 /** First kept card, then the middle, then the next pick. */

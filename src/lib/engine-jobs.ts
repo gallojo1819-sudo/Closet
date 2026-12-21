@@ -26,7 +26,7 @@ export type WeekJobResult = {
   waived: string[][];
 };
 
-export type IdeaRowsResult = { ways: Way[]; shown: Way[]; book?: string[][] };
+export type IdeaRowsResult = { ways: Way[]; shown: Way[]; book?: string[][]; baseBook?: string[][] };
 
 type CountPairs = [string, number][];
 
@@ -46,6 +46,7 @@ export type EngineJob =
         stuck?: string[];
         cap: number;
         pin: string | null;
+        experiment?: boolean;
       };
     }
   | {
@@ -78,6 +79,7 @@ export type EngineJob =
         taste?: TasteMemory;
         /** True when weatherF is a measured reading or a frozen high, not a season bucket. */
         measured?: boolean;
+        experiment?: boolean;
       };
     }
   | { kind: "warmCellBook"; garments: Garment[]; season: Season; weatherF?: number; conditions?: Conditions }
@@ -129,7 +131,11 @@ function ideaLooks(shown: readonly Way[], occasion: string): Garment[][] {
  * The family's book, computed here so the worker and the inline fallback share it.
  * Undefined when the chapter is not a style family.
  */
-function familyBook(garments: Garment[], row: Extract<EngineJob, { kind: "ideaRows" }>["row"], shown: readonly Way[]): string[][] | undefined {
+function familyBook(
+  garments: Garment[],
+  row: Extract<EngineJob, { kind: "ideaRows" }>["row"],
+  shown: readonly Way[],
+): { book: string[][]; baseBook: string[][] } | undefined {
   const occasion = String(row.occasion);
   if (!isStyleFamily(occasion)) return undefined;
   const byId = new Map(garments.map((g) => [g.id, g]));
@@ -152,8 +158,12 @@ function familyBook(garments: Garment[], row: Extract<EngineJob, { kind: "ideaRo
     seed: [...seeded, ...ideaLooks(shown, occasion)],
     widen: true,
     color: row.color,
+    ...(row.experiment ? { experiment: true as const } : {}),
   });
-  return supplied.looks.map((look) => look.map((g) => g.id));
+  return {
+    book: supplied.looks.map((look) => look.map((g) => g.id)),
+    baseBook: supplied.baseLooks.map((look) => look.map((g) => g.id)),
+  };
 }
 
 /** The empty "Your usual" row a blocked winter family already returns. */
@@ -190,6 +200,7 @@ export function runEngineJob(job: EngineJob): PickResult | WeekJobResult | IdeaR
         stuck: job.ctx.stuck ? new Set(job.ctx.stuck) : undefined,
         cap: job.ctx.cap,
         pin: job.ctx.pin,
+        ...(job.ctx.experiment ? { experiment: true as const } : {}),
       });
       return {
         looks: built.looks.map((look) => look.map((g) => g.id)),
@@ -202,8 +213,8 @@ export function runEngineJob(job: EngineJob): PickResult | WeekJobResult | IdeaR
     case "ideaRows": {
       if (blockedWeek(job.garments, job.row.occasion, job.row.season, job.row.weatherF, job.row.conditions)) {
         const way = emptyUsual(String(job.row.occasion), String(job.row.season));
-        const book = familyBook(job.garments, job.row, [way]);
-        return book !== undefined ? { ways: [way], shown: [way], book } : { ways: [way], shown: [way] };
+        const packed = familyBook(job.garments, job.row, [way]);
+        return packed !== undefined ? { ways: [way], shown: [way], book: packed.book, baseBook: packed.baseBook } : { ways: [way], shown: [way] };
       }
       const found = visibleDetectors(job.garments, job.detect);
       const shown = rowWays(found, job.garments, {
@@ -220,9 +231,10 @@ export function runEngineJob(job: EngineJob): PickResult | WeekJobResult | IdeaR
         stuck: job.row.stuck ? new Set(job.row.stuck) : undefined,
         pin: job.row.pin,
         shoePrior: job.row.shoePrior,
+        ...(job.row.experiment ? { experiment: true as const } : {}),
       });
-      const book = familyBook(job.garments, job.row, shown);
-      return book !== undefined ? { ways: found, shown, book } : { ways: found, shown };
+      const packed = familyBook(job.garments, job.row, shown);
+      return packed !== undefined ? { ways: found, shown, book: packed.book, baseBook: packed.baseBook } : { ways: found, shown };
     }
     case "warmCellBook":
       warmCellBook(job.garments, job.season, job.weatherF, job.conditions);

@@ -6,6 +6,7 @@ import { canonicalize } from "./color.ts";
 import { sportCoatPiece } from "./outfit-rules.ts";
 import { oversizedOf } from "./stylist/oversized.ts";
 import type { TasteFeedback, TasteMemory } from "./taste.ts";
+import { lookPairNudge, pairProfileLines, sanitizePairs } from "./taste-pairs.ts";
 import { tuckOf } from "./tuck.ts";
 import type { Garment } from "./types.ts";
 
@@ -71,12 +72,12 @@ function isSneaker(g: Garment): boolean {
   return /sneaker|runner|trainer/.test(blob(g));
 }
 
-function isStreet(g: Garment): boolean {
+export function isStreet(g: Garment): boolean {
   const t = blob(g);
   return isSneaker(g) || /hoodie|graphic|sweatshirt/.test(t);
 }
 
-function isTailored(g: Garment): boolean {
+export function isTailored(g: Garment): boolean {
   return g.formality >= 4 || sportCoatPiece(g) || /trouser|oxford|loafer/.test(blob(g));
 }
 
@@ -134,6 +135,7 @@ function cleanEntry(entry: TasteFeedback): TasteFeedback | null {
   if (entry.signal !== "like" && entry.signal !== "dislike" && entry.signal !== "cleared") return null;
   if (entry.source !== "today" && entry.source !== "lookbook" && entry.source !== "check_fit" && entry.source !== "swap") return null;
   if (!entry.at) return null;
+  const pairs = entry.source === "swap" ? undefined : sanitizePairs(entry.pairs);
   return {
     id: entry.id.trim().slice(0, 120),
     ids: entry.ids.filter(Boolean).slice(0, 8),
@@ -141,6 +143,7 @@ function cleanEntry(entry: TasteFeedback): TasteFeedback | null {
     source: entry.source,
     traits: entry.traits.filter((t) => t.trim()).map((t) => t.trim().slice(0, 40)).slice(0, 16),
     at: entry.at,
+    ...(pairs ? { pairs } : {}),
   };
 }
 
@@ -192,7 +195,7 @@ function phraseOf(trait: string): string {
 }
 
 /** Plain-English lines. No numbers, no scores. A trait needs two signals. */
-export function tasteProfile(taste: TasteMemory | undefined): string[] {
+export function tasteProfile(taste: TasteMemory | undefined, pool?: readonly Garment[]): string[] {
   if (!taste) return [];
   const nets = traitNets(taste);
   const lines: string[] = [];
@@ -203,6 +206,10 @@ export function tasteProfile(taste: TasteMemory | undefined): string[] {
     const phrase = phraseOf(trait);
     lines.push(net > 0 ? `likes ${phrase}` : `dislikes ${phrase}`);
     if (lines.length >= 8) break;
+  }
+  for (const line of pairProfileLines(taste, pool)) {
+    if (lines.length >= 8) break;
+    if (!lines.includes(line)) lines.push(line);
   }
   return lines;
 }
@@ -216,9 +223,7 @@ export function tasteProfileBlock(taste: TasteMemory | undefined, opts?: { photo
   return ["What you tend to like", guard, ...lines.map((line) => `- ${line}`)].join("\n");
 }
 
-/** Bounded multiplier for a look that already passed the hard rules. Never 0. */
-export function lookTasteNudge(pieces: readonly Garment[], taste: TasteMemory | undefined): number {
-  if (!taste) return 1;
+function traitNudge(pieces: readonly Garment[], taste: TasteMemory): number {
   const nets = traitNets(taste);
   if (!nets.size) return 1;
   let n = 1;
@@ -227,7 +232,19 @@ export function lookTasteNudge(pieces: readonly Garment[], taste: TasteMemory | 
     if (!net) continue;
     n *= net > 0 ? TASTE_NUDGE_UP : TASTE_NUDGE_DOWN;
   }
-  return Math.min(TASTE_NUDGE_MAX, Math.max(TASTE_NUDGE_MIN, n));
+  return n;
+}
+
+/** Bounded multiplier for a look that already passed the hard rules. Never 0. */
+export function lookTasteNudge(pieces: readonly Garment[], taste: TasteMemory | undefined, pool?: readonly Garment[]): number {
+  if (!taste) return 1;
+  const traits = traitNudge(pieces, taste);
+  const pairs = lookPairNudge(pieces, taste, pool);
+  if (pairs === 1) {
+    if (traits === 1) return 1;
+    return Math.min(TASTE_NUDGE_MAX, Math.max(TASTE_NUDGE_MIN, traits));
+  }
+  return Math.min(TASTE_NUDGE_MAX, Math.max(TASTE_NUDGE_MIN, traits * pairs));
 }
 
 export function lookFeedbackId(ids: readonly string[]): string {

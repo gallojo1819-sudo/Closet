@@ -14,6 +14,7 @@ import { draftStamp, effectiveIds } from "./jacket-draft.ts";
 import { pageJacketWeather } from "./jacket-weather.ts";
 import type { FrozenConditions } from "./daily-pick.ts";
 import { pickDropIds } from "./drop-pick.ts";
+import { readExperiment } from "./experiment.ts";
 import { sortLook } from "./look.ts";
 import { weekStripDays } from "./lookbook.ts";
 import { seasonFromWeather, type Season } from "./season.ts";
@@ -57,7 +58,7 @@ export function dailyPickIds(state: TodayLookState, today = todayNY()): string[]
   const journal = (state.journal ?? []).map((j) => ({ id: `j-${j.date}`, date: j.date, garmentIds: [...j.garmentIds], verdict: j.verdict as "worn" | "skipped" }));
   return pickDropIds(
     { garments: [...state.garments], journal, drop, taste: state.taste },
-    { daily: { season, ...(conditions ? { conditions } : {}) }, today },
+    { daily: { season, ...(conditions ? { conditions } : {}) }, today, ...(readExperiment() ? { experiment: true as const } : {}) },
   ).ids;
 }
 

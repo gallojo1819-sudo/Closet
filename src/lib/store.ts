@@ -31,6 +31,7 @@ import {
 } from "./lookbook";
 import { scrubRack } from "./rack";
 import { pickDropIds, type DailyPick, type PickResult } from "./drop-pick";
+import { readExperiment } from "./experiment";
 import { runInEngine } from "./engine-client";
 import {
   bindPersistWriter,
@@ -564,7 +565,7 @@ export const useCloset = create<ClosetState>()(
       rerollDrop: (weather, occasion, previousIds, skippedKeys, daily, season) => {
         /* One pure assembly (drop-pick.ts): the same inputs Today and the stylist dock read before
            the pick lands, so the page and the store agree. */
-        const result = pickDropIds(get(), { weather, occasion, previousIds, skippedKeys, daily, season });
+        const result = pickDropIds(get(), { weather, occasion, previousIds, skippedKeys, daily, season, ...(readExperiment() ? { experiment: true as const } : {}) });
         return applyDropPick(get, set, result, previousIds);
       },
       rerollDropAsync: (weather, occasion, previousIds, skippedKeys, daily, season) => {
@@ -583,7 +584,7 @@ export const useCloset = create<ClosetState>()(
         return runInEngine<PickResult>({
           kind: "pickDropIds",
           state: snap,
-          opts: { weather, occasion, previousIds, skippedKeys, daily, season },
+          opts: { weather, occasion, previousIds, skippedKeys, daily, season, ...(readExperiment() ? { experiment: true as const } : {}) },
         }).then((result) => {
           if (gen !== dropGen) return false;
           return applyDropPick(get, set, result, previousIds);

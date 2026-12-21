@@ -1804,7 +1804,7 @@ describe("lookbook card stack", () => {
     const pick = readFileSync(new URL("./use-daily-pick.ts", import.meta.url), "utf8");
     assert.equal(today.includes("getNycWeather"), false, "the Today page only reads the pick");
     const start = pick.indexOf("if (!hydrated || !settled) return;");
-    const end = pick.indexOf("}, [hydrated, settled, liveKey]);");
+    const end = pick.indexOf("}, [hydrated, settled, liveKey, experiment]);");
     assert.ok(start >= 0 && end > start, "the Today effect waits for a settled closet and re-runs on the live ids");
     const effect = pick.slice(start, end);
     assert.match(

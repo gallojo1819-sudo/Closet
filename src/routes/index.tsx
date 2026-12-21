@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { CheckMyFitButton } from "@/components/check-my-fit/check-my-fit-button";
+import { ExperimentSwitch } from "@/components/closet/experiment-switch";
 import { TasteButtons } from "@/components/closet/taste-buttons";
 import { lookFeedbackId } from "@/lib/taste-learn";
 import { GarmentImg } from "@/components/closet/gimg";
@@ -34,6 +35,7 @@ import { EMPTY_DEVICE_COPY } from "@/lib/cloud/copy";
 import { livePool } from "@/lib/rack";
 import { avoidedUniformLine, lastWornDays, todayOccasion } from "@/lib/style";
 import { emptyTaste, leftOffLine } from "@/lib/taste";
+import { useExperiment } from "@/lib/experiment";
 import { todaySuggestions } from "@/lib/today-suggest";
 import { useCloset } from "@/lib/store";
 import { useTuckHabits } from "@/lib/use-tuck-habits";
@@ -62,6 +64,7 @@ function Today() {
   const thisWeek = useCloset((s) => s.thisWeek);
   const taste = useCloset((s) => s.taste) ?? emptyTaste();
   const habits = useTuckHabits();
+  const experiment = useExperiment();
   const hydrated = useCloset((s) => s.hydrated);
   const account = useAccount();
   const [view, setView] = useState<"paper" | "me">("paper");
@@ -224,9 +227,9 @@ function Today() {
     if (!play) return null;
     return todaySuggestions(
       { garments, journal, drop, taste },
-      { todayIds: shownKey ? shownKey.split(",") : [], occasion, season: todaySeason, today },
+      { todayIds: shownKey ? shownKey.split(",") : [], occasion, season: todaySeason, today, ...(experiment ? { experiment: true as const } : {}) },
     );
-  }, [play, garments, journal, drop, taste, shownKey, occasion, todaySeason, today]);
+  }, [play, garments, journal, drop, taste, shownKey, occasion, todaySeason, today, experiment]);
   const picked = shown.find((g) => g.id === pick) ?? null;
   const swapBlocked = (g: Garment) => {
     if (countsAsOuter(g)) return done || (drop?.lockedIds ?? []).includes(g.id);
@@ -636,6 +639,7 @@ function Today() {
           >
             {play ? "Close builder" : "Suggest"}
           </button>
+          <ExperimentSwitch className="mt-3" />
           {play && suggest && (
             <div data-today-suggest className="border border-hairline bg-card p-4 space-y-3">
               <p className="micro text-ink-soft">Other looks that pass the rules today</p>

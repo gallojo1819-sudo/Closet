@@ -57,6 +57,8 @@ export type TasteFeedback = {
   source: "today" | "lookbook" | "check_fit" | "swap";
   traits: string[];
   at: string;
+  /** Pair keys for this look. Absent on old rows and on swap rows. */
+  pairs?: string[];
 };
 
 export type TasteMemory = {
@@ -145,6 +147,21 @@ export function normalizeTaste(raw: unknown): TasteMemory {
   };
 }
 
+function sanitizePairsField(raw: unknown): string[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    if (typeof item !== "string") continue;
+    const key = item.trim().slice(0, 80);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    out.push(key);
+    if (out.length >= 24) break;
+  }
+  return out.length ? out : undefined;
+}
+
 function sanitizeFeedback(raw: unknown): TasteFeedback[] {
   if (!Array.isArray(raw)) return [];
   const out: TasteFeedback[] = [];
@@ -159,6 +176,7 @@ function sanitizeFeedback(raw: unknown): TasteFeedback[] {
     const traits = Array.isArray(item.traits)
       ? item.traits.filter((t): t is string => typeof t === "string" && Boolean(t.trim())).map((t) => t.trim().slice(0, 40)).slice(0, 16)
       : [];
+    const pairs = sanitizePairsField(item.pairs);
     out.push({
       id: item.id.trim().slice(0, 120),
       ids: ids.slice(0, 8),
@@ -166,6 +184,7 @@ function sanitizeFeedback(raw: unknown): TasteFeedback[] {
       source: item.source,
       traits,
       at: item.at,
+      ...(pairs ? { pairs } : {}),
     });
   }
   out.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));

@@ -218,6 +218,8 @@ export function isPlainTee(g: Garment): boolean {
 /** Book supply only. Absent, the family rules stay as written. */
 export type FamilyFitOptions = {
   widen?: boolean;
+  /** Experiment: a dressable piece from another lane may join the draw. */
+  experiment?: boolean;
 };
 
 export function isStreetwearTop(g: Garment): boolean {
@@ -608,6 +610,7 @@ export function pieceCanJoin(
   const widen = options?.widen === true;
   const worn = slot ?? defaultFamilySlot(piece);
   if (worn === "accessory" || worn === null) return false;
+  if (options?.experiment) return worn === "top" || worn === "dress" || worn === "bottom" || worn === "footwear" || worn === "outerwear";
   if (worn === "footwear") {
     if (isSneaker(piece)) return family === "streetwear" || (family === "modern" && isPlainLeatherSneaker(piece));
     if (isLoafer(piece)) return family === "preppy" || family === "modern" || family === "tailored";

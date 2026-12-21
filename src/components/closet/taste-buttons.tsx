@@ -1,6 +1,7 @@
 import { useCloset } from "@/lib/store";
 import { emptyTaste } from "@/lib/taste";
 import { activeFeedback, recordFeedback, traitsOf, type ObservedWear } from "@/lib/taste-learn";
+import { pairKeysOf } from "@/lib/taste-pairs";
 import type { TasteFeedback } from "@/lib/taste";
 import type { Garment } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -32,6 +33,7 @@ export function TasteButtons({
         signal,
         source,
         traits: traitsOf(pieces, observed),
+        ...(source === "swap" ? {} : { pairs: pairKeysOf(pieces) }),
         at: new Date().toISOString(),
       }),
     );

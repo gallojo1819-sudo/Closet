@@ -275,6 +275,17 @@ describe("books on both closets", { timeout: 600_000 }, () => {
     }
     times.sort((a, b) => a - b);
     const median = times[2] ?? 0;
+    console.log(`selectBook median ${median.toFixed(2)}ms experiment off`);
     assert.ok(median <= 10, `median ${median.toFixed(2)}ms on ${input.length} cards`);
+    const expTimes: number[] = [];
+    for (let i = 0; i < 5; i += 1) {
+      const start = performance.now();
+      selectBook(input, { ...opts, experiment: true });
+      expTimes.push(performance.now() - start);
+    }
+    expTimes.sort((a, b) => a - b);
+    const expMedian = expTimes[2] ?? 0;
+    console.log(`selectBook median ${expMedian.toFixed(2)}ms experiment on`);
+    assert.ok(expMedian <= 10, `experiment median ${expMedian.toFixed(2)}ms on ${input.length} cards`);
   });
 });

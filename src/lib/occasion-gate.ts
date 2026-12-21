@@ -20,6 +20,7 @@ import {
   slotOf,
 } from "./style.ts";
 import { frayedBottom, knitLoungeBottom } from "./stylist/jackets.ts";
+import { isCrossLaneMix } from "./experiment-mix.ts";
 import { isStyleFamily, lookFitsFamily } from "./style-family.ts";
 import { mapOccasion, type Garment } from "./types.ts";
 
@@ -118,6 +119,8 @@ export type OccasionGateOptions = {
   wideWeekdayTops?: boolean;
   /** Passed into the family rule. Under 55F, Preppy and Tailored may wear a field, suede, or Harrington jacket. */
   weatherF?: number;
+  /** Experiment: a cross-lane mix may pass the family gate. Hard clashes still fail later. */
+  experiment?: boolean;
 };
 
 export function lookFitsOccasion(
@@ -129,7 +132,11 @@ export function lookFitsOccasion(
 ): boolean {
   if (occ === "all") return true;
   /* A family chip is not an old occasion. mapOccasion would turn it into weekday. */
-  if (isStyleFamily(occ)) return lookFitsFamily(pieces, occ, slotOf, gate?.weatherF);
+  if (isStyleFamily(occ)) {
+    if (lookFitsFamily(pieces, occ, slotOf, gate?.weatherF)) return true;
+    if (gate?.experiment && isCrossLaneMix(pieces) && !clashes(pieces)) return true;
+    return false;
+  }
   if (clashes(pieces)) return false;
   const o = mapOccasion(occ);
   const blob = lookBlob(pieces);
