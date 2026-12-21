@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 
 register(new URL("../../scripts/ts-ext.mjs", import.meta.url), { parentURL: import.meta.url });
 
-const { TYPE_TILES, TYPE_CATEGORIES, tileFor } = await import("./type-tiles.ts");
+const { TYPE_TILES, TYPE_CATEGORIES, tileFor, tilesForMode, categoriesForMode } = await import("./type-tiles.ts");
 const { notesWantGurkha } = await import("./describe.ts");
 const {
   defaultFamilySlot,
@@ -148,5 +148,23 @@ describe("TYPE_TILES", () => {
     assert.equal(tileFor("top", "gurkha trousers"), null);
     const src = readFileSync(new URL("./type-tiles.ts", import.meta.url), "utf8");
     assert.equal(src.includes("updateGarment"), false);
+  });
+
+  it("mens tiles match today, and womens and both add the new words", () => {
+    assert.deepEqual(tilesForMode("top", "mens"), TYPE_TILES.top);
+    assert.deepEqual(categoriesForMode("mens"), TYPE_CATEGORIES);
+    assert.deepEqual(categoriesForMode("womens"), TYPE_CATEGORIES);
+    const womensTop = tilesForMode("top", "womens").map((tile) => tile.value);
+    assert.ok(womensTop.includes("blouse") && womensTop.includes("camisole") && womensTop.includes("bodysuit") && womensTop.includes("tank top"));
+    const womensShoes = tilesForMode("footwear", "womens").map((tile) => tile.value);
+    assert.deepEqual(womensShoes, ["loafers", "ballet flats", "heels", "ankle boots", "knee-high boots", "sandals", "sneakers", "boots"]);
+    const womensDress = tilesForMode("dress", "womens").map((tile) => tile.label);
+    assert.deepEqual(womensDress, ["Dress", "Midi dress", "Maxi dress", "Mini dress", "Jumpsuit", "Romper"]);
+    const bothShoes = tilesForMode("footwear", "both").map((tile) => tile.value);
+    assert.equal(bothShoes[0], "loafers");
+    assert.ok(bothShoes.includes("mules"));
+    assert.ok(bothShoes.includes("ballet flats"));
+    assert.equal(tileFor("dress", "midi dress", "womens"), "midi dress");
+    assert.equal(tileFor("dress", "midi dress", "mens"), null);
   });
 });

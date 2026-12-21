@@ -15,6 +15,8 @@ import { coreComboKey } from "./style.ts";
 import { ruleSentence } from "./stylist/rule-copy.ts";
 import { readTodayConditions } from "./today-season.ts";
 import type { Garment, Occasion } from "./types.ts";
+import { lookIsShown } from "./one-piece.ts";
+import type { WardrobeMode } from "./wardrobe-mode.ts";
 import { todayNY } from "./utils.ts";
 
 export const SUGGEST_SURFACE = "today-suggest";
@@ -38,6 +40,7 @@ export function todaySuggestions(
     today?: string;
     count?: number;
     experiment?: boolean;
+    wardrobe?: WardrobeMode;
     /** Frozen high, rain and wind. Absent: today's key. Null: the bucket alone. */
     conditions?: FrozenConditions | null;
   },
@@ -67,10 +70,11 @@ export function todaySuggestions(
         today,
         journal: state.journal,
         ...(input.experiment ? { experiment: true as const } : {}),
+        ...(input.wardrobe === "womens" || input.wardrobe === "both" ? { wardrobe: input.wardrobe } : {}),
       },
     );
-    if (picked.ids.length < 3) break;
     const pieces = picked.ids.map((id) => byId.get(id)).filter((g): g is Garment => Boolean(g));
+    if (!lookIsShown(pieces, input.wardrobe)) break;
     const key = coreComboKey(picked.ids, pool);
     exclude.add(key);
     if (lead && weekLeadPiece(pieces)?.id === lead.id) continue;

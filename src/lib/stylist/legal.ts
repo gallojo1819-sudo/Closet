@@ -19,6 +19,7 @@ import { readPool } from "../garment-read.ts";
 import { lookFitsOccasion } from "../occasion-gate.ts";
 import { dressOuterTempF, isStyleFamily, lookFitsFamily } from "../style-family.ts";
 import { EXPERIMENT_SOFT_IDS, isCrossLaneMix } from "../experiment-mix.ts";
+import { coreCountOk, coreSlotsOk, onePieceCore, womenswearOn } from "../one-piece.ts";
 import { clashes, occasionFails, sameScaleChecks, seasonFails, slotOf, trendFails } from "../style.ts";
 import type { Garment, Occasion, Season } from "../types.ts";
 import type { House } from "../houses.ts";
@@ -46,6 +47,11 @@ export type LegalCtx = {
   conditions?: { highF?: number; wet?: boolean; windy?: boolean };
   /** Display fill for a gated house. The gate note stays; the outfits still have to be legal. */
   ignoreGate?: boolean;
+  /**
+   * Wardrobe preference. Absent or "mens" is today's path. "womens" and "both"
+   * may treat one one-piece plus shoes as a complete outfit.
+   */
+  wardrobe?: "mens" | "womens" | "both";
 };
 
 /** passesRules' context: the legal context, the pool (for the rules that read it), the taste vetoes and the relaxed rules. */
@@ -180,14 +186,14 @@ function houseVerdict(ps: Partial<Record<string, Plate>>, ctx: LegalCtx): { pass
 
 export function isLegal(pieces: Garment[], ctx: LegalCtx): boolean {
   const view = readPool(pieces);
-  if (view.length < 3) return false;
+  if (!coreCountOk(view, ctx.wardrobe)) return false;
   if (coatSharesLookWithGraphic(view)) return false;
   if (shortOuterHits(view).length) return false;
   if (proportionHits(view).hard.length) return false;
   if (deletedSneaker(view.map((p) => p.id))) return false;
   if (clashes(view)) return false;
   const ps = slotted(view);
-  if (!ps.top || !ps.bottom || !ps.shoe) return false;
+  if (!coreSlotsOk(view, ps, ctx.wardrobe)) return false;
   if (!houseVerdict(ps, ctx).passed) return false;
   if (activeHits(ps, ctx).some((h) => h.severity === "hard")) return false;
   if (ctx.color) {
@@ -239,7 +245,7 @@ export function ruleHits(pieces: Garment[], ctx: RuleCtx): RuleHits {
     if (!soft.includes(id) && !hard.includes(id)) soft.push(id);
   };
   const ps = slotted(view);
-  if (view.length < 3 || !ps.top || !ps.bottom || !ps.shoe) pushHard("SLOTS");
+  if (!coreCountOk(view, ctx.wardrobe) || !coreSlotsOk(view, ps, ctx.wardrobe)) pushHard("SLOTS");
   if (new Set(view.map((p) => p.id)).size !== view.length || slotsOverfull(view)) pushHard("SLOTS");
   if (deletedSneaker(view.map((p) => p.id))) pushHard("DELETED");
   if (clashes(view)) pushHard("CLASH");
@@ -272,9 +278,21 @@ export function ruleHits(pieces: Garment[], ctx: RuleCtx): RuleHits {
    * gate stays for weekday, out, weekend, comfy and travel. Season and weather
    * still run below either way.
    */
+  const familyOpts =
+    ctx.widen || womenswearOn(ctx.wardrobe)
+      ? {
+          ...(ctx.widen ? { widen: true as const } : {}),
+          ...(womenswearOn(ctx.wardrobe) ? { wardrobe: ctx.wardrobe } : {}),
+        }
+      : undefined;
   if (family) {
-    if (!lookFitsFamily(view, family, slotOf, jacketTemp(ctx), ctx.widen ? { widen: true } : undefined)) pushHard("FAMILY");
-  } else if (!lookFitsOccasion(view, occasion, ctx.pool, ctx.house ?? undefined, { wideWeekdayTops: true })) {
+    if (!lookFitsFamily(view, family, slotOf, jacketTemp(ctx), familyOpts)) pushHard("FAMILY");
+  } else if (
+    !lookFitsOccasion(view, occasion, ctx.pool, ctx.house ?? undefined, {
+      wideWeekdayTops: true,
+      ...(womenswearOn(ctx.wardrobe) ? { wardrobe: ctx.wardrobe } : {}),
+    })
+  ) {
     pushHard("OCC-GATE");
   }
   if (!family) for (const id of occasionFails(view, occasion as Occasion, f)) pushHard(id);
@@ -377,11 +395,14 @@ export function needsJacketOnly(failed: readonly string[]): boolean {
  * merely requires an outer). Used to demote a card instead of shipping it bare.
  */
 export function missingJacketOnly(pieces: Garment[], ctx: LegalCtx): boolean {
-  if (pieces.length < 3) return false;
+  if (!coreCountOk(pieces, ctx.wardrobe)) return false;
   if (deletedSneaker(pieces.map((p) => p.id))) return false;
   if (clashes(pieces)) return false;
   const ps = slotted(pieces);
-  if (!ps.top || !ps.bottom || !ps.shoe || ps.outer) return false;
+  const onePieceBare = womenswearOn(ctx.wardrobe) && onePieceCore(pieces);
+  if (onePieceBare) {
+    if (ps.outer || pieces.some((g) => slotOf(g) === "outerwear")) return false;
+  } else if (!ps.top || !ps.bottom || !ps.shoe || ps.outer) return false;
   const hits = activeHits(ps, ctx);
   if (hits.some((h) => h.severity === "hard" && h.id !== "JKT-COV-1")) return false;
   if (!hits.some((h) => h.id === "JKT-COV-1" && h.severity === "hard")) return false;
@@ -424,7 +445,8 @@ export function explain(
     !coatSharesLookWithGraphic(pieces) &&
     !deletedSneaker(pieces.map((p) => p.id)) &&
     !clashes(pieces) &&
-    Boolean(ps.top && ps.bottom && ps.shoe) &&
+    coreSlotsOk(pieces, ps, ctx.wardrobe) &&
+    coreCountOk(pieces, ctx.wardrobe) &&
     verdict.passed &&
     !hits.some((h) => h.severity === "hard") &&
     (!col || col.passed);

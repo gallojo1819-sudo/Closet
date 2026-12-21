@@ -16,6 +16,7 @@ import { holderCheckerText, looksLikeFace } from "./scan.ts";
 import type { Category, Garment } from "./types.ts";
 import { singleGarmentNoun } from "./single-garment.ts";
 import { useCloset } from "./store.ts";
+import { wardrobeField } from "./wardrobe-mode.ts";
 import { guessTuck } from "./tuck.ts";
 
 let chain: Promise<void> = Promise.resolve();
@@ -216,7 +217,7 @@ export function enqueueTag(
     if (!started) return;
     let snap = snap0 ?? stampOf(started);
     if (rowEdited(id, snap)) return;
-    const tagFn = opts?.tag ?? ((image: string) => tagGarment({ data: { image } }));
+    const tagFn = opts?.tag ?? ((image: string) => tagGarment({ data: { image, ...wardrobeField() } }));
     const ms = opts?.timeoutMs ?? CAMERA_TAG_MS;
     try {
       const image = await shrinkForAi(cover);

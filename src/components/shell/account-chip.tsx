@@ -14,6 +14,8 @@ import { getCopyParity, subscribeCopyParity } from "@/lib/data/copies";
 import { cn } from "@/lib/utils";
 import { isAllowedTier } from "@/lib/auth/beta-access";
 import { FeedbackDialog } from "./feedback-dialog";
+import { WardrobeChoices } from "./wardrobe-choices";
+import { useCurrentWardrobeMode, wardrobeOwner, writeWardrobeMode, type WardrobeMode } from "@/lib/wardrobe-mode";
 
 export function AccountChip({ night, count }: { night: boolean; count: number }) {
   const account = useAccount();
@@ -144,6 +146,11 @@ function SignedInDialog({ night, email }: { night: boolean; email: string | null
   const account = useAccount();
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const allowed = isAllowedTier(account.access);
+  const mode = useCurrentWardrobeMode();
+  const choose = (next: WardrobeMode) => {
+    if (next === mode) return;
+    writeWardrobeMode(wardrobeOwner(account.user?.id), next);
+  };
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center px-4">
       <button
@@ -191,6 +198,9 @@ function SignedInDialog({ night, email }: { night: boolean; email: string | null
         >
           Pack
         </Link>
+        <div className="mt-4">
+          <WardrobeChoices mode={mode} onPick={choose} />
+        </div>
         <button
           type="button"
           onClick={() => void signOutAccount()}

@@ -32,6 +32,8 @@ import {
 import { scrubRack } from "./rack";
 import { pickDropIds, type DailyPick, type PickResult } from "./drop-pick";
 import { readExperiment } from "./experiment";
+import { isOnePiece, onePieceConflicts, womenswearOn } from "./one-piece";
+import { readCurrentWardrobeMode } from "./wardrobe-mode";
 import { experimentOnlyLook } from "./stylist/legal";
 import { todaySuggestions } from "./today-suggest";
 import { freezeTodayConditions, freezeTodaySeason } from "./today-season";
@@ -294,10 +296,12 @@ function applyDropPick(
   const { ids, occ, moment, lockedIds, sameDay, todaySkipped, shownWeather, noJacket } = result;
   const prev = get().drop;
   const picked = ids.map((id) => get().garments.find((g) => g.id === id)).filter((g): g is Garment => Boolean(g));
-  const hasCore =
-    picked.some((g) => slotOf(g) === "top" || slotOf(g) === "dress") &&
-    picked.some((g) => slotOf(g) === "bottom") &&
-    picked.some((g) => slotOf(g) === "footwear");
+  const mode = readCurrentWardrobeMode();
+  const hasCore = womenswearOn(mode) && picked.some((g) => isOnePiece(g)) && !onePieceConflicts(picked) && picked.some((g) => slotOf(g) === "footwear")
+    ? true
+    : picked.some((g) => slotOf(g) === "top" || slotOf(g) === "dress") &&
+      picked.some((g) => slotOf(g) === "bottom") &&
+      picked.some((g) => slotOf(g) === "footwear");
   if (!hasCore) {
     /* Nothing legal. Never save an empty drop. Today's sound look stays, on the asked occasion. */
     if (prev && sameDay && liveCount(prev.garmentIds, get().garments) >= 2) {
@@ -528,6 +532,7 @@ export const useCloset = create<ClosetState>()(
         /* The asked occasion first, then each hero occasion the piece can be dressed for; null when none holds a look. */
         const dropOccasion = s.drop?.occasion;
         const fromDrop = isStyleFamily(dropOccasion) || isStoredOccasion(dropOccasion) ? dropOccasion : undefined;
+        const wardrobe = readCurrentWardrobeMode();
         const dressed = dressAcrossOccasions({
           lockedIds,
           garments: s.garments,
@@ -537,6 +542,7 @@ export const useCloset = create<ClosetState>()(
           journal: s.journal,
           house,
           taste: s.taste,
+          ...(womenswearOn(wardrobe) ? { wardrobe } : {}),
         });
         if (!dressed) return null;
         const star =
@@ -580,7 +586,8 @@ export const useCloset = create<ClosetState>()(
       rerollDrop: (weather, occasion, previousIds, skippedKeys, daily, season) => {
         /* One pure assembly (drop-pick.ts): the same inputs Today and the stylist dock read before
            the pick lands, so the page and the store agree. */
-        const result = pickDropIds(get(), { weather, occasion, previousIds, skippedKeys, daily, season, ...(readExperiment() ? { experiment: true as const } : {}) });
+        const wardrobe = readCurrentWardrobeMode();
+        const result = pickDropIds(get(), { weather, occasion, previousIds, skippedKeys, daily, season, ...(readExperiment() ? { experiment: true as const } : {}), ...(womenswearOn(wardrobe) ? { wardrobe } : {}) });
         return applyDropPick(get, set, result, previousIds);
       },
       repickTodayForExperiment: (on) => {
@@ -636,13 +643,15 @@ export const useCloset = create<ClosetState>()(
             const beforeKey = dropKey(drop.garmentIds);
             const locked = drop.lockedIds ?? [];
             const keepsLocks = (ids: readonly string[]) => locked.every((id) => ids.includes(id));
+            const wardrobeNow = readCurrentWardrobeMode();
             const result = pickDropIds(get(), {
               weather: drop.weather,
               occasion: asked,
               daily,
               experiment: true,
+              ...(womenswearOn(wardrobeNow) ? { wardrobe: wardrobeNow } : {}),
             });
-            if (result.ids.length >= 3 && keepsLocks(result.ids) && dropKey(result.ids) !== beforeKey) {
+            if ((result.ids.length >= 3 || (womenswearOn(wardrobeNow) && result.ids.length >= 2)) && keepsLocks(result.ids) && dropKey(result.ids) !== beforeKey) {
               applyDropPick(get, set, result);
               const current = get().drop;
               if (current) {
@@ -672,6 +681,7 @@ export const useCloset = create<ClosetState>()(
                 today,
                 experiment: true,
                 conditions,
+                ...(womenswearOn(readCurrentWardrobeMode()) ? { wardrobe: readCurrentWardrobeMode() } : {}),
               });
               const mix = alts.alternates.find(
                 (alt) =>
@@ -707,13 +717,15 @@ export const useCloset = create<ClosetState>()(
             });
             return;
           }
+          const wardrobeNow = readCurrentWardrobeMode();
           const result = pickDropIds(get(), {
             weather: current.weather,
             occasion: asked,
             daily,
             experiment: false,
+            ...(womenswearOn(wardrobeNow) ? { wardrobe: wardrobeNow } : {}),
           });
-          if (result.ids.length >= 3) {
+          if (result.ids.length >= 3 || (womenswearOn(wardrobeNow) && result.ids.length >= 2)) {
             applyDropPick(get, set, result);
             const next = get().drop;
             if (next) {
@@ -749,7 +761,7 @@ export const useCloset = create<ClosetState>()(
         return runInEngine<PickResult>({
           kind: "pickDropIds",
           state: snap,
-          opts: { weather, occasion, previousIds, skippedKeys, daily, season, ...(readExperiment() ? { experiment: true as const } : {}) },
+          opts: { weather, occasion, previousIds, skippedKeys, daily, season, ...(readExperiment() ? { experiment: true as const } : {}), ...(womenswearOn(readCurrentWardrobeMode()) ? { wardrobe: readCurrentWardrobeMode() } : {}) },
         }).then((result) => {
           if (gen !== dropGen) return false;
           return applyDropPick(get, set, result, previousIds);
@@ -832,7 +844,8 @@ export const useCloset = create<ClosetState>()(
       fillThisWeek: (season) => {
         const s = get();
         if (s.thisWeek.length >= 3) return s.thisWeek.length;
-        if (!rackCanDress(s.garments)) return 0;
+        const mode = readCurrentWardrobeMode();
+        if (!rackCanDress(s.garments, womenswearOn(mode) ? mode : undefined)) return 0;
         const opts = {
           season,
           weather: s.drop?.weather,
@@ -840,6 +853,7 @@ export const useCloset = create<ClosetState>()(
           cap: 7,
           taste: s.taste,
           today: todayNY(),
+          ...(womenswearOn(mode) ? { wardrobe: mode } : {}),
         };
         const land = (row: Look[]) => {
           if (get().thisWeek.length >= 3) return get().thisWeek.length;

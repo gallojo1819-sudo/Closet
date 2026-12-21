@@ -28,6 +28,15 @@ describe("parseCutRead", () => {
     assert.deepEqual(parseCutRead({ leg: "wide" }, "accessory"), {});
   });
 
+  it("maps mini, midi, and maxi on a dress, and leaves a top alone", () => {
+    assert.deepEqual(parseCutRead({ length: "midi" }, "dress"), { cutLength: "regular" });
+    assert.deepEqual(parseCutRead({ length: "maxi" }, "dress"), { cutLength: "long" });
+    assert.deepEqual(parseCutRead({ length: "mini" }, "dress"), { cutLength: "cropped" });
+    assert.deepEqual(parseCutRead({ length: "midi" }, "top"), {});
+    assert.deepEqual(parseCutRead({ length: "midi" }, "bottom", "midi skirt"), { cutLength: "regular" });
+    assert.deepEqual(parseCutRead({ length: "midi" }, "bottom", "trousers"), {});
+  });
+
   it("dresses take length and cut, not weight or leg", () => {
     assert.deepEqual(parseCutRead({ length: "long", cut: "fitted", weight: "light", leg: "slim" }, "dress"), {
       cutLength: "long",

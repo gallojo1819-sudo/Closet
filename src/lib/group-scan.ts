@@ -161,7 +161,7 @@ function itemFromUnknown(raw: unknown): GroupItem | null {
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, 32);
-  const cut: CutRead = parseCutRead(o, category);
+  const cut: CutRead = parseCutRead(o, category, subtype);
   const cues = parseCues(o.cues);
   return {
     box,

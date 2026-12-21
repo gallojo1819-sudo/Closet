@@ -6,6 +6,7 @@ import {
   type WhatsMissingView,
 } from "@/lib/whats-missing";
 import type { Garment } from "@/lib/types";
+import { useCurrentWardrobeMode } from "@/lib/wardrobe-mode";
 
 function scheduleIdle(run: () => void): () => void {
   const id = window.setTimeout(run, 0);
@@ -14,7 +15,8 @@ function scheduleIdle(run: () => void): () => void {
 
 /** Collapsed gap list for the Closet page. Hidden until the closet has real holes. */
 export function WhatsMissing({ garments, hydrated }: { garments: Garment[]; hydrated: boolean }) {
-  const shell = useMemo(() => whatsMissingShell(garments), [garments]);
+  const wardrobe = useCurrentWardrobeMode();
+  const shell = useMemo(() => whatsMissingShell(garments, { wardrobe }), [garments, wardrobe]);
   const [filled, setFilled] = useState<WhatsMissingView | null>(null);
 
   useEffect(() => {

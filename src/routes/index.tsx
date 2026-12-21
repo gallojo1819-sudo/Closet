@@ -36,6 +36,8 @@ import { livePool } from "@/lib/rack";
 import { avoidedUniformLine, lastWornDays, todayOccasion } from "@/lib/style";
 import { emptyTaste, leftOffLine } from "@/lib/taste";
 import { useExperiment } from "@/lib/experiment";
+import { womenswearOn } from "@/lib/one-piece";
+import { useCurrentWardrobeMode } from "@/lib/wardrobe-mode";
 import { todaySuggestions } from "@/lib/today-suggest";
 import { useCloset } from "@/lib/store";
 import { useTuckHabits } from "@/lib/use-tuck-habits";
@@ -65,6 +67,7 @@ function Today() {
   const taste = useCloset((s) => s.taste) ?? emptyTaste();
   const habits = useTuckHabits();
   const experiment = useExperiment();
+  const wardrobe = useCurrentWardrobeMode();
   const hydrated = useCloset((s) => s.hydrated);
   const account = useAccount();
   const [view, setView] = useState<"paper" | "me">("paper");
@@ -87,7 +90,7 @@ function Today() {
     const run = () => {
       if (cancelled) return;
       const s = useCloset.getState();
-      if (s.thisWeek.length >= 3 || !rackCanDress(s.garments)) return;
+      if (s.thisWeek.length >= 3 || !rackCanDress(s.garments, womenswearOn(wardrobe) ? wardrobe : undefined)) return;
       const season = seasonFromWeather(s.drop?.weather?.f);
       s.fillThisWeek(season);
     };
@@ -106,7 +109,7 @@ function Today() {
       cancelled = true;
       stop();
     };
-  }, [hydrated, ownedCount]);
+  }, [hydrated, ownedCount, wardrobe]);
 
   const weather = drop?.weather;
   const waiting = useMemo(
@@ -227,9 +230,16 @@ function Today() {
     if (!play) return null;
     return todaySuggestions(
       { garments, journal, drop, taste },
-      { todayIds: shownKey ? shownKey.split(",") : [], occasion, season: todaySeason, today, ...(experiment ? { experiment: true as const } : {}) },
+      {
+        todayIds: shownKey ? shownKey.split(",") : [],
+        occasion,
+        season: todaySeason,
+        today,
+        ...(experiment ? { experiment: true as const } : {}),
+        ...(womenswearOn(wardrobe) ? { wardrobe } : {}),
+      },
     );
-  }, [play, garments, journal, drop, taste, shownKey, occasion, todaySeason, today, experiment]);
+  }, [play, garments, journal, drop, taste, shownKey, occasion, todaySeason, today, experiment, wardrobe]);
   const picked = shown.find((g) => g.id === pick) ?? null;
   const swapBlocked = (g: Garment) => {
     if (countsAsOuter(g)) return done || (drop?.lockedIds ?? []).includes(g.id);

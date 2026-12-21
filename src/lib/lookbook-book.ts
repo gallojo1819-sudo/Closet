@@ -30,6 +30,8 @@ export type BookOpts = {
   supply?: readonly (readonly Garment[])[];
   /** Experiment. Absent or false is today's path. */
   experiment?: boolean;
+  /** Absent or "mens" keeps today's book. */
+  wardrobe?: "mens" | "womens" | "both";
   /**
    * bookSupply looks kept with Experiment off. Pass 2 may still admit one of
    * these when it is experiment-only, so an Experiment-off look stays.
@@ -273,6 +275,7 @@ function bookHits(look: Garment[], opts: BookOpts, pool: readonly Garment[]): { 
     pool,
     ...(opts.taste ? { taste: opts.taste } : {}),
     ...(opts.experiment ? { experiment: true as const } : {}),
+    ...(opts.wardrobe === "womens" || opts.wardrobe === "both" ? { wardrobe: opts.wardrobe } : {}),
   });
 }
 
@@ -545,6 +548,7 @@ function bookCtx(opts: BookOpts, pool: readonly Garment[]): RuleCtx {
     ...(opts.conditions ? { conditions: opts.conditions } : {}),
     pool,
     ...(opts.taste ? { taste: opts.taste } : {}),
+    ...(opts.wardrobe === "womens" || opts.wardrobe === "both" ? { wardrobe: opts.wardrobe } : {}),
   };
 }
 

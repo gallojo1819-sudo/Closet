@@ -46,6 +46,7 @@ import { cutPatchFromRead, parseCues } from "@/lib/cut-read";
 import { autoMatchUploadCover } from "@/lib/upload-cover";
 import { WornPicker } from "@/components/add/worn-picker";
 import { classifyScan, printGarment, readAiStatus, scanGroup, tagGarment } from "@/lib/ai";
+import { wardrobeField } from "@/lib/wardrobe-mode";
 import {
   bedspreadFromBitmap,
   cutGroupPiece,
@@ -548,7 +549,7 @@ export function Studio() {
         retryMs: CAMERA_TAG_MS * 2,
         read: async (ms) => {
           try {
-            const tag = await withTimeout(tagGarment({ data: { image } }), ms);
+            const tag = await withTimeout(tagGarment({ data: { image, ...wardrobeField() } }), ms);
             lastTag = tag && "ok" in tag ? tag : null;
             return decideCameraTag(tag);
           } catch {
@@ -876,7 +877,7 @@ export function Studio() {
       const prepared = await prepareGroupCards({
         photo: modelImage,
         scan: async (image) => {
-          const res = await scanGroup({ data: { image } });
+          const res = await scanGroup({ data: { image, ...wardrobeField() } });
           if (!res.ok) return { ok: false as const, error: groupReadError(res.error) };
           return res;
         },
@@ -1538,7 +1539,7 @@ export function Studio() {
       let taggedCues: string[] = [];
       try {
         const tag = await tagGarment({
-          data: { image: await shrinkDataUrl(matte.cutoutSrc, 768) },
+          data: { image: await shrinkDataUrl(matte.cutoutSrc, 768), ...wardrobeField() },
         });
         if (tag.ok) {
           taggedFit = fitFromTag(undefined, tag.fit);

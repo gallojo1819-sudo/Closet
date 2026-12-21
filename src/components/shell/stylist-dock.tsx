@@ -22,6 +22,8 @@ import {
   occasionFromDressPrompt,
   resolvePiecesFromText,
 } from "@/lib/dress";
+import { womenswearOn } from "@/lib/one-piece";
+import { useCurrentWardrobeMode } from "@/lib/wardrobe-mode";
 import { draftFromMessage, recordStylistQuestion, restoreIfAskWrote, stylistLookToSave } from "@/lib/stylist-thread";
 import {
   NOT_IN_CLOSET,
@@ -128,6 +130,7 @@ export function StylistDock() {
   const setDrop = useCloset((s) => s.setDrop);
   const setTaste = useCloset((s) => s.setTaste);
   const looks = useCloset((s) => s.looks);
+  const wardrobe = useCurrentWardrobeMode();
   const page = useSyncExternalStore(subscribeStylistPage, readStylistPage, readStylistPage);
   const sentence = useMemo(
     () => screenSentence(page, owned, rememberedLooks(page)),
@@ -587,6 +590,7 @@ export function StylistDock() {
         occasion,
         weather: typeof here.weatherF === "number" ? drop?.weather : undefined,
         journal,
+        ...(womenswearOn(wardrobe) ? { wardrobe } : {}),
       });
       if (dressed) {
         const pieces = dressed.pieces.filter((g) => !vetoed.has(g.id) || named.some((n) => n.id === g.id));

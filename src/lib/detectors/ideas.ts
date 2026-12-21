@@ -423,6 +423,8 @@ export type IdeaContext = {
   partnerHold?: boolean;
   /** Experiment. Absent or false is today's path. */
   experiment?: boolean;
+  /** Absent or "mens" keeps today's week row. */
+  wardrobe?: "mens" | "womens" | "both";
 };
 
 /** Weather and the page's layer tally, shared by every row of one build. */
@@ -2720,6 +2722,7 @@ function plainDresser(
   bare: boolean,
   conditions?: JacketGateConditions,
   experiment?: boolean,
+  wardrobe?: "mens" | "womens" | "both",
 ): Dresser {
   const needJacket = jacketNeed(occasion, season, weatherF, conditions);
   const skipLayer = isStyleFamily(occasion) ? undefined : hopelessWinterOuter(season, weatherF, conditions);
@@ -2734,7 +2737,7 @@ function plainDresser(
     new Set(pieces.map((g) => g.id)).size === pieces.length &&
     !pieces.some((g) => cellKit.deleted.has(g.id)) &&
     !cellKit.globalFail(PLAIN_CELL, pieces) &&
-    lookFitsOccasion(pieces, occasion, pool, undefined, { ...WIDE, ...(weatherF !== undefined ? { weatherF } : {}), ...(experiment ? { experiment: true as const } : {}) }) &&
+    lookFitsOccasion(pieces, occasion, pool, undefined, { ...WIDE, ...(weatherF !== undefined ? { weatherF } : {}), ...(experiment ? { experiment: true as const } : {}), ...(wardrobe === "womens" || wardrobe === "both" ? { wardrobe } : {}) }) &&
     cellKit.seasonFits(pieces, season);
   const inSeason = (g: Garment) => pieceInSeason(g, season);
   return {
@@ -2744,7 +2747,7 @@ function plainDresser(
     layers: warmFamily ? [] : live.filter((g) => isOuterPiece(g) && inSeason(g)),
     coreOk: cheap,
     finalOk: (pieces, relax) =>
-      cheap(pieces) && colorOk(pieces) && tasteOk(pieces) && cellKit.legalOk(pieces, occasion, season, weatherF, relax, conditions, experiment),
+      cheap(pieces) && colorOk(pieces) && tasteOk(pieces) && cellKit.legalOk(pieces, occasion, season, weatherF, relax, conditions, experiment, wardrobe),
     tierOf: (pieces) => (cheap(pieces) && colorOk(pieces) && tasteOk(pieces) ? cellKit.ruleTier(pieces, occasion, season, weatherF, conditions, experiment) : -1),
     bareOk: () => bare || !needJacket,
     theme: () => true,
@@ -3020,7 +3023,7 @@ export function weekRotationRow(
   const today = ctx.today ?? todayNY();
   const fresh = (g: Garment, onScreen: number) => freshness(g, { today, suggested: ctx.suggested }, onScreen);
   const salt = ctx.salt ?? 0;
-  const strict = plainDresser(live, occasion, season, weatherF, color, pool, ctx.taste, false, conditions, ctx.experiment);
+  const strict = plainDresser(live, occasion, season, weatherF, color, pool, ctx.taste, false, conditions, ctx.experiment, ctx.wardrobe);
   /* The week leaves a themed row its lead piece, so the cap does not spend the theme before it is drawn. */
   const reserved = new Set<string>();
   if (isStyleFamily(String(occasion))) {
@@ -3087,7 +3090,7 @@ export function weekRotationRow(
     /* The jackets are spent (or none left pairs): the rest of the row goes bare, marked demoted. */
     const used = new Set(looks.flat().map((g) => g.id));
     const left = live.filter((g) => !used.has(g.id));
-    const bare = plainDresser(left, occasion, season, weatherF, color, pool, ctx.taste, true, conditions, ctx.experiment);
+    const bare = plainDresser(left, occasion, season, weatherF, color, pool, ctx.taste, true, conditions, ctx.experiment, ctx.wardrobe);
     const more = fillRow({ ...bare, layers: [] }, counts, { ...opts, max: cap - looks.length }, cap - looks.length);
     for (const look of more) {
       demoted.push(looks.length);

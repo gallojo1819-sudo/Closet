@@ -51,6 +51,7 @@ import {
 } from "./device-owner.ts";
 import { isAllowedTier } from "../auth/beta-access.ts";
 import { clearOtherTripPlans } from "../trip/trip-store.ts";
+import { clearOtherWardrobeModes } from "../wardrobe-mode.ts";
 import { idbCount, isCloudSrc, rewriteCloudSrcs } from "./src.ts";
 import {
   addLookTombstone,
@@ -778,6 +779,7 @@ async function applyReplacement(userId: string, next: ReturnType<typeof planAcco
     accountPool(live.garments).map((g) => g.id),
   );
   clearOtherTripPlans(userId);
+  clearOtherWardrobeModes(userId);
 }
 
 async function restoreOwnRef(userId: string): Promise<void> {

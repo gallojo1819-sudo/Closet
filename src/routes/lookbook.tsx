@@ -31,6 +31,8 @@ import {
 } from "@/lib/detectors";
 import { engineCacheReady } from "@/lib/engine-cache";
 import { useExperiment } from "@/lib/experiment";
+import { isOnePiece, lookIsShown, womenswearOn } from "@/lib/one-piece";
+import { useCurrentWardrobeMode } from "@/lib/wardrobe-mode";
 import { runInEngine } from "@/lib/engine-client";
 import type { IdeaRowsResult, WeekJobResult } from "@/lib/engine-jobs";
 import { sneakerPiece } from "@/lib/outfit-rules";
@@ -307,6 +309,7 @@ export function LookbookPage({ focusLook }: { focusLook?: string } = {}) {
   }, [garments]);
   const taste = useCloset((s) => s.taste) ?? emptyTaste();
   const experiment = useExperiment();
+  const wardrobe = useCurrentWardrobeMode();
   const byId = useMemo(() => {
     const m = new Map<string, Garment>();
     for (const g of garments) m.set(g.id, g);
@@ -314,9 +317,13 @@ export function LookbookPage({ focusLook }: { focusLook?: string } = {}) {
   }, [garments]);
   const book = useMemo(() => looksAll.filter((l) => l.lookbook), [looksAll]);
   const pool = lookbookPool(garments);
-  const canBuild = ["top", "bottom", "footwear"].every((slot) =>
-    pool.some((g) => slotOf(g) === slot || (slot === "top" && slotOf(g) === "dress")),
-  );
+  const canBuild = womenswearOn(wardrobe)
+    ? pool.some((g) => slotOf(g) === "footwear") &&
+      ((pool.some((g) => slotOf(g) === "top" || slotOf(g) === "dress") && pool.some((g) => slotOf(g) === "bottom")) ||
+        pool.some((g) => isOnePiece(g)))
+    : ["top", "bottom", "footwear"].every((slot) =>
+        pool.some((g) => slotOf(g) === slot || (slot === "top" && slotOf(g) === "dress")),
+      );
   const gap = useMemo(() => rackLine(garments), [garments]);
   const chapterLabel = occasionLabel(family);
   const autoSeason = seasonFromWeather(drop?.weather?.f);
@@ -394,7 +401,7 @@ export function LookbookPage({ focusLook }: { focusLook?: string } = {}) {
   /* The vetoes and the explicit likes and dislikes are the taste inputs the rows read; the stored technique weights are never read. */
   const tasteKey = `${taste.vetoes.length}:${(taste.feedback ?? []).map((row) => `${row.source}:${row.id}:${row.signal}:${row.at}`).join(",")}`;
   const condKey = `${pageWeather ?? ""}:${pageConditions?.wet ?? ""}:${pageConditions?.windy ?? ""}:${pageConditions?.highF ?? ""}`;
-  const filterKey = `${occasion}:${season}:${color ?? ""}:${garments.length}:${tasteKey}:${condKey}${experiment ? ":exp" : ""}`;
+  const filterKey = `${occasion}:${season}:${color ?? ""}:${garments.length}:${tasteKey}:${condKey}${experiment ? ":exp" : ""}${womenswearOn(wardrobe) ? `:${wardrobe}` : ""}`;
   const preview = useMemo(
     () =>
       firstWeekLooks(garments, occasion, {
@@ -479,6 +486,7 @@ export function LookbookPage({ focusLook }: { focusLook?: string } = {}) {
         cap: 8,
         pin: sittingPieceId(garments),
         ...(experiment ? { experiment: true as const } : {}),
+        ...(womenswearOn(wardrobe) ? { wardrobe } : {}),
       },
     }).then((built) => {
       if (stamp !== engineEpoch.current) return null;
@@ -553,7 +561,7 @@ export function LookbookPage({ focusLook }: { focusLook?: string } = {}) {
     const seen = new Set<string>();
     const out: Garment[][] = [];
     const push = (pieces: Garment[]) => {
-      if (pieces.length < 3) return;
+      if (!lookIsShown(pieces, wardrobe)) return;
       const key = pieces.map((g) => g.id).sort().join(".");
       if (seen.has(key)) return;
       seen.add(key);
@@ -574,7 +582,7 @@ export function LookbookPage({ focusLook }: { focusLook?: string } = {}) {
   const idea = useIdeaRows({
     ready: Boolean(rankedReady),
     inputs: [garments, occasion, season, color, pageWeather, pageConditions],
-    deps: [rowSalt, weekIds, leadIds, suggested, getRotation, stuckFor, recordPage, tasteKey],
+    deps: [rowSalt, weekIds, leadIds, suggested, getRotation, stuckFor, recordPage, tasteKey, wardrobe],
     build: () => {
       const cached = getBook(cacheKey);
       if (cached && weekDone.current === engineEpoch.current) {
@@ -623,6 +631,7 @@ export function LookbookPage({ focusLook }: { focusLook?: string } = {}) {
           taste,
           measured: pageJacket.measured,
           ...(experiment ? { experiment: true as const } : {}),
+          ...(womenswearOn(wardrobe) ? { wardrobe } : {}),
         },
       }).then((result) => {
         if (stamp !== rowEpoch.current || engineStamp !== engineEpoch.current || weekDone.current !== engineStamp) {
@@ -660,10 +669,10 @@ export function LookbookPage({ focusLook }: { focusLook?: string } = {}) {
         const supplyIds = result.book ?? [];
         const supplyLooks = supplyIds
           .map((ids) => ids.map((id) => byId.get(id)).filter((g): g is Garment => Boolean(g)))
-          .filter((look) => look.length >= 3);
+          .filter((look) => lookIsShown(look, wardrobe));
         const baseSupplyLooks = (result.baseBook ?? [])
           .map((ids) => ids.map((id) => byId.get(id)).filter((g): g is Garment => Boolean(g)))
-          .filter((look) => look.length >= 3);
+          .filter((look) => lookIsShown(look, wardrobe));
         const supply = chapterPieces(rankedReady?.looks ?? [], rebound, supplyIds);
         putBook(cacheKey, {
           week: rankedReady?.looks ?? [],
@@ -681,6 +690,7 @@ export function LookbookPage({ focusLook }: { focusLook?: string } = {}) {
             max: 5,
             supply: supplyLooks,
             ...(experiment ? { experiment: true as const, baseSupply: baseSupplyLooks } : {}),
+            ...(womenswearOn(wardrobe) ? { wardrobe } : {}),
           }).looks.map((look) => look.map((g) => g.id)),
           unpairable: [...(stuckRef.current?.key === filterKey ? stuckRef.current.ids : [])],
         });
@@ -696,9 +706,9 @@ export function LookbookPage({ focusLook }: { focusLook?: string } = {}) {
     if (!idea.book?.length) return null;
     const rows = idea.book
       .map((ids) => ids.map((id) => byId.get(id)).filter((g): g is Garment => Boolean(g)))
-      .filter((look) => look.length >= 3);
+      .filter((look) => lookIsShown(look, wardrobe));
     return looksFromRows(rows, occasion);
-  }, [idea.book, byId, occasion]);
+  }, [idea.book, byId, occasion, wardrobe]);
   const shownWays = supplyLooks ? NO_WAYS : (idea.shown ?? NO_WAYS);
   /* The count line, the skeletons and the empty reason wait for both the week row and the idea rows: never a partial number. */
   const countResolved = pageResolved({ week: weekResolved, ways: waysReady });
@@ -720,7 +730,16 @@ export function LookbookPage({ focusLook }: { focusLook?: string } = {}) {
     });
   }, [hero, heroLooks, garments, occasion, season, color]);
   /* The cards the hero sheet draws: a look with three or more resolvable pieces. The heading counts these. */
-  const heroDrawn = useMemo(() => heroShown.filter((look) => look.garmentIds.filter((id) => byId.has(id)).length >= 3), [heroShown, byId]);
+  const heroDrawn = useMemo(
+    () =>
+      heroShown.filter((look) =>
+        lookIsShown(
+          look.garmentIds.map((id) => byId.get(id)).filter((g): g is Garment => Boolean(g)),
+          wardrobe,
+        ),
+      ),
+    [heroShown, byId, wardrobe],
+  );
   /* "Outfit with this" on a piece no occasion can dress: the note, not a silent no-op. */
   const [noOutfitFor, setNoOutfitFor] = useState<string | null>(null);
 
@@ -809,10 +828,10 @@ export function LookbookPage({ focusLook }: { focusLook?: string } = {}) {
     if (!countResolved) return [];
     const supplyLooks = (idea.book ?? [])
       .map((ids) => ids.map((id) => byId.get(id)).filter((g): g is Garment => Boolean(g)))
-      .filter((look) => look.length >= 3);
+      .filter((look) => lookIsShown(look, wardrobe));
     const baseSupplyLooks = (idea.baseBook ?? [])
       .map((ids) => ids.map((id) => byId.get(id)).filter((g): g is Garment => Boolean(g)))
-      .filter((look) => look.length >= 3);
+      .filter((look) => lookIsShown(look, wardrobe));
     const opts = {
       season,
       weatherF: pageWeather,
@@ -823,6 +842,7 @@ export function LookbookPage({ focusLook }: { focusLook?: string } = {}) {
       max: 5,
       supply: supplyLooks,
       ...(experiment ? { experiment: true as const, baseSupply: baseSupplyLooks } : {}),
+      ...(womenswearOn(wardrobe) ? { wardrobe } : {}),
     };
     if (savedBook) {
       const rebuilt: Garment[][] = [];
@@ -836,7 +856,7 @@ export function LookbookPage({ focusLook }: { focusLook?: string } = {}) {
     return selectBook(chapterPieces(weekRow, idea.shown ?? NO_WAYS, idea.book ?? []), opts).looks;
     // weekKey is the week row. chapterPieces reads that row when the key changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [countResolved, savedBook, byId, weekKey, idea.shown, idea.book, idea.baseBook, season, pageWeather, occasion, garments, pageConditions, taste, jacketRev, experiment]);
+  }, [countResolved, savedBook, byId, weekKey, idea.shown, idea.book, idea.baseBook, season, pageWeather, occasion, garments, pageConditions, taste, jacketRev, experiment, wardrobe]);
   const chapterGate = weekRow.find((look) => look.gate)?.gate ?? null;
   /* The count line: the week cards that render (a card with under three pieces renders nothing)
      plus the idea-row cards, the same arrays the JSX draws from. */
@@ -1203,7 +1223,7 @@ export function LookbookPage({ focusLook }: { focusLook?: string } = {}) {
                 );
               }
               const pieces = piecesFor(look);
-              if (pieces.length < 3) return null;
+              if (!lookIsShown(pieces, wardrobe)) return null;
               return (
                 <LookCard
                   key={look.id}

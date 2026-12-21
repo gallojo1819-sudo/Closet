@@ -259,7 +259,7 @@ function viewOf(items: MissingItem[]): WhatsMissingView {
  * Cheap Closet-page view: same titles, bodies, works-with, order and hidden
  * states as `whatsMissing`, with unlocks left at 0 so first paint stays light.
  */
-export function whatsMissingShell(garments: Garment[], opts?: { today?: string }): WhatsMissingView {
+export function whatsMissingShell(garments: Garment[], opts?: { today?: string; wardrobe?: "mens" | "womens" | "both" }): WhatsMissingView {
   void opts;
   const built = shellItems(garments);
   if (!built) return HIDDEN;
@@ -330,6 +330,6 @@ function fillUnlocks(shell: WhatsMissingView, garments: Garment[]): WhatsMissing
  * `opts.today` is accepted so idle logic can stay clock-free later; unused today
  * because sitting notes are dropped and rackNotes is left unchanged.
  */
-export function whatsMissing(garments: Garment[], opts?: { today?: string }): WhatsMissingView {
+export function whatsMissing(garments: Garment[], opts?: { today?: string; wardrobe?: "mens" | "womens" | "both" }): WhatsMissingView {
   return fillUnlocks(whatsMissingShell(garments, opts), garments);
 }
