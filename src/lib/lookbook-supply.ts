@@ -21,7 +21,13 @@ import { experimentOnlyLook, pieceRuleFails, ruleFails, ruleHits, type RuleCtx }
 import type { TasteMemory } from "./taste.ts";
 import type { Garment, WeatherSnap } from "./types.ts";
 
-export type BookSupply = { looks: Garment[][]; tried: number; heroes: string[] };
+export type BookSupply = {
+  looks: Garment[][];
+  tried: number;
+  heroes: string[];
+  /** Looks kept before the Experiment fill. Same as `looks` when Experiment is off. */
+  baseLooks: Garment[][];
+};
 
 const CELL_KEYS = (library.cells as { key: string }[]).map((cell) => cell.key);
 
@@ -169,10 +175,12 @@ export function bookSupply(
     candidates = pickCandidates(true);
     pass1(tried + WIDEN_TRIES, true);
   }
+  /* Looks kept with Experiment off, including a widened FAMILY look. */
+  const baseLooks = looks.map((look) => [...look]);
   /* Experiment looks fill only after in-lane looks, and at most two of the book. */
   if (opts.experiment && looks.length < max) {
     const expCtx: RuleCtx = { ...ctx, experiment: true };
-    let experimentN = 0;
+    let experimentN = looks.filter((look) => experimentOnlyLook(look, ctx)).length;
     const acceptExperiment = (look: Garment[]): boolean => {
       if (looks.length >= max || experimentN >= EXPERIMENT_BOOK_QUOTA || look.length < 3) return false;
       if (!bookPassesColor(look, opts.color)) return false;
@@ -218,5 +226,5 @@ export function bookSupply(
       acceptExperiment(picked.ids.map((id) => byId.get(id)).filter((g): g is Garment => Boolean(g)));
     }
   }
-  return { looks, tried, heroes: [...heroes] };
+  return { looks, tried, heroes: [...heroes], baseLooks };
 }

@@ -415,7 +415,7 @@ export function LookbookPage({ focusLook }: { focusLook?: string } = {}) {
   const engineEpoch = useRef(0);
   const weekDone = useRef(0);
   const rowEpoch = useRef(0);
-  const heldRows = useRef<{ ways: Way[]; shown: Way[]; book?: string[][] }>({ ways: NO_WAYS, shown: NO_WAYS });
+  const heldRows = useRef<{ ways: Way[]; shown: Way[]; book?: string[][]; baseBook?: string[][] }>({ ways: NO_WAYS, shown: NO_WAYS });
   const stuckRef = useRef<{ key: string; ids: Set<string> } | null>(null);
   const getRotation = useCallback((): Rotation => {
     if (rotationRef.current) return rotationRef.current;
@@ -582,6 +582,7 @@ export function LookbookPage({ focusLook }: { focusLook?: string } = {}) {
           ways: cached.ways,
           shown: cached.shown,
           ...(cached.supply ? { book: cached.supply } : {}),
+          ...(cached.baseSupply ? { baseBook: cached.baseSupply } : {}),
         };
         return heldRows.current;
       }
@@ -653,11 +654,14 @@ export function LookbookPage({ focusLook }: { focusLook?: string } = {}) {
             return cards.map((look) => look.map((g) => g.id));
           }),
         );
-        const next = { ways, shown: rebound, ...(result.book !== undefined ? { book: result.book } : {}) };
+        const next = { ways, shown: rebound, ...(result.book !== undefined ? { book: result.book } : {}), ...(result.baseBook !== undefined ? { baseBook: result.baseBook } : {}) };
         heldRows.current = next;
         /* result.book is bookSupply, already run inside the ideaRows job. */
         const supplyIds = result.book ?? [];
         const supplyLooks = supplyIds
+          .map((ids) => ids.map((id) => byId.get(id)).filter((g): g is Garment => Boolean(g)))
+          .filter((look) => look.length >= 3);
+        const baseSupplyLooks = (result.baseBook ?? [])
           .map((ids) => ids.map((id) => byId.get(id)).filter((g): g is Garment => Boolean(g)))
           .filter((look) => look.length >= 3);
         const supply = chapterPieces(rankedReady?.looks ?? [], rebound, supplyIds);
@@ -666,6 +670,7 @@ export function LookbookPage({ focusLook }: { focusLook?: string } = {}) {
           ways,
           shown: rebound,
           supply: supplyIds,
+          ...(result.baseBook !== undefined ? { baseSupply: result.baseBook } : {}),
           book: selectBook(supply, {
             season,
             weatherF: pageWeather,
@@ -675,7 +680,7 @@ export function LookbookPage({ focusLook }: { focusLook?: string } = {}) {
             taste,
             max: 5,
             supply: supplyLooks,
-            ...(experiment ? { experiment: true as const } : {}),
+            ...(experiment ? { experiment: true as const, baseSupply: baseSupplyLooks } : {}),
           }).looks.map((look) => look.map((g) => g.id)),
           unpairable: [...(stuckRef.current?.key === filterKey ? stuckRef.current.ids : [])],
         });
@@ -805,6 +810,9 @@ export function LookbookPage({ focusLook }: { focusLook?: string } = {}) {
     const supplyLooks = (idea.book ?? [])
       .map((ids) => ids.map((id) => byId.get(id)).filter((g): g is Garment => Boolean(g)))
       .filter((look) => look.length >= 3);
+    const baseSupplyLooks = (idea.baseBook ?? [])
+      .map((ids) => ids.map((id) => byId.get(id)).filter((g): g is Garment => Boolean(g)))
+      .filter((look) => look.length >= 3);
     const opts = {
       season,
       weatherF: pageWeather,
@@ -814,7 +822,7 @@ export function LookbookPage({ focusLook }: { focusLook?: string } = {}) {
       taste,
       max: 5,
       supply: supplyLooks,
-      ...(experiment ? { experiment: true as const } : {}),
+      ...(experiment ? { experiment: true as const, baseSupply: baseSupplyLooks } : {}),
     };
     if (savedBook) {
       const rebuilt: Garment[][] = [];
@@ -828,7 +836,7 @@ export function LookbookPage({ focusLook }: { focusLook?: string } = {}) {
     return selectBook(chapterPieces(weekRow, idea.shown ?? NO_WAYS, idea.book ?? []), opts).looks;
     // weekKey is the week row. chapterPieces reads that row when the key changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [countResolved, savedBook, byId, weekKey, idea.shown, idea.book, season, pageWeather, occasion, garments, pageConditions, taste, jacketRev, experiment]);
+  }, [countResolved, savedBook, byId, weekKey, idea.shown, idea.book, idea.baseBook, season, pageWeather, occasion, garments, pageConditions, taste, jacketRev, experiment]);
   const chapterGate = weekRow.find((look) => look.gate)?.gate ?? null;
   /* The count line: the week cards that render (a card with under three pieces renders nothing)
      plus the idea-row cards, the same arrays the JSX draws from. */

@@ -15,6 +15,8 @@ export type BookSnap = {
   book: string[][];
   /** bookSupply ids from the ideaRows job, before the chapter pick. */
   supply?: string[][];
+  /** bookSupply ids kept before the Experiment fill. */
+  baseSupply?: string[][];
   unpairable: string[];
 };
 

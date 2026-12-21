@@ -88,24 +88,22 @@ describe("experiment", () => {
     ];
     const form2Ctx = { occasion: "weekend" as const, season: "fall" as const, weatherF: 62 };
     const form2Hits = ruleHits(constructed, form2Ctx);
-    assert.ok(form2Hits.soft.includes("JKT-FORM-2") || form2Hits.hard.includes("JKT-FORM-2") || off.includes("JKT-FORM-2") || ruleHits(look, ctx).soft.includes("JKT-FORM-2"));
-    if (form2Hits.soft.includes("JKT-FORM-2")) {
-      assert.equal(ruleFails(constructed, form2Ctx).includes("JKT-FORM-2"), true);
-      assert.equal(ruleFails(constructed, { ...form2Ctx, experiment: true }).includes("JKT-FORM-2"), false);
-    }
-    if (off.includes("JKT-FORM-2") || ruleHits(look, ctx).soft.includes("JKT-FORM-2")) {
-      assert.equal(on.includes("JKT-FORM-2"), false);
-    }
-    const spreadTop = g({ id: "t_spread", name: "White tee", category: "top", subtype: "tee", formality: 1 });
-    const spreadBottom = g({ id: "b_spread", name: "Navy wool trousers", category: "bottom", subtype: "trouser", formality: 4, material: "wool" });
-    const spreadShoe = g({ id: "s_spread", name: "Brown loafers", category: "footwear", subtype: "loafer", formality: 4, material: "leather" });
-    const spread = [spreadTop, spreadBottom, spreadShoe];
-    const spreadCtx = { occasion: "weekend" as const, season: "fall" as const, weatherF: 68 };
+    assert.equal(form2Hits.hard.includes("JKT-FORM-2"), false);
+    assert.ok(form2Hits.soft.includes("JKT-FORM-2"));
+    assert.equal(ruleFails(constructed, form2Ctx).includes("JKT-FORM-2"), true);
+    assert.equal(ruleFails(constructed, { ...form2Ctx, experiment: true }).includes("JKT-FORM-2"), false);
+    const spread = [
+      named("cream embroidered shirt"),
+      named("light blue striped trousers"),
+      named("grey and white low-top sneakers"),
+      named("toggle jacket"),
+    ];
+    const spreadCtx = { occasion: "weekday" as const, season: "fall" as const, weatherF: 68, pool: CLOSET };
     const spreadOff = ruleHits(spread, spreadCtx);
-    if (spreadOff.soft.includes("JKT-FORM-1") && !spreadOff.hard.includes("JKT-FORM-1")) {
-      assert.equal(ruleFails(spread, { ...spreadCtx, experiment: true }).includes("JKT-FORM-1"), false);
-      assert.ok(ruleFails(spread, spreadCtx).includes("JKT-FORM-1"));
-    }
+    assert.ok(spreadOff.soft.includes("JKT-FORM-1"));
+    assert.equal(spreadOff.hard.includes("JKT-FORM-1"), false);
+    assert.ok(ruleFails(spread, spreadCtx).includes("JKT-FORM-1"));
+    assert.equal(ruleFails(spread, { ...spreadCtx, experiment: true }).includes("JKT-FORM-1"), false);
     assert.ok(on.length <= off.length);
   });
 
@@ -122,17 +120,17 @@ describe("experiment", () => {
     const trouser = named("pleated trousers");
     const coatLook = [cable, trouser, loafer, blazer];
     const coatFails = ruleFails(coatLook, { occasion: "weekday", season: "fall", weatherF: 58, experiment: true, pool: CLOSET });
-    assert.ok(coatFails.includes("JKT-LAY-2") || coatFails.includes("CUT-KNIT-1") || coatFails.length > 0);
+    assert.ok(coatFails.includes("JKT-LAY-2") || coatFails.includes("CUT-KNIT-1"));
 
     const hardSpread = [
-      g({ id: "t_hard", name: "White tee", category: "top", subtype: "tee", formality: 1 }),
+      g({ id: "t_hard", name: "White tee", category: "top", subtype: "tee", formality: 1, colors: ["white"] }),
       g({ id: "b_hard", name: "Navy wool trousers", category: "bottom", subtype: "trouser", formality: 5, material: "wool" }),
-      g({ id: "s_hard", name: "Black oxford shoes", category: "footwear", subtype: "oxford", formality: 5, material: "leather" }),
+      g({ id: "s_hard", name: "Black oxford shoes", category: "footwear", subtype: "oxford", formality: 5, material: "leather", colors: ["black"] }),
+      g({ id: "j_hard", name: "Navy blazer", category: "outerwear", subtype: "blazer", formality: 5, material: "wool" }),
     ];
     const hardHits = ruleHits(hardSpread, { occasion: "out", season: "fall", weatherF: 62 });
-    if (hardHits.hard.includes("JKT-FORM-1")) {
-      assert.ok(ruleFails(hardSpread, { occasion: "out", season: "fall", weatherF: 62, experiment: true }).includes("JKT-FORM-1"));
-    }
+    assert.ok(hardHits.hard.includes("JKT-FORM-1"));
+    assert.ok(ruleFails(hardSpread, { occasion: "out", season: "fall", weatherF: 62, experiment: true }).includes("JKT-FORM-1"));
 
     const summer = named("linen shirt");
     const cold = ruleFails([summer, trouser, loafer], { occasion: "weekday", season: "winter", weatherF: 32, experiment: true, pool: CLOSET });
@@ -140,36 +138,48 @@ describe("experiment", () => {
   });
 
   it("a FAMILY-only cross-lane look can pass on a family chip, and the book keeps at most two such looks", () => {
-    const hoodie = CLOSET.find((g) => /hoodie/.test(`${g.name} ${g.subtype}`));
-    const trouser = named("pinstripe trousers");
-    const loafer = CLOSET.find((g) => /loafer/.test(`${g.name} ${g.subtype}`))!;
-    if (hoodie) {
-      const mix = [hoodie, trouser, loafer];
-      assert.equal(isCrossLaneMix(mix), true);
-      const ctx = { occasion: "tailored", season: "fall" as const, weatherF: 62, pool: CLOSET };
-      const hits = ruleHits(mix, ctx);
-      if (hits.hard.length === 1 && hits.hard[0] === "FAMILY" && !clashes(mix)) {
-        assert.equal(ruleFails(mix, ctx).includes("FAMILY"), true);
-        assert.equal(ruleFails(mix, { ...ctx, experiment: true }).includes("FAMILY"), false);
-        assert.equal(experimentOnlyLook(mix, ctx), true);
-      }
-    }
-    const weather = { f: 58, highF: 58, label: "x", code: 0, measured: true as const, wet: false, windy: false };
-    const supplied = bookSupply(CLOSET, "modern", weather, { season: "fall", taste: emptyTaste(), widen: true, experiment: true });
-    const book = selectBook(supplied.looks, {
-      season: "fall",
-      weatherF: 58,
+    const mix = [named("cream embroidered shirt"), named("light blue striped trousers"), named("grey and white low-top sneakers")];
+    assert.equal(isCrossLaneMix(mix), true);
+    assert.equal(clashes(mix), false);
+    const ctx = { occasion: "modern", season: "summer" as const, weatherF: 82, pool: CLOSET };
+    const hits = ruleHits(mix, ctx);
+    assert.deepEqual(hits.hard, ["FAMILY"]);
+    assert.equal(ruleFails(mix, ctx).includes("FAMILY"), true);
+    assert.equal(ruleFails(mix, { ...ctx, experiment: true }).includes("FAMILY"), false);
+    assert.equal(experimentOnlyLook(mix, ctx), true);
+
+    const weather = { f: 82, highF: 84, label: "x", code: 0, measured: true as const, wet: false, windy: false };
+    const conditions = { highF: 84, wet: false, windy: false };
+    const bookCtx = { occasion: "modern", season: "summer" as const, weatherF: 82, pool: CLOSET, conditions };
+    const offSupply = bookSupply(CLOSET, "modern", weather, { season: "summer", taste: emptyTaste(), widen: true });
+    const onSupply = bookSupply(CLOSET, "modern", weather, { season: "summer", taste: emptyTaste(), widen: true, experiment: true });
+    assert.ok(onSupply.looks.filter((look) => experimentOnlyLook(look, bookCtx)).length <= EXPERIMENT_BOOK_QUOTA);
+    const key = (look: Garment[]) => look.map((g) => g.id).sort().join(".");
+    const offBook = selectBook(offSupply.looks, {
+      season: "summer",
+      weatherF: 82,
       occasion: "modern",
       pool: CLOSET,
+      conditions,
       max: 5,
-      supply: supplied.looks,
+      supply: offSupply.looks,
+    });
+    const onBook = selectBook(onSupply.looks, {
+      season: "summer",
+      weatherF: 82,
+      occasion: "modern",
+      pool: CLOSET,
+      conditions,
+      max: 5,
+      supply: onSupply.looks,
+      baseSupply: onSupply.baseLooks,
       experiment: true,
     });
-    const extra = book.looks.filter((look) =>
-      experimentOnlyLook(look, { occasion: "modern", season: "fall", weatherF: 58, pool: CLOSET }),
-    );
-    assert.ok(extra.length <= EXPERIMENT_BOOK_QUOTA);
-    assert.ok(book.looks.length <= 5);
+    const extra = onBook.looks.filter((look) => experimentOnlyLook(look, bookCtx));
+    assert.ok(extra.length <= EXPERIMENT_BOOK_QUOTA, `experiment-only ${extra.length}`);
+    const onKeys = new Set(onBook.looks.map(key));
+    for (const look of offBook.looks) assert.equal(onKeys.has(key(look)), true, look.map((g) => g.name).join(" + "));
+    assert.ok(onBook.looks.length <= 5);
   });
 
   it("typed vetoes still apply with Experiment on", () => {

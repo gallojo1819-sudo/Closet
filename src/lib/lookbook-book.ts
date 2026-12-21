@@ -30,6 +30,11 @@ export type BookOpts = {
   supply?: readonly (readonly Garment[])[];
   /** Experiment. Absent or false is today's path. */
   experiment?: boolean;
+  /**
+   * bookSupply looks kept with Experiment off. Pass 2 may still admit one of
+   * these when it is experiment-only, so an Experiment-off look stays.
+   */
+  baseSupply?: readonly (readonly Garment[])[];
 };
 
 const LIGHT = new Set([
@@ -427,6 +432,12 @@ export function selectBook(cards: readonly (readonly Garment[])[], opts: BookOpt
         const hits = bookHits(look, opts, pool);
         /* FAMILY is the widened family gate. bookSupply already kept that look. */
         if (hits.hard.some((id) => id !== "FAMILY")) continue;
+        /* Experiment-only looks wait for the quota pass, unless they were already
+           in the Experiment-off supply (a widened FAMILY look). */
+        if (opts.experiment && experimentOnlyLook(look, bookCtx(opts, pool))) {
+          const baseKeys = new Set((opts.baseSupply ?? []).map((row) => idKey(row.filter((g): g is Garment => Boolean(g)))));
+          if (!baseKeys.has(idKey(look))) continue;
+        }
         if (hits.soft.length && looks.length >= 4) continue;
         const bottom = bottomKey(look);
         let counts = bottomsNow();
