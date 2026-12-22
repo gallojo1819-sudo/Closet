@@ -92,6 +92,9 @@ export const RULE_SENTENCES: Record<string, string> = {
   "TREND-BLAZER-CASUAL": "A blazer over two casual pieces.",
   "VETO-PIECE": "You said not that piece.",
   "VETO-PAIR": "You said never that pairing.",
+  "W-SHOE-COLD": "Sandals and open heels are too light for this cold.",
+  "W-SHOE-WET": "Suede heels and boots on a wet day.",
+  "W-PROP-1": "Too much volume together, unless one piece is tucked or cropped.",
 };
 
 /** The sentence for a rule id, or a plain fallback. */

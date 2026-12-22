@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
+  cutChipOptions,
   cutLabels,
   cutPatchFromRead,
   lengthOf,
@@ -72,6 +73,53 @@ describe("text fallbacks and labels", () => {
     assert.equal(weightOf({ name: "cream cable-knit sweater" }), "heavy");
     assert.equal(weightOf({ name: "navy oxford" }), undefined);
     assert.equal(lengthOf({ name: "long coat", cutLength: "regular" }), "regular");
+  });
+
+  it("dresses and skirts say Mini, Midi, and Maxi in womens and both", () => {
+    const dressHem = cutChipOptions("dress", { wardrobe: "womens" })
+      .filter((chip) => chip.field === "cutLength")
+      .map((chip) => chip.label);
+    assert.deepEqual(dressHem, ["Mini", "Midi", "Maxi"]);
+    assert.deepEqual(
+      cutChipOptions("dress", { wardrobe: "womens" })
+        .filter((chip) => chip.field === "cutLength")
+        .map((chip) => chip.value),
+      ["cropped", "regular", "long"],
+    );
+    assert.deepEqual(
+      cutChipOptions("dress")
+        .filter((chip) => chip.field === "cutLength")
+        .map((chip) => chip.label),
+      ["Cropped", "Regular length", "Long"],
+    );
+    assert.deepEqual(
+      cutChipOptions("dress", { wardrobe: "mens" })
+        .filter((chip) => chip.field === "cutLength")
+        .map((chip) => chip.label),
+      ["Cropped", "Regular length", "Long"],
+    );
+    assert.deepEqual(
+      cutChipOptions("bottom", { wardrobe: "both", subtype: "midi skirt" })
+        .filter((chip) => chip.field === "cutLength")
+        .map((chip) => chip.label),
+      ["Mini", "Midi", "Maxi"],
+    );
+    assert.equal(
+      cutChipOptions("bottom", { wardrobe: "mens", subtype: "midi skirt" }).some((chip) => chip.field === "cutLength"),
+      false,
+    );
+    assert.equal(
+      cutChipOptions("bottom", { wardrobe: "womens", subtype: "trousers" }).some((chip) => chip.field === "cutLength"),
+      false,
+    );
+    assert.deepEqual(cutLabels({ category: "dress", cutLength: "regular" }, { wardrobe: "womens" }), ["Midi"]);
+    assert.deepEqual(cutLabels({ category: "dress", cutLength: "cropped" }, { wardrobe: "both" }), ["Mini"]);
+    assert.deepEqual(cutLabels({ category: "dress", cutLength: "long" }, { wardrobe: "womens" }), ["Maxi"]);
+    assert.deepEqual(cutLabels({ category: "dress", cutLength: "regular" }), ["Regular length"]);
+    assert.deepEqual(cutLabels({ category: "bottom", subtype: "skirt", cutLength: "long" }, { wardrobe: "womens" }), [
+      "Maxi",
+    ]);
+    assert.deepEqual(cutLabels({ category: "top", cutLength: "cropped" }, { wardrobe: "womens" }), ["Cropped"]);
   });
 
   it("labels are plain English with no numbers", () => {

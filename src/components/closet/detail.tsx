@@ -57,6 +57,7 @@ import { guessTuck } from "@/lib/tuck";
 import { fetchCloudBlob } from "@/lib/cloud/blobs";
 import { noteSheetRender } from "@/lib/sheet-profile";
 import { useCloset } from "@/lib/store";
+import { useCurrentWardrobeMode } from "@/lib/wardrobe-mode";
 import { bindClosetPiece } from "@/lib/stylist-page";
 import { useImageSrc } from "@/lib/use-image";
 import { cn, todayISO } from "@/lib/utils";
@@ -173,6 +174,7 @@ export function GarmentDetailSheet({
   closeOnEscape?: boolean;
 }) {
   noteSheetRender("sheet");
+  const wardrobe = useCurrentWardrobeMode();
   const [noOutfit, setNoOutfit] = useState(false);
   const wearToday = useCloset((s) => s.wearToday);
   const removeGarment = useCloset((s) => s.removeGarment);
@@ -697,7 +699,11 @@ export function GarmentDetailSheet({
                   ["knitWeight", "Knit"],
                 ] as const
               ).map(([field, title]) => {
-                const chips = cutChipOptions(garment.category).filter((c) => c.field === field);
+                const chips = cutChipOptions(garment.category, {
+                  wardrobe,
+                  subtype: garment.subtype,
+                  name: garment.name,
+                }).filter((c) => c.field === field);
                 if (!chips.length) return null;
                 return (
                   <div key={field} className="mt-2">

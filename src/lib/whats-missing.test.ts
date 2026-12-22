@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { rackNotes } from "./gaps.ts";
+import { rackNotes, WOMENSWEAR_GAP_TITLES, womenswearGaps } from "./gaps.ts";
 import type { Garment } from "./types.ts";
 import { todayISO } from "./utils.ts";
 import {
@@ -613,6 +613,8 @@ describe("whatsMissing", () => {
 
     const view = whatsMissing(closet);
     assert.deepEqual(view, FIXTURE_VIEW);
+    assert.deepEqual(whatsMissing(closet, { wardrobe: "mens" }), view);
+    assert.deepEqual(whatsMissingShell(closet, { wardrobe: "mens" }), shell);
     assert.deepEqual(
       shell.items.map((item) => ({ title: item.title, body: item.body, worksWith: item.worksWith })),
       view.items.map((item) => ({ title: item.title, body: item.body, worksWith: item.worksWith })),
@@ -625,6 +627,94 @@ describe("whatsMissing", () => {
     assert.ok(thinMs < 50, `no-leather shell ${thinMs.toFixed(1)}ms`);
     assert.equal(thinShell.show, true);
     assert.ok(thinShell.items.length >= 3);
+
+    whatsMissingShell(closet, { wardrobe: "womens" });
+    const womensTimes: number[] = [];
+    let womensShell = whatsMissingShell(closet, { wardrobe: "womens" });
+    for (let i = 0; i < 5; i++) {
+      const t0 = performance.now();
+      womensShell = whatsMissingShell(closet, { wardrobe: "womens" });
+      womensTimes.push(performance.now() - t0);
+    }
+    const womensMs = Math.max(...womensTimes);
+    assert.ok(womensMs < 10, `womens shell ${womensMs.toFixed(1)}ms`);
+    for (const item of womensShell.items) {
+      assert.equal(WOMENSWEAR_GAP_TITLES.includes(item.title as (typeof WOMENSWEAR_GAP_TITLES)[number]), true, item.title);
+      assert.equal(item.title === "White oxford" || item.title === "Khaki chino", false);
+      assert.equal(item.unlocks, 0);
+    }
+    const bothTimes: number[] = [];
+    for (let i = 0; i < 5; i++) {
+      const t0 = performance.now();
+      whatsMissingShell(closet, { wardrobe: "both" });
+      bothTimes.push(performance.now() - t0);
+    }
+    assert.ok(Math.max(...bothTimes) < 10, `both shell ${Math.max(...bothTimes).toFixed(1)}ms`);
+  });
+
+  it("womens gaps stay on the womenswear list and both merges under the cap", () => {
+    const six = oxfordSix();
+    const hidden = whatsMissing(six.slice(0, 5), { wardrobe: "womens" });
+    assert.equal(hidden.show, false);
+
+    const womens = whatsMissing(six, { wardrobe: "womens" });
+    assert.equal(womens.show, true);
+    assert.ok(womens.items.length <= WHATS_MISSING_MAX_ITEMS);
+    assert.deepEqual(
+      womens.items.map((item) => item.title),
+      ["White blouse or shirt", "Midi dress", "Neutral trench or jacket"],
+    );
+    for (const item of womens.items) {
+      assert.equal(item.title === "White oxford" || item.title === "Khaki chino", false);
+      assert.equal(WOMENSWEAR_GAP_TITLES.includes(item.title as (typeof WOMENSWEAR_GAP_TITLES)[number]), true);
+    }
+    assertCopy(womens);
+    const withJacket = [
+      ...six,
+      piece({ id: "tr", name: "Beige trench", category: "outerwear", subtype: "trench", colors: ["beige"] }),
+    ];
+    const dressed = whatsMissing(withJacket, { wardrobe: "womens" });
+    const midi = dressed.items.find((item) => item.title === "Midi dress");
+    assert.ok(midi, dressed.items.map((item) => item.title).join(","));
+    assert.ok(midi.unlocks >= 1, `midi dress unlocks ${midi.unlocks}`);
+
+    const both = whatsMissingShell(six, { wardrobe: "both" });
+    assert.deepEqual(
+      both.items.map((item) => item.title),
+      ["White oxford", "Linen camp shirt", "White blouse or shirt", "Midi dress"],
+    );
+    assert.equal(both.items.length, WHATS_MISSING_MAX_ITEMS);
+
+    const full = [
+      piece({ id: "bl", name: "Navy blouse", category: "top", subtype: "blouse", colors: ["navy"] }),
+      piece({ id: "sk", name: "Black mini skirt", category: "bottom", subtype: "mini skirt", colors: ["black"] }),
+      piece({ id: "sn", name: "White sneakers", category: "footwear", subtype: "sneaker", colors: ["white"] }),
+      piece({ id: "md", name: "Black mini dress", category: "dress", subtype: "mini dress", colors: ["black"] }),
+      piece({ id: "k1", name: "Grey knit", category: "top", subtype: "knit", colors: ["grey"] }),
+      piece({ id: "k2", name: "Olive knit", category: "top", subtype: "knit", colors: ["olive"] }),
+    ];
+    const capped = whatsMissingShell(full, { wardrobe: "womens" });
+    assert.deepEqual(
+      capped.items.map((item) => item.title),
+      WOMENSWEAR_GAP_TITLES.slice(0, WHATS_MISSING_MAX_ITEMS),
+    );
+    assert.deepEqual(
+      womenswearGaps(full).map((note) => note.title),
+      [...WOMENSWEAR_GAP_TITLES],
+    );
+    const flatsCloset = [
+      piece({ id: "md2", name: "Black mini dress", category: "dress", subtype: "mini dress", colors: ["black"] }),
+      piece({ id: "sn2", name: "White sneakers", category: "footwear", subtype: "sneaker", colors: ["white"] }),
+      piece({ id: "tr2", name: "Beige trench", category: "outerwear", subtype: "trench", colors: ["beige"] }),
+      piece({ id: "bl2", name: "Navy blouse", category: "top", subtype: "blouse", colors: ["navy"] }),
+      piece({ id: "k5", name: "Grey knit", category: "top", subtype: "knit", colors: ["grey"] }),
+      piece({ id: "k6", name: "Olive knit", category: "top", subtype: "knit", colors: ["olive"] }),
+    ];
+    const flats = whatsMissing(flatsCloset, { wardrobe: "womens" }).items.find(
+      (item) => item.title === "Classic flats or loafers",
+    );
+    assert.ok(flats);
+    assert.ok(flats.unlocks >= 1, `flats unlocks ${flats.unlocks}`);
   });
 });
 

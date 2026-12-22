@@ -22,7 +22,7 @@ export function WhatsMissing({ garments, hydrated }: { garments: Garment[]; hydr
   useEffect(() => {
     setFilled(null);
     if (!hydrated || !shell.show) return;
-    const fill = beginUnlockFill(shell, garments);
+    const fill = beginUnlockFill(shell, garments, wardrobe);
     if (!fill) return;
     let cancelled = false;
     let cancelSchedule = () => {};
@@ -40,7 +40,7 @@ export function WhatsMissing({ garments, hydrated }: { garments: Garment[]; hydr
       cancelled = true;
       cancelSchedule();
     };
-  }, [garments, hydrated, shell]);
+  }, [garments, hydrated, shell, wardrobe]);
 
   if (!hydrated || !shell.show) return null;
   const view = filled ?? shell;

@@ -179,7 +179,7 @@ describe("womenswear outfits", () => {
     assert.equal(rackCanDress(closet, "womens"), true);
     const pack = readFileSync(new URL("../components/trip/pack-page.tsx", import.meta.url), "utf8");
     assert.match(pack, /rackCanDress\(pool, womenswearOn\(wardrobe\) \? wardrobe : undefined\)/);
-    assert.match(pack, /Add a dress or jumpsuit and shoes to plan a trip\./);
+    assert.match(pack, /Add a dress or jumpsuit — or a top and bottom — plus shoes to plan a trip\./);
     assert.match(pack, /Add at least a top, a bottom and shoes to plan a trip\./);
     const suggest = todaySuggestions(
       { garments: closet, journal: [], drop: null, taste: emptyTaste() },
