@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Camera, Images, Link2, Loader2 } from "lucide-react";
+import { BoughtPhoto } from "@/components/buy-check/bought-photo";
 import { GroupReview } from "@/components/add/group-review";
 import { HangtagSource } from "@/components/add/hangtag-source";
 import { UniformPhoto } from "@/components/closet/gimg";
@@ -1743,6 +1744,7 @@ export function Studio() {
 
   return (
     <div className="space-y-8">
+      <BoughtPhoto onAdd={takeCameraShot} />
       <label className="flex items-center gap-3 text-sm text-ink" data-clean-up-toggle>
         <input
           type="checkbox"

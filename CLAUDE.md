@@ -4,7 +4,7 @@ Personal wardrobe app (TanStack Start + React 19, Zustand store persisted as `cl
 
 ## Routes
 
-- `/` Today, `/closet`, `/add`, `/lookbook`, `/pack` are the pages.
+- `/` Today, `/closet`, `/add`, `/lookbook`, `/pack`, `/buy-check` are the pages.
 - `/outfits` redirects to `/lookbook` on purpose: the Outfits room was folded into the Lookbook in
   "Five rooms. Tap a look." (1d3ab5b, Sep 12 2026). Keep the redirect; old links still land.
 - `/stylist` has no page of its own on purpose: it opens the stylist dock's panel and steps back to
@@ -388,5 +388,13 @@ Personal wardrobe app (TanStack Start + React 19, Zustand store persisted as `cl
   names a different user and the rack has real pieces, so a shared laptop cannot push the
   previous owner's closet. Empty-closet onboarding is `onboarding-card.tsx`. Feedback is
   `sendFeedback`: structured log, optional `FEEDBACK_WEBHOOK_URL`, no table, no rating.
+- should-i-buy-this (Dec 22 2026): Snap Check at `/buy-check`. Closet header "Should I buy this?"
+  opens it; bottom nav stays 4, top bar stays 5. Photo read uses existing `tagGarment` /
+  `classifyScan` (one retry, picker on 2+ boxes, manual fallback). Candidate id prefix
+  `buy-check:` lives in memory only. Overlap is slot + kind + colour family; outfits are
+  `looksForHero` filtered to `ruleFails` empty, first 3, never padded. Verdict ties to
+  `whatsMissingShell`. Check never writes `closet.v6`, `closet_meta`, or closet garment keys.
+  "I bought it — add to Closet" stages `idb:pending:buy-check` and Studio's `BoughtPhoto`
+  waits for "Add this piece" because `takeCameraShot` saves at once.
 
 Follow-ups (logged, not fixed): season.ts / outfit-check XC-SEA-3 shows "A summer piece in fall." for a summer piece checked in winter (bench row 16, mules in winter); in winter it should read "A summer piece in winter."
