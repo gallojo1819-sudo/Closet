@@ -1,18 +1,22 @@
 /**
- * What's Missing: the Closet page's gap list. Pure and deterministic. Reads rackNotes,
- * drops the idle-wear nudge and the even-rack note, and counts legal outfits a
- * hypothetical missing piece would complete with pieces already owned. No storage,
- * no fetch, no model. The rule check is called with occasion and pool only.
+ * What's Missing: the Closet page's gap list. Pure and deterministic. Menswear
+ * reads rackNotes. Womenswear reads womenswearGaps. Both merges the two lists.
+ * Drops the idle-wear nudge and the even-rack note, and counts legal outfits a
+ * hypothetical missing piece would complete with pieces already owned. A
+ * one-piece counts as dress plus shoes, with an optional outer, only in womens
+ * and both. No storage, no fetch, no model.
  *
  * The shell (titles, bodies, works-with) is cheap. Unlock counts walk the same
  * capped look grid as before and are filled after first paint on the Closet page.
  */
-import { rackNotes, type RackNote } from "./gaps.ts";
+import { rackNotes, womenswearGaps, type RackNote } from "./gaps.ts";
 import { readPool } from "./garment-read.ts";
+import { isOnePiece } from "./one-piece.ts";
 import { lookFitsOccasion } from "./occasion-gate.ts";
 import { ruleFails } from "./stylist/legal.ts";
 import { slotOf } from "./style.ts";
 import type { Garment, Occasion } from "./types.ts";
+import type { WardrobeMode } from "./wardrobe-mode.ts";
 
 export const WHATS_MISSING_MIN_PIECES = 6;
 export const WHATS_MISSING_MAX_ITEMS = 4;
@@ -68,11 +72,34 @@ function colorFromTitle(title: string): string[] {
   return [];
 }
 
-function slotForTitle(title: string): "top" | "bottom" | "footwear" {
+type GapSlot = "top" | "bottom" | "footwear" | "outerwear" | "dress";
+
+function slotForTitle(title: string): GapSlot {
   const t = title.toLowerCase();
-  if (t.includes("loafer")) return "footwear";
-  if (t.includes("chino")) return "bottom";
+  if (/\b(dress(?:es)?|jumpsuits?|rompers?)\b/.test(t)) return "dress";
+  if (/\b(blazers?|trench(?:es)?|jackets?|coats?)\b/.test(t)) return "outerwear";
+  if (/\b(loafers?|flats?|heels?|sandals?|boots?)\b/.test(t)) return "footwear";
+  if (/\b(chinos?|trousers?|skirts?|pants?)\b/.test(t)) return "bottom";
   return "top";
+}
+
+function categoryFor(slot: GapSlot): Garment["category"] {
+  switch (slot) {
+    case "top":
+      return "top";
+    case "bottom":
+      return "bottom";
+    case "footwear":
+      return "footwear";
+    case "outerwear":
+      return "outerwear";
+    case "dress":
+      return "dress";
+    default: {
+      const neverSlot: never = slot;
+      return neverSlot;
+    }
+  }
 }
 
 function occasionForTitle(title: string): Occasion {
@@ -87,7 +114,7 @@ function hypotheticalPiece(title: string): Garment {
   return {
     id: `whats-missing:${title}`,
     name: title,
-    category: slot,
+    category: categoryFor(slot),
     subtype: title,
     colors: colorFromTitle(title),
     material: linen ? "linen" : loafer ? "leather" : "cotton",
@@ -111,9 +138,15 @@ function byId(a: Garment, b: Garment): number {
   return a.id.localeCompare(b.id);
 }
 
-function takeSlot(pieces: Garment[], slot: "top" | "bottom" | "footwear" | "outerwear", cap: number): Garment[] {
+function takeSlot(
+  pieces: Garment[],
+  slot: "top" | "bottom" | "footwear" | "outerwear",
+  cap: number,
+  wardrobe?: "womens" | "both",
+): Garment[] {
   const hits: Garment[] = [];
   for (const g of pieces) {
+    if (slot === "top" && wardrobe && isOnePiece(g)) continue;
     const s = slotOf(g);
     if (slot === "top") {
       if (s === "top" || s === "dress") hits.push(g);
@@ -125,6 +158,12 @@ function takeSlot(pieces: Garment[], slot: "top" | "bottom" | "footwear" | "oute
   return hits.slice(0, cap);
 }
 
+function takeOnes(pieces: Garment[], cap: number): Garment[] {
+  const hits = pieces.filter((g) => isOnePiece(g));
+  hits.sort(byId);
+  return hits.slice(0, cap);
+}
+
 function lookKey(pieces: Garment[]): string {
   return pieces
     .map((g) => g.id)
@@ -132,10 +171,12 @@ function lookKey(pieces: Garment[]): string {
     .join("|");
 }
 
-function fillsSlot(look: Garment[], hyp: Garment, slot: "top" | "bottom" | "footwear"): boolean {
+function fillsSlot(look: Garment[], hyp: Garment, slot: GapSlot): boolean {
   if (!look.some((g) => g.id === hyp.id)) return false;
+  if (slot === "dress") return isOnePiece(hyp);
   const s = slotOf(hyp);
   if (slot === "top") return s === "top" || s === "dress";
+  if (slot === "outerwear") return s === "outerwear";
   return s === slot;
 }
 
@@ -147,38 +188,57 @@ function unlockLineOf(n: number): string | null {
 
 type CountJob = {
   hyp: Garment;
-  slot: "top" | "bottom" | "footwear";
+  slot: GapSlot;
+  wardrobe?: "womens" | "both";
   occasion: Occasion;
   pool: Garment[];
   tops: Garment[];
   bottoms: Garment[];
   shoes: Garment[];
   outers: Garment[];
+  ones: Garment[];
   ti: number;
   bi: number;
   si: number;
   oi: number;
+  oni: number;
+  onePhase: boolean;
   seen: Set<string>;
   n: number;
   done: boolean;
 };
 
-function startCount(title: string, owned: Garment[]): CountJob {
+function womensMode(mode?: WardrobeMode | null): "womens" | "both" | undefined {
+  return mode === "womens" || mode === "both" ? mode : undefined;
+}
+
+function startCount(title: string, owned: Garment[], wardrobe?: "womens" | "both"): CountJob {
   const hyp = hypotheticalPiece(title);
   const slot = slotForTitle(title);
+  const ones = !wardrobe
+    ? []
+    : slot === "dress"
+      ? [hyp]
+      : slot === "footwear" || slot === "outerwear"
+        ? takeOnes(owned, SLOT_CAP)
+        : [];
   return {
     hyp,
     slot,
+    wardrobe,
     occasion: occasionForTitle(title),
     pool: [...owned, hyp],
-    tops: slot === "top" ? [hyp] : takeSlot(owned, "top", SLOT_CAP),
-    bottoms: slot === "bottom" ? [hyp] : takeSlot(owned, "bottom", SLOT_CAP),
-    shoes: slot === "footwear" ? [hyp] : takeSlot(owned, "footwear", SLOT_CAP),
-    outers: takeSlot(owned, "outerwear", OUTER_CAP),
+    tops: slot === "top" ? [hyp] : slot === "dress" ? [] : takeSlot(owned, "top", SLOT_CAP, wardrobe),
+    bottoms: slot === "bottom" ? [hyp] : slot === "dress" ? [] : takeSlot(owned, "bottom", SLOT_CAP, wardrobe),
+    shoes: slot === "footwear" ? [hyp] : takeSlot(owned, "footwear", SLOT_CAP, wardrobe),
+    outers: slot === "outerwear" ? [hyp] : takeSlot(owned, "outerwear", OUTER_CAP, wardrobe),
+    ones,
     ti: 0,
     bi: 0,
     si: 0,
     oi: -1,
+    oni: 0,
+    onePhase: false,
     seen: new Set<string>(),
     n: 0,
     done: false,
@@ -191,14 +251,35 @@ function consider(job: CountJob, look: Garment[]): void {
   if (job.seen.has(key)) return;
   job.seen.add(key);
   const view = readPool(look);
+  if (job.wardrobe) {
+    const gate = { wideWeekdayTops: true as const, wardrobe: job.wardrobe };
+    if (!lookFitsOccasion(view, job.occasion, job.pool, undefined, gate)) return;
+    if (ruleFails(look, { occasion: job.occasion, pool: job.pool, wardrobe: job.wardrobe }).length === 0) job.n += 1;
+    return;
+  }
   if (!lookFitsOccasion(view, job.occasion, job.pool, undefined, { wideWeekdayTops: true })) return;
   if (ruleFails(look, { occasion: job.occasion, pool: job.pool }).length === 0) job.n += 1;
 }
 
+function finishCore(job: CountJob): void {
+  if (job.ones.length > 0 && job.shoes.length > 0) {
+    job.onePhase = true;
+    job.oni = 0;
+    job.si = 0;
+    job.oi = -1;
+    return;
+  }
+  job.done = true;
+}
+
 function advanceLook(job: CountJob): void {
   if (job.done) return;
+  if (job.onePhase) {
+    advanceOne(job);
+    return;
+  }
   if (job.ti >= job.tops.length || job.bottoms.length === 0 || job.shoes.length === 0) {
-    job.done = true;
+    finishCore(job);
     return;
   }
   const top = job.tops[job.ti]!;
@@ -215,6 +296,33 @@ function advanceLook(job: CountJob): void {
   if (job.oi >= job.outers.length) stepCursor(job);
 }
 
+function advanceOne(job: CountJob): void {
+  if (job.oni >= job.ones.length || job.shoes.length === 0) {
+    job.done = true;
+    return;
+  }
+  const one = job.ones[job.oni]!;
+  const shoe = job.shoes[job.si]!;
+  if (job.oi < 0) {
+    consider(job, [one, shoe]);
+    job.oi = 0;
+    if (job.outers.length === 0) stepOne(job);
+    return;
+  }
+  consider(job, [one, shoe, job.outers[job.oi]!]);
+  job.oi += 1;
+  if (job.oi >= job.outers.length) stepOne(job);
+}
+
+function stepOne(job: CountJob): void {
+  job.oi = -1;
+  job.si += 1;
+  if (job.si < job.shoes.length) return;
+  job.si = 0;
+  job.oni += 1;
+  if (job.oni >= job.ones.length) job.done = true;
+}
+
 function stepCursor(job: CountJob): void {
   job.oi = -1;
   job.si += 1;
@@ -224,16 +332,31 @@ function stepCursor(job: CountJob): void {
   if (job.bi < job.bottoms.length) return;
   job.bi = 0;
   job.ti += 1;
-  if (job.ti >= job.tops.length) job.done = true;
+  if (job.ti >= job.tops.length) finishCore(job);
 }
 
 function summaryOf(count: number): string {
   return count === 1 ? "1 gap" : `${count} gaps`;
 }
 
-function shellItems(garments: Garment[]): { owned: Garment[]; items: MissingItem[] } | null {
+function gapNotes(garments: Garment[], wardrobe?: WardrobeMode): RackNote[] {
+  if (wardrobe === "womens") return womenswearGaps(garments);
+  if (wardrobe === "both") {
+    const seen = new Set<string>();
+    const out: RackNote[] = [];
+    for (const note of [...rackNotes(garments), ...womenswearGaps(garments)]) {
+      if (SKIP_TITLES.has(note.title) || seen.has(note.title)) continue;
+      seen.add(note.title);
+      out.push(note);
+    }
+    return out;
+  }
+  return rackNotes(garments).filter((n) => !SKIP_TITLES.has(n.title));
+}
+
+function shellItems(garments: Garment[], wardrobe?: WardrobeMode): { owned: Garment[]; items: MissingItem[] } | null {
   if (realPieceCount(garments) < WHATS_MISSING_MIN_PIECES) return null;
-  const notes = rackNotes(garments).filter((n) => !SKIP_TITLES.has(n.title));
+  const notes = gapNotes(garments, wardrobe);
   if (!notes.length) return null;
   const owned = realPieces(garments);
   const ownedNames = new Set(owned.map((g) => g.name));
@@ -259,9 +382,8 @@ function viewOf(items: MissingItem[]): WhatsMissingView {
  * Cheap Closet-page view: same titles, bodies, works-with, order and hidden
  * states as `whatsMissing`, with unlocks left at 0 so first paint stays light.
  */
-export function whatsMissingShell(garments: Garment[], opts?: { today?: string; wardrobe?: "mens" | "womens" | "both" }): WhatsMissingView {
-  void opts;
-  const built = shellItems(garments);
+export function whatsMissingShell(garments: Garment[], opts?: { today?: string; wardrobe?: WardrobeMode }): WhatsMissingView {
+  const built = shellItems(garments, opts?.wardrobe);
   if (!built) return HIDDEN;
   return viewOf(built.items);
 }
@@ -271,18 +393,21 @@ export type UnlockFill = {
   items: MissingItem[];
   index: number;
   job: CountJob | null;
+  wardrobe?: "womens" | "both";
 };
 
 /** Start filling unlock counts for a shell view. */
-export function beginUnlockFill(shell: WhatsMissingView, garments: Garment[]): UnlockFill | null {
+export function beginUnlockFill(shell: WhatsMissingView, garments: Garment[], wardrobe?: WardrobeMode): UnlockFill | null {
   if (!shell.show) return null;
   const owned = realPieces(garments);
+  const mode = womensMode(wardrobe);
   const items = shell.items.map((item) => ({ ...item, worksWith: [...item.worksWith] }));
   return {
     owned,
     items,
     index: 0,
-    job: items[0] ? startCount(items[0].title, owned) : null,
+    job: items[0] ? startCount(items[0].title, owned, mode) : null,
+    wardrobe: mode,
   };
 }
 
@@ -300,7 +425,7 @@ function applyCount(fill: UnlockFill): void {
 export function stepUnlockFill(fill: UnlockFill, budgetMs = 8): WhatsMissingView | null {
   const started = performance.now();
   while (fill.index < fill.items.length) {
-    if (!fill.job) fill.job = startCount(fill.items[fill.index]!.title, fill.owned);
+    if (!fill.job) fill.job = startCount(fill.items[fill.index]!.title, fill.owned, fill.wardrobe);
     while (!fill.job.done) {
       advanceLook(fill.job);
       if (performance.now() - started >= budgetMs) return null;
@@ -312,11 +437,11 @@ export function stepUnlockFill(fill: UnlockFill, budgetMs = 8): WhatsMissingView
   return viewOf(fill.items);
 }
 
-function fillUnlocks(shell: WhatsMissingView, garments: Garment[]): WhatsMissingView {
-  const fill = beginUnlockFill(shell, garments);
+function fillUnlocks(shell: WhatsMissingView, garments: Garment[], wardrobe?: WardrobeMode): WhatsMissingView {
+  const fill = beginUnlockFill(shell, garments, wardrobe);
   if (!fill) return shell;
   while (fill.index < fill.items.length) {
-    if (!fill.job) fill.job = startCount(fill.items[fill.index]!.title, fill.owned);
+    if (!fill.job) fill.job = startCount(fill.items[fill.index]!.title, fill.owned, fill.wardrobe);
     while (!fill.job.done) advanceLook(fill.job);
     applyCount(fill);
     fill.index += 1;
@@ -327,9 +452,9 @@ function fillUnlocks(shell: WhatsMissingView, garments: Garment[]): WhatsMissing
 
 /**
  * Closet-page gap view. Hidden under 6 real pieces and when no real gap remains.
- * `opts.today` is accepted so idle logic can stay clock-free later; unused today
- * because sitting notes are dropped and rackNotes is left unchanged.
+ * Absent or "mens" reads rackNotes. "womens" reads womenswearGaps. "both" merges
+ * them and keeps the cap of 4. `opts.today` stays unused: sitting notes are dropped.
  */
-export function whatsMissing(garments: Garment[], opts?: { today?: string; wardrobe?: "mens" | "womens" | "both" }): WhatsMissingView {
-  return fillUnlocks(whatsMissingShell(garments, opts), garments);
+export function whatsMissing(garments: Garment[], opts?: { today?: string; wardrobe?: WardrobeMode }): WhatsMissingView {
+  return fillUnlocks(whatsMissingShell(garments, opts), garments, opts?.wardrobe);
 }

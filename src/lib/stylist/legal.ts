@@ -13,6 +13,10 @@
  * are dropped in a fixed order, colour and texture preferences first, then proportion; season,
  * weather, occasion, slot and clash checks are never relaxed. A caller passes the rules it has
  * relaxed in `ctx.relax` and reports them.
+ *
+ * Womenswear and both add W-SHOE-COLD, W-SHOE-WET and W-PROP-1, and only on a
+ * look that holds a one-piece, a skirt, or womenswear footwear. Absent or "mens"
+ * never calls those rules.
  */
 import { harmony } from "../color.ts";
 import { readPool } from "../garment-read.ts";
@@ -20,6 +24,7 @@ import { lookFitsOccasion } from "../occasion-gate.ts";
 import { dressOuterTempF, isStyleFamily, lookFitsFamily } from "../style-family.ts";
 import { EXPERIMENT_SOFT_IDS, isCrossLaneMix } from "../experiment-mix.ts";
 import { coreCountOk, coreSlotsOk, onePieceCore, womenswearOn } from "../one-piece.ts";
+import { womenswearRuleIds } from "../womenswear-rules.ts";
 import { clashes, occasionFails, sameScaleChecks, seasonFails, slotOf, trendFails } from "../style.ts";
 import type { Garment, Occasion, Season } from "../types.ts";
 import type { House } from "../houses.ts";
@@ -297,6 +302,9 @@ export function ruleHits(pieces: Garment[], ctx: RuleCtx): RuleHits {
   }
   if (!family) for (const id of occasionFails(view, occasion as Occasion, f)) pushHard(id);
   for (const id of seasonFails(view, season, f, ctx.pool, ctx.conditions?.highF)) pushHard(id);
+  if (womenswearOn(ctx.wardrobe)) {
+    for (const id of womenswearRuleIds(view, ctx)) pushHard(id);
+  }
   if (sameScaleChecks(view)) pushSoft("PATTERN-SCALE");
   if (harmony(view, { ...(family ? {} : { occasion: occasion as Occasion }), ...(f !== undefined ? { f } : {}) }) < 0) {
     pushSoft("COLOR-HARMONY");

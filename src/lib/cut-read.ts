@@ -132,6 +132,27 @@ const LENGTH_LABEL: Record<CutLength, string> = {
   regular: "Regular length",
   long: "Long",
 };
+const HEM_LABEL: Record<CutLength, string> = {
+  cropped: "Mini",
+  regular: "Midi",
+  long: "Maxi",
+};
+
+function hemWordsOn(wardrobe: string | null | undefined): boolean {
+  return wardrobe === "womens" || wardrobe === "both";
+}
+
+/** Dresses, and skirts, say Mini / Midi / Maxi in womenswear and both. Stored values stay cropped / regular / long. */
+function showHemWords(
+  g: { category?: string; subtype?: string; name?: string },
+  wardrobe?: string | null,
+): boolean {
+  if (!hemWordsOn(wardrobe)) return false;
+  const cat = String(g.category ?? "");
+  if (cat === "dress") return true;
+  if (cat !== "bottom") return false;
+  return /\bskirts?\b/i.test(`${g.subtype ?? ""} ${g.name ?? ""}`);
+}
 const FIT_LABEL: Record<CutFit, string> = {
   fitted: "Fitted",
   regular: "Regular cut",
@@ -153,11 +174,16 @@ const WEIGHT_LABEL: Record<KnitWeight, string> = {
 export type CutChip = { field: CutField; value: string; label: string };
 
 /** Applicable chip options for the sheet, in plain English. */
-export function cutChipOptions(category: string | undefined): CutChip[] {
+export function cutChipOptions(
+  category: string | undefined,
+  opts?: { wardrobe?: string | null; subtype?: string; name?: string },
+): CutChip[] {
   const cat = String(category ?? "");
   const out: CutChip[] = [];
-  if (LENGTH_CATS.has(cat)) {
-    for (const value of CUT_LENGTHS) out.push({ field: "cutLength", value, label: LENGTH_LABEL[value] });
+  const hem = showHemWords({ category: cat, subtype: opts?.subtype, name: opts?.name }, opts?.wardrobe);
+  if (LENGTH_CATS.has(cat) || hem) {
+    const labels = hem ? HEM_LABEL : LENGTH_LABEL;
+    for (const value of CUT_LENGTHS) out.push({ field: "cutLength", value, label: labels[value] });
   }
   if (FIT_CATS.has(cat)) {
     for (const value of CUT_FITS) out.push({ field: "cutFit", value, label: FIT_LABEL[value] });
@@ -172,13 +198,13 @@ export function cutChipOptions(category: string | undefined): CutChip[] {
 }
 
 /** Labels for the values currently stored. Empty when nothing is stored. */
-export function cutLabels(g: CutPiece): string[] {
+export function cutLabels(g: CutPiece, opts?: { wardrobe?: string | null }): string[] {
   const labels: string[] = [];
   const length = oneOf(g.cutLength, CUT_LENGTHS);
   const cut = oneOf(g.cutFit, CUT_FITS);
   const leg = oneOf(g.legCut, LEG_CUTS);
   const weight = oneOf(g.knitWeight, KNIT_WEIGHTS);
-  if (length) labels.push(LENGTH_LABEL[length]);
+  if (length) labels.push((showHemWords(g, opts?.wardrobe) ? HEM_LABEL : LENGTH_LABEL)[length]);
   if (cut) labels.push(FIT_LABEL[cut]);
   if (leg) labels.push(LEG_LABEL[leg]);
   if (weight) labels.push(WEIGHT_LABEL[weight]);

@@ -1,4 +1,5 @@
 import { canonicalize, type PaletteColor } from "./color.ts";
+import { isOnePiece } from "./one-piece.ts";
 import { daysIdle, housesOf, slotOf } from "./style.ts";
 import type { Garment } from "./types.ts";
 
@@ -255,6 +256,159 @@ export function rackNotes(garments: Garment[]): RackNote[] {
 
   if (!notes.length) return [EVEN];
   return notes.slice(0, 6);
+}
+
+/** What's Missing titles for a womenswear closet, in this order. rackNotes is unchanged. */
+export const WOMENSWEAR_GAP_TITLES = [
+  "White blouse or shirt",
+  "Tailored blazer",
+  "Classic flats or loafers",
+  "Midi dress",
+  "Tailored trousers",
+  "Neutral trench or jacket",
+] as const;
+
+const NEUTRAL_WORD =
+  /\b(neutral|beige|camel|tan|cream|ivory|black|grey|gray|navy|brown|olive|khaki|stone|sand)\b/;
+
+function byId(a: Garment, b: Garment): number {
+  return a.id.localeCompare(b.id);
+}
+
+function isBlouseOrShirt(g: Garment): boolean {
+  const b = blobOf(g);
+  if (/\b(t-?shirts?|tees?|sweatshirts?|hoodies?)\b/.test(b)) return false;
+  return /\b(blouses?|shirts?|oxfords?|button[- ]?downs?|camisoles?|camis?)\b/.test(b);
+}
+
+function isWhitePiece(g: Garment): boolean {
+  return hasColor(g, "white", "ivory");
+}
+
+function isSkirtPiece(g: Garment): boolean {
+  return /\bskirts?\b/.test(blobOf(g));
+}
+
+function isTailoredTrouserPiece(g: Garment): boolean {
+  const b = blobOf(g);
+  if (/\b(jeans?|denim|chinos?|cords?|corduroy|sweatpants?|joggers?|skirts?|shorts?)\b/.test(b)) return false;
+  return /\b(trousers?|slacks|dress pants?)\b/.test(b);
+}
+
+function isBlazerPiece(g: Garment): boolean {
+  return /\b(blazers?|sport coats?)\b/.test(blobOf(g));
+}
+
+function isClassicShoe(g: Garment): boolean {
+  const b = blobOf(g);
+  if (/\bsandals?\b/.test(b)) return false;
+  return /\b(loafers?|ballet flats?|flats?)\b/.test(b);
+}
+
+function isMidiDress(g: Garment): boolean {
+  const b = blobOf(g);
+  return /\bmidi\b/.test(b) && /\bdress(?:es)?\b/.test(b);
+}
+
+function isNeutralOuter(g: Garment): boolean {
+  const b = `${blobOf(g)} ${g.colors.join(" ")}`.toLowerCase();
+  if (/\b(blazers?|sport coats?)\b/.test(b)) return false;
+  if (/\btrench(?:es| coat)?\b/.test(b)) return true;
+  if (!/\b(jackets?|coats?)\b/.test(b)) return false;
+  if (NEUTRAL_WORD.test(b)) return true;
+  return hasColor(g, "black", "navy", "grey", "cream", "ivory", "brown", "olive", "khaki", "tan");
+}
+
+/**
+ * Womenswear holes, in a fixed order, and only when a piece already owned would
+ * wear the missing one. No oxford, no chino, no shop, no score. rackNotes stays
+ * the menswear list.
+ */
+export function womenswearGaps(garments: Garment[]): RackNote[] {
+  const pool = his(garments);
+  if (!pool.length) return [];
+  const tops = pool.filter((g) => wearOf(g) === "top" && !isOnePiece(g)).sort(byId);
+  const bottoms = pool.filter((g) => wearOf(g) === "bottom").sort(byId);
+  const shoes = pool.filter((g) => wearOf(g) === "footwear").sort(byId);
+  const outers = pool.filter((g) => wearOf(g) === "outer").sort(byId);
+  const dresses = pool.filter((g) => isOnePiece(g)).sort(byId);
+  const skirts = bottoms.filter(isSkirtPiece);
+  const trousers = bottoms.filter(isTailoredTrouserPiece);
+  const blouses = tops.filter(isBlouseOrShirt);
+  const shoe = shoes[0];
+  const skirt = skirts[0];
+  const trouser = trousers[0];
+  const blouse = blouses[0];
+  const dress = dresses[0];
+  const notes: RackNote[] = [];
+
+  const blouseBottom = skirt ?? trouser;
+  if (blouses.filter(isWhitePiece).length === 0 && blouseBottom && shoe) {
+    notes.push({
+      title: "White blouse or shirt",
+      body: `A white blouse or shirt finishes the ${blouseBottom.name} with the ${shoe.name}.`,
+      finishes: [pair(blouseBottom, shoe)],
+    });
+  }
+
+  if (outers.filter(isBlazerPiece).length === 0) {
+    if (blouse && trouser) {
+      notes.push({
+        title: "Tailored blazer",
+        body: `A tailored blazer finishes the ${blouse.name} with the ${trouser.name}.`,
+        finishes: [pair(blouse, trouser)],
+      });
+    } else if (dress) {
+      notes.push({
+        title: "Tailored blazer",
+        body: `A tailored blazer finishes the ${dress.name}.`,
+        finishes: [dress.name],
+      });
+    }
+  }
+
+  const flatPartner = dress ?? skirt ?? trouser;
+  if (shoes.filter(isClassicShoe).length === 0 && flatPartner) {
+    notes.push({
+      title: "Classic flats or loafers",
+      body: `The ${flatPartner.name} wants classic flats or loafers.`,
+      finishes: [flatPartner.name],
+    });
+  }
+
+  if (dresses.filter(isMidiDress).length === 0 && shoe) {
+    notes.push({
+      title: "Midi dress",
+      body: `A midi dress finishes with the ${shoe.name}.`,
+      finishes: [shoe.name],
+    });
+  }
+
+  if (trousers.length === 0 && blouse && shoe) {
+    notes.push({
+      title: "Tailored trousers",
+      body: `Tailored trousers finish the ${blouse.name} with the ${shoe.name}.`,
+      finishes: [pair(blouse, shoe)],
+    });
+  }
+
+  if (outers.filter(isNeutralOuter).length === 0) {
+    if (dress) {
+      notes.push({
+        title: "Neutral trench or jacket",
+        body: `A neutral trench or jacket finishes the ${dress.name}.`,
+        finishes: [dress.name],
+      });
+    } else if (tops[0] && bottoms[0]) {
+      notes.push({
+        title: "Neutral trench or jacket",
+        body: `A neutral trench or jacket finishes the ${tops[0].name} with the ${bottoms[0].name}.`,
+        finishes: [pair(tops[0], bottoms[0])],
+      });
+    }
+  }
+
+  return notes;
 }
 
 /**

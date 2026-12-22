@@ -240,7 +240,7 @@ export function PackPage() {
         <h1 className="mt-2 font-editorial text-4xl tracking-tight">A trip from this closet.</h1>
         <p className="mt-4 text-ink-soft">
           {womenswearOn(wardrobe)
-            ? "Add a dress or jumpsuit and shoes to plan a trip."
+            ? "Add a dress or jumpsuit — or a top and bottom — plus shoes to plan a trip."
             : "Add at least a top, a bottom and shoes to plan a trip."}
         </p>
         <Link to="/add" className="mt-4 inline-flex h-11 items-center bg-accent px-4 text-sm text-paper">

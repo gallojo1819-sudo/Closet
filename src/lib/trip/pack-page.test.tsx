@@ -5,6 +5,7 @@ describe("pack page", () => {
   it("asks for a top, a bottom and shoes when the closet cannot dress", () => {
     const page = readFileSync(new URL("../../components/trip/pack-page.tsx", import.meta.url), "utf8");
     expect(page).toContain("Add at least a top, a bottom and shoes to plan a trip.");
+    expect(page).toContain("Add a dress or jumpsuit — or a top and bottom — plus shoes to plan a trip.");
     expect(page).toContain('to="/add"');
     expect(page).not.toMatch(/HOUSE_LABEL|score|rating|shop/i);
   });
