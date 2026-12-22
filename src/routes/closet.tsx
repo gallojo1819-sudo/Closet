@@ -589,6 +589,12 @@ function ClosetPage() {
             }}
           />
           <Link
+            to="/buy-check"
+            className="micro border border-hairline px-3 h-11 text-ink-soft hover:border-hairline-strong inline-flex items-center"
+          >
+            Should I buy this?
+          </Link>
+          <Link
             to="/add"
             className="inline-flex h-11 items-center bg-accent px-4 text-sm text-paper"
           >
