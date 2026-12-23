@@ -163,7 +163,7 @@ describe("tailor report", () => {
   });
 
   it("scores, percent, prices, links and house names are scrubbed", () => {
-    expect(cleanTailorLine("Hem 2 inches. Score 8/10. 90% match.")).toBe("Hem 2 inches.. match.");
+    expect(cleanTailorLine("Hem 2 inches. Score 8/10. 90% match.")).toBe("Hem 2 inches. match.");
     expect(cleanTailorLine("See https://example.com for a tailor")).toBe("See for a tailor");
     expect(cleanTailorLine("This costs $40 to hem")).toBe("This 40 to hem");
     expect(cleanTailorLine("Buy a new jacket")).toBe("a new jacket");
@@ -248,5 +248,38 @@ describe("tailor report", () => {
       ],
     });
     expect(report.canFix[0]?.amount).toBeNull();
+  });
+
+  it("a structural cue in a later observation still forces size or return", () => {
+    const report = reportOf({
+      photo: { personVisible: true, fullLength: true, cannotJudge: [] },
+      garments: [
+        {
+          garment: "navy blazer",
+          kind: "blazer",
+          observations: ["hem of the sleeve looks long", "dropped shoulders past the shoulder bone"],
+          calls: [
+            {
+              action: "shorten_sleeve",
+              amount: "3/4 inch",
+              amountVisible: true,
+              target: "shirt cuff shows",
+              instruction: "Shorten the sleeves.",
+              fixable: "tailor",
+            },
+          ],
+        },
+      ],
+    });
+    expect(report.canFix).toHaveLength(0);
+    expect(report.sizeOrReturn).toHaveLength(1);
+    expect(report.sizeOrReturn[0]?.observation).toContain("hem of the sleeve looks long");
+    expect(report.sizeOrReturn[0]?.observation).toContain("dropped shoulders past the shoulder bone");
+  });
+
+  it("scrubbing collapses leftover periods and hyphenated star ratings", () => {
+    expect(cleanTailorLine("Hem 2 inches. Score 8/10. 90% match.")).toBe("Hem 2 inches. match.");
+    expect(cleanTailorLine("A 5-star hem on these trousers")).toBe("A hem on these trousers");
+    expect(cleanTailorLine("navy trousers rating 5 stars")).toBe("navy trousers");
   });
 });

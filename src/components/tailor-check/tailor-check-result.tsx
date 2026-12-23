@@ -12,6 +12,7 @@ import {
   TAILOR_SIZE_TITLE,
   TAILOR_TICKET_TITLE,
 } from "@/lib/tailor-check/copy";
+import { TailorPreview, type TailorPreviewCaller, type TailorPreviewGuard } from "@/components/tailor-check/tailor-preview";
 import { tailorCallLine, tailorPartLabel, type TailorCall, type TailorReport } from "@/lib/tailor-check/report";
 import { tailorTicketText } from "@/lib/tailor-check/ticket";
 import { todayISO } from "@/lib/utils";
@@ -114,11 +115,23 @@ function TicketCard({ text }: { text: string }) {
 }
 
 /**
- * The tailor calls the sheet paints after a check. No preview edit in this round.
+ * The tailor calls the sheet paints after a check. The preview is opt-in and never
+ * changes the calls or the ticket.
  */
-export function TailorCheckResult({ image, report }: { image: string; report: TailorReport }) {
+export function TailorCheckResult({
+  image,
+  report,
+  preview,
+  guard,
+}: {
+  image: string;
+  report: TailorReport;
+  preview?: TailorPreviewCaller;
+  guard?: TailorPreviewGuard;
+}) {
   const ticket = useMemo(() => tailorTicketText(report, { date: todayISO() }), [report]);
   const better = report.status === "needs_better_photo";
+  const ticketReady = report.canFix.length + report.sizeOrReturn.length + report.cannotJudge.length > 0;
   return (
     <div data-tailor-result className="space-y-5">
       <img src={image} alt="" data-tailor-photo className="size-20 shrink-0 border border-hairline bg-paper-deep object-cover" />
@@ -148,6 +161,7 @@ export function TailorCheckResult({ image, report }: { image: string; report: Ta
               <CallList calls={report.canFix} attr="data-tailor-fix" />
             </section>
           ) : null}
+          <TailorPreview image={image} report={report} preview={preview} guard={guard} />
           {report.sizeOrReturn.length ? (
             <section data-tailor-size>
               <h3 className="font-editorial text-xl tracking-tight">{TAILOR_SIZE_TITLE}</h3>
@@ -179,7 +193,7 @@ export function TailorCheckResult({ image, report }: { image: string; report: Ta
               <p className="mt-2 text-sm text-ink-soft">{TAILOR_RETAKE_TEXT}</p>
             </section>
           ) : null}
-          {report.status !== "needs_better_photo" ? <TicketCard text={ticket} /> : null}
+          {ticketReady ? <TicketCard text={ticket} /> : null}
         </>
       )}
     </div>

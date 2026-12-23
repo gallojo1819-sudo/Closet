@@ -76,7 +76,7 @@ const PART_SET = new Set<string>(TAILOR_PARTS);
 const STRUCTURED = new Set<TailorKind>(["suit_jacket", "sport_coat", "blazer", "coat"]);
 const AMOUNT_OK = /^(about |around )?\d{1,2}(\s?\d\/\d|\/\d|\.\d{1,2})?\s?(inch|inches|in|cm|")?$/i;
 const FRACTION_OK = /^(about |around )?\d\/\d(\s?(inch|inches|in|cm|"))?$/i;
-const STRUCTURAL_OBS =
+export const STRUCTURAL_OBS =
   /\b(?:dropped shoulders?|shoulder divots?|pulling lapels?|lapels? (?:that )?pull|collar gap|body (?:is )?too short|too short (?:in the )?body|jacket (?:is )?too short|coat (?:is )?too short|shoulders? (?:are |is )?too wide|over-?wide shoulders?|shoulders? past the shoulder)\b/i;
 
 const ACTION_PART: Record<TailorAction, TailorPart | null> = {
@@ -119,7 +119,7 @@ function scrubTailorLine(raw: string): string {
     .replace(/\b\d{1,3}\s*%/gi, " ")
     .replace(/\b\d{1,3}\s*percent\b/gi, " ")
     .replace(/\b(?:scores?|ratings?|grades?)\b/gi, " ")
-    .replace(/\b(?:[1-5]|one|two|three|four|five)\s+stars?\b/gi, " ")
+    .replace(/\b(?:[1-5]|one|two|three|four|five)[-\s]+stars?\b/gi, " ")
     .replace(/\b(?:buy|buying|shop|shops|shopping|store|stores|purchase|retail)\b/gi, " ")
     .replace(/[$£€]/g, " ")
     .replace(/\b(?:dollars?|costs?|prices?|estimates?)\b/gi, " ")
@@ -144,12 +144,18 @@ function jsonObject(text: string): Record<string, unknown> | null {
   }
 }
 
-/** A tailor line with the banned words cut out, or null when nothing readable is left. */
-export function cleanTailorLine(raw: string): string | null {
-  const line = scrubTailorLine(raw)
+/** Collapse leftover punctuation after a banned token is cut out. */
+function tidyTailorPunctuation(line: string): string {
+  return line
     .replace(/\s+/g, " ")
     .replace(/\s+([,.])/g, "$1")
+    .replace(/\.{2,}/g, ".")
     .trim();
+}
+
+/** A tailor line with the banned words cut out, or null when nothing readable is left. */
+export function cleanTailorLine(raw: string): string | null {
+  const line = tidyTailorPunctuation(scrubTailorLine(raw));
   if (!/[a-z]/i.test(line)) return null;
   const words = line
     .replace(/[^a-z\s]/gi, " ")
@@ -161,7 +167,7 @@ export function cleanTailorLine(raw: string): string | null {
   if (/\b(?:https?:\/\/|www\.)\S+/i.test(line)) return null;
   if (/\b(?:buy|buying|shop|shops|shopping|store|stores|purchase|retail)\b/i.test(line)) return null;
   if (/\b\d{1,3}\s*\/\s*10\b/i.test(line) || /\b\d{1,3}\s*%/.test(line)) return null;
-  if (/\b(?:scores?|ratings?|grades?)\b/i.test(line) || /\b(?:[1-5]|one|two|three|four|five)\s+stars?\b/i.test(line)) return null;
+  if (/\b(?:scores?|ratings?|grades?)\b/i.test(line) || /\b(?:[1-5]|one|two|three|four|five)[-\s]+stars?\b/i.test(line)) return null;
   if (/[$£€]/.test(line) || /\b(?:dollars?|costs?|prices?|estimates?)\b/i.test(line)) return null;
   return line;
 }
@@ -224,13 +230,41 @@ function structuralFixable(kind: TailorKind, action: TailorAction, observation: 
   return STRUCTURAL_OBS.test(blob);
 }
 
+/** True when this call is a structural mismatch a tailor cannot fix. */
+export function isStructuralTailorCall(call: {
+  kind: TailorKind;
+  action: TailorAction;
+  observation?: string;
+  instruction?: string;
+  target?: string;
+}): boolean {
+  return structuralFixable(call.kind, call.action, call.observation ?? "", call.instruction ?? "", call.target ?? "");
+}
+
+/** True when `raw` matches the existing tailor amount format. */
+export function tailorAmountOk(raw: unknown): raw is string {
+  if (typeof raw !== "string") return false;
+  const amount = raw.trim();
+  if (!amount) return false;
+  return AMOUNT_OK.test(amount) || FRACTION_OK.test(amount);
+}
+
 function observationOf(raw: unknown, fallback: string): string {
   if (Array.isArray(raw)) {
+    let first: string | null = null;
+    let laterStructural: string | null = null;
     for (const item of raw) {
       if (typeof item !== "string") continue;
       const line = cleanTailorLine(item);
-      if (line) return line;
+      if (!line) continue;
+      if (!first) {
+        first = line;
+        continue;
+      }
+      if (!laterStructural && STRUCTURAL_OBS.test(line)) laterStructural = line;
     }
+    if (first && laterStructural && first !== laterStructural) return `${first} ${laterStructural}`;
+    if (first) return first;
   }
   if (typeof raw === "string") {
     const line = cleanTailorLine(raw);

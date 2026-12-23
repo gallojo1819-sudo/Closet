@@ -37,6 +37,7 @@ export const AI_FN_BUCKET: Record<string, AiBucket> = {
   checkOutfit: "outfit_check",
   askAboutLook: "outfit_check",
   tailorCheck: "outfit_check",
+  tailorPreview: "image",
 };
 
 export type AiLimit = { hour: number; day: number };
