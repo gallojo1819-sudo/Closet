@@ -967,9 +967,8 @@
     display: block;
   }
   [data-tailor-print] {
-    position: absolute;
-    left: 0;
-    top: 0;
+    position: fixed;
+    inset: 0;
     white-space: pre-wrap;
     font-family: ui-monospace, "SF Mono", monospace;
     font-size: 12pt;

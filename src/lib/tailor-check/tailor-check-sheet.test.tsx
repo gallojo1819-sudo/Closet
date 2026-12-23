@@ -22,6 +22,10 @@ vi.mock("@/lib/tailor-check-ask", () => ({
   tailorCheck: vi.fn(),
 }));
 
+vi.mock("@/lib/tailor-preview-ask", () => ({
+  tailorPreview: vi.fn(),
+}));
+
 vi.mock("@/components/closet/overlay", () => ({
   Overlay: ({ children }: { children: ReactNode }) => <div data-overlay>{children}</div>,
 }));
@@ -189,5 +193,44 @@ describe("tailor check sheet", () => {
     });
     expect(calls).toHaveLength(0);
     expect(document.body.textContent).toContain("Use a straight-on, full-length mirror photo, head to shoes.");
+  });
+
+  it("a prepare failure clears the last photo and result", async () => {
+    const check = async () => ({ ok: true as const, report: REPORT });
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+    await act(async () => {
+      root?.render(<TailorCheckSheet image={IMAGE} onClose={() => {}} check={check} />);
+    });
+    expect(document.body.textContent).toContain("Tailor can fix");
+    await act(async () => {
+      root?.render(
+        <TailorCheckSheet
+          image={IMAGE}
+          onClose={() => {}}
+          check={check}
+          prepare={async () => ({ ok: false, error: "Couldn't read that photo. Try a JPEG." })}
+        />,
+      );
+    });
+    const input = document.querySelector('input[aria-label="Choose from Photos"]') as HTMLInputElement;
+    const file = new File([new Uint8Array([1, 2, 3])], "mirror.jpg", { type: "image/jpeg" });
+    await act(async () => {
+      Object.defineProperty(input, "files", { value: [file] });
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(document.body.textContent).toContain("Couldn't read that photo. Try a JPEG.");
+    expect(document.body.textContent).not.toContain("Tailor can fix");
+    expect(document.querySelector("[data-tailor-result]")).toBeNull();
+  });
+
+  it("print CSS pins the ticket to the viewport", () => {
+    const css = readFileSync(resolve("src/styles.css"), "utf8");
+    const start = css.indexOf("[data-tailor-print] {");
+    const block = css.slice(start, css.indexOf("}", start) + 1);
+    expect(block).toContain("position: fixed");
+    expect(block).toContain("inset: 0");
+    expect(block).not.toMatch(/position:\s*absolute/);
   });
 });

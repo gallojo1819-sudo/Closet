@@ -73,6 +73,8 @@ export function TailorCheckSheet({
   const onFile = async (file: File) => {
     const prepared = await prepare(file);
     if (!prepared.ok) {
+      setShot(null);
+      setResult(null);
       setError(prepared.error);
       setPhase("error");
       return;
