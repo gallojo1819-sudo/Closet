@@ -72,4 +72,21 @@ describe("parseOccasionText", () => {
     expect(parseOccasionText("Dec 30", TODAY).date).toBe("2026-12-30");
     expect(parseOccasionText("48F", TODAY).tempF).toBe(48);
   });
+
+  it("does not read activity words after to or in as a city", () => {
+    expect(parseOccasionText("going to dinner", TODAY).city).toBeNull();
+    expect(parseOccasionText("off to brunch", TODAY).city).toBeNull();
+    expect(parseOccasionText("trip to the office", TODAY).city).toBeNull();
+    expect(parseOccasionText("lunch in the park", TODAY).city).toBeNull();
+    expect(parseOccasionText("flight to Chicago", TODAY).city).toBe("Chicago");
+    expect(parseOccasionText("weekend in Miami", TODAY).city).toBe("Miami");
+    expect(parseOccasionText("trip to San Francisco", TODAY).city).toBe("San Francisco");
+    expect(parseOccasionText("dinner in New York City", TODAY).city).toBe("New York City");
+    expect(parseOccasionText("dinner in Soho, 48°", TODAY).city).toBe("New York");
+  });
+
+  it("reads may as a month only in a date phrase", () => {
+    expect(parseOccasionText("may go out", TODAY).month).toBeNull();
+    expect(parseOccasionText("outdoor wedding in May", TODAY).month).toBe(5);
+  });
 });

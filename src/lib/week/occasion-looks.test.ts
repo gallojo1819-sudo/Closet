@@ -86,7 +86,30 @@ describe("occasionLooks", () => {
   });
 
   it("keeps wardrobe parity for a one-piece look", () => {
-    const dress = piece({ id: "g_dress_w", name: "navy midi dress", category: "dress", subtype: "midi dress" });
+    const dressA = piece({
+      id: "g_dress_a",
+      name: "navy midi dress",
+      category: "dress",
+      subtype: "midi dress",
+      colors: ["navy"],
+      warmth: 3,
+    });
+    const dressB = piece({
+      id: "g_dress_b",
+      name: "black midi dress",
+      category: "dress",
+      subtype: "midi dress",
+      colors: ["black"],
+      warmth: 3,
+    });
+    const dressC = piece({
+      id: "g_dress_c",
+      name: "grey midi dress",
+      category: "dress",
+      subtype: "midi dress",
+      colors: ["grey"],
+      warmth: 3,
+    });
     const loafers = piece({
       id: "g_loafers_w",
       name: "brown loafers",
@@ -95,32 +118,59 @@ describe("occasionLooks", () => {
       material: "leather",
       colors: ["brown"],
     });
-    const closet = [dress, loafers];
-    const parsed = parseOccasionText("weekend", TODAY);
+    const flats = piece({
+      id: "g_flats_w",
+      name: "black ballet flats",
+      category: "footwear",
+      subtype: "ballet flats",
+      material: "leather",
+      colors: ["black"],
+    });
+    const heels = piece({
+      id: "g_heels_w",
+      name: "black heels",
+      category: "footwear",
+      subtype: "heels",
+      material: "leather",
+      colors: ["black"],
+    });
+    const trench = piece({
+      id: "g_trench_w",
+      name: "beige trench",
+      category: "outerwear",
+      subtype: "trench",
+      material: "cotton",
+      colors: ["beige"],
+      warmth: 3,
+    });
+    const closet = [dressA, dressB, dressC, loafers, flats, heels, trench];
+    const day = "2026-10-18";
+    const parsed = parseOccasionText("weekend", day);
     const snap = manualSnap(68, false, false)!;
     const womens = occasionLooks(closet, parsed, snap, {
-      date: TODAY,
-      today: TODAY,
+      date: day,
+      today: day,
       ownerSeed: "w",
       wardrobe: "womens",
     });
     const both = occasionLooks(closet, parsed, snap, {
-      date: TODAY,
-      today: TODAY,
+      date: day,
+      today: day,
       ownerSeed: "w",
       wardrobe: "both",
     });
     const mens = occasionLooks(closet, parsed, snap, {
-      date: TODAY,
-      today: TODAY,
+      date: day,
+      today: day,
       ownerSeed: "w",
       wardrobe: "mens",
     });
-    const onePiece = (looks: { ids: string[] }[], pool: Garment[]) =>
-      looks.some((look) => look.ids.some((id) => isOnePiece(pool.find((g) => g.id === id)!)));
-    expect(onePiece(womens.looks, closet) || womens.looks.length === 0).toBe(true);
-    if (womens.looks.length) expect(onePiece(womens.looks, closet)).toBe(true);
-    if (both.looks.length) expect(onePiece(both.looks, closet)).toBe(true);
+    const hasDress = (looks: { ids: string[] }[]) =>
+      looks.some((look) => look.ids.some((id) => isOnePiece(closet.find((g) => g.id === id)!)));
+    expect(womens.looks.length).toBeGreaterThanOrEqual(1);
+    expect(hasDress(womens.looks)).toBe(true);
+    expect(both.looks.length).toBeGreaterThanOrEqual(1);
+    expect(hasDress(both.looks)).toBe(true);
     expect(mens.looks.every((look) => look.ids.every((id) => !isOnePiece(closet.find((g) => g.id === id)!)))).toBe(true);
   });
 

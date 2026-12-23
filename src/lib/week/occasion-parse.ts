@@ -99,6 +99,46 @@ const DATE_STOP = new Set([
   "this",
 ]);
 
+const CITY_STOP = new Set([
+  "dinner",
+  "lunch",
+  "brunch",
+  "drinks",
+  "work",
+  "office",
+  "the",
+  "a",
+  "an",
+  "my",
+  "our",
+  "home",
+  "gym",
+  "school",
+  "bed",
+  "party",
+  "meeting",
+  "wedding",
+  "see",
+  "eat",
+  "grab",
+  "get",
+  "go",
+  "going",
+  "client",
+  "interview",
+  "date",
+  "concert",
+  "theatre",
+  "theater",
+  "gala",
+  "errands",
+  "commute",
+  "couch",
+  "trip",
+  "travel",
+  "flight",
+]);
+
 const NEIGHBOURHOOD: Record<string, string> = {
   soho: "New York",
   tribeca: "New York",
@@ -261,7 +301,10 @@ function readCity(lower: string): string | null {
   for (const raw of m[1].split(/\s+/)) {
     const w = raw.replace(/[^a-z']/g, "");
     if (!w) break;
-    if (MONTHS[w] || WEEKDAYS[w] || WEATHER_WORDS.has(w) || DATE_STOP.has(w)) break;
+    if (MONTHS[w] || WEEKDAYS[w] || WEATHER_WORDS.has(w) || DATE_STOP.has(w) || CITY_STOP.has(w)) {
+      if (!words.length) return null;
+      break;
+    }
     words.push(w);
     if (words.length === 3) break;
   }
@@ -275,8 +318,9 @@ function readCity(lower: string): string | null {
 function readMonth(lower: string): number | null {
   const inMonth = lower.match(/\bin\s+([a-z]+)\b/);
   if (inMonth?.[1] && MONTHS[inMonth[1]]) return MONTHS[inMonth[1]] ?? null;
+  if (/\b(?:in|on|early|late|mid)\s+may\b/.test(lower) || /\bmay\s+\d{1,2}\b/.test(lower)) return 5;
   for (const [name, num] of Object.entries(MONTHS)) {
-    if (name.length < 3) continue;
+    if (name === "may" || name.length < 3) continue;
     if (new RegExp(`\\b${name}\\b`).test(lower) && !WEEKDAYS[name]) return num;
   }
   return null;
