@@ -193,7 +193,7 @@ export type VisionPart = { type: "image_url"; image_url: { url: string } } | { t
  */
 export async function xaiVisionJson(
   post: XaiPost,
-  opts: { models: readonly string[]; image: string; images?: readonly string[]; system: string; text: string; signal?: AbortSignal },
+  opts: { models: readonly string[]; image: string; images?: readonly string[]; system: string; text: string; signal?: AbortSignal; maxTokens?: number },
 ): Promise<{ text: string }> {
   const frames = opts.images?.length ? opts.images : [opts.image];
   const messages = [
@@ -206,7 +206,7 @@ export async function xaiVisionJson(
       ] satisfies VisionPart[],
     },
   ];
-  const body = { messages, temperature: VISION_TEMPERATURE, max_tokens: VISION_MAX_TOKENS };
+  const body = { messages, temperature: VISION_TEMPERATURE, max_tokens: opts.maxTokens ?? VISION_MAX_TOKENS };
   let lastError = "";
   for (const model of opts.models) {
     if (opts.signal?.aborted) throw new AssistantTimeoutError();

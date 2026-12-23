@@ -47,7 +47,7 @@ const SPENDERS: Record<AiBucket, string[]> = {
   vision: ["tagGarment", "classifyScan", "scanGroup", "judgeHeldPlate", "judgeSingleGarment", "identifyPiece"],
   image: ["printGarment", "extractGarment", "recolorCover", "onMePreview"],
   search: ["findOfficialCover", "matchUploadCover", "searchOfficial", "fetchListing"],
-  outfit_check: ["checkOutfit", "askAboutLook"],
+  outfit_check: ["checkOutfit", "askAboutLook", "tailorCheck"],
   tryon: ["tryOnPass", "onMePass"],
   /* Not a server-function name. printGarment takes this bucket only on the cleanup branch. */
   cleanup: [],
@@ -101,10 +101,10 @@ describe("xAI caller gate", () => {
     assert.equal([...store.keys()].some((key) => key.endsWith(`|${windowStart(T0, HOUR_SECONDS)}`)), false, "old keys pruned");
   });
 
-  it("every spender has a bucket, and the buckets cover exactly the 23 spenders", () => {
+  it("every spender has a bucket, and the buckets cover exactly the 24 spenders", () => {
     const names = Object.keys(AI_FN_BUCKET).sort();
     const expected = Object.values(SPENDERS).flat().sort();
-    assert.equal(expected.length, 23);
+    assert.equal(expected.length, 24);
     assert.deepEqual(names, expected);
     for (const [bucket, fns] of Object.entries(SPENDERS) as [AiBucket, string[]][]) {
       for (const fn of fns) assert.equal(AI_FN_BUCKET[fn], bucket, fn);
@@ -114,7 +114,7 @@ describe("xAI caller gate", () => {
     assert.equal(AI_FN_BUCKET.judgeSingleGarment, "vision");
     assert.equal(SPENDERS.image.length, 4);
     assert.equal(SPENDERS.search.length, 4);
-    assert.equal(SPENDERS.outfit_check.length, 2);
+    assert.equal(SPENDERS.outfit_check.length, 3);
     assert.equal(SPENDERS.tryon.length, 2);
     assert.equal(AI_FN_BUCKET.tryOnPass, "tryon");
     assert.equal(AI_FN_BUCKET.onMePreview, "image");
@@ -124,6 +124,7 @@ describe("xAI caller gate", () => {
     assert.equal(AI_LIMITS.cleanup.day, 60);
     assert.equal(AI_FN_BUCKET.checkOutfit, "outfit_check");
     assert.equal(AI_FN_BUCKET.askAboutLook, "outfit_check");
+    assert.equal(AI_FN_BUCKET.tailorCheck, "outfit_check");
     assert.equal(AI_FN_BUCKET.onMePass, "tryon");
     assert.equal(AI_LIMITS.outfit_check.hour, 20);
     assert.equal(AI_LIMITS.outfit_check.day, 20);
@@ -141,7 +142,7 @@ describe("xAI caller gate", () => {
   });
 
   it("every spender and aiStatus run the caller middleware and gate before any call", () => {
-    const files = ["../ai.ts", "../listing.ts", "../packshot-search.ts", "../outfit-check-ask.ts", "../ask-about-look.ts"];
+    const files = ["../ai.ts", "../listing.ts", "../packshot-search.ts", "../outfit-check-ask.ts", "../ask-about-look.ts", "../tailor-check-ask.ts"];
     const seen = new Set<string>();
     for (const rel of files) {
       const src = readFileSync(new URL(rel, import.meta.url), "utf8");
