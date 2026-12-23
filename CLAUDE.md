@@ -397,4 +397,12 @@ Personal wardrobe app (TanStack Start + React 19, Zustand store persisted as `cl
   "I bought it — add to Closet" stages `idb:pending:buy-check` and Studio's `BoughtPhoto`
   waits for "Add this piece" because `takeCameraShot` saves at once.
 
+- tailor-check-pr1 (Dec 23 2026): Tailor Check critique + plain Tailor Ticket. `TailorCheckButton`
+ sits beside Check my fit on empty Today, Today and Lookbook. Free on-device `precheckTailorPhoto`
+ runs `checkTryOnPhoto` before any server call. `tailorCheck` shares the `outfit_check` bucket,
+ one vision call, `maxTokens` 1400 (`xaiVisionJson` default stays 600). Pure `shapeTailorReport`
+ splits tailor vs size/return and forces structural shoulder/lapel/body-length calls to
+ size/return. Ticket Copy / Share / Print. No PR 2 preview. No closet.v6 / closet_meta /
+ closet-images writes.
+
 Follow-ups (logged, not fixed): season.ts / outfit-check XC-SEA-3 shows "A summer piece in fall." for a summer piece checked in winter (bench row 16, mules in winter); in winter it should read "A summer piece in winter."

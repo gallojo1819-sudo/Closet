@@ -952,3 +952,28 @@
     gap: 1.25rem;
   }
 }
+
+/* Tailor Ticket print: only the ticket text. Scoped to data-tailor-print. */
+.tailor-print-ticket {
+  display: none;
+}
+@media print {
+  body:has([data-tailor-print]) * {
+    visibility: hidden;
+  }
+  body:has([data-tailor-print]) [data-tailor-print],
+  body:has([data-tailor-print]) [data-tailor-print] * {
+    visibility: visible;
+    display: block;
+  }
+  [data-tailor-print] {
+    position: absolute;
+    left: 0;
+    top: 0;
+    white-space: pre-wrap;
+    font-family: ui-monospace, "SF Mono", monospace;
+    font-size: 12pt;
+    color: #17140f;
+    background: white;
+  }
+}

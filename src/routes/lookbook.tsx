@@ -1,6 +1,7 @@
 import { startTransition, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { CheckMyFitButton } from "@/components/check-my-fit/check-my-fit-button";
+import { TailorCheckButton } from "@/components/tailor-check/tailor-check-button";
 import { ExperimentSwitch } from "@/components/closet/experiment-switch";
 import { TasteButtons } from "@/components/closet/taste-buttons";
 import { DetectorSections } from "@/components/closet/detector-sections";
@@ -902,15 +903,16 @@ export function LookbookPage({ focusLook }: { focusLook?: string } = {}) {
 
   return (
     <div className="mx-auto max-w-6xl px-4 md:px-6 py-5 md:py-3 rise">
-      <div className="flex items-center justify-between gap-4">
+      <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex min-w-0 flex-col md:flex-row md:items-baseline md:gap-3">
           <p className="micro text-ink-soft">Lookbook</p>
           <h1 className="mt-1 font-editorial text-4xl leading-none tracking-tight md:mt-0 md:text-[32px]">
             Lookbook
           </h1>
         </div>
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
           <CheckMyFitButton />
+          <TailorCheckButton />
           <ExperimentSwitch />
           <button
             type="button"
