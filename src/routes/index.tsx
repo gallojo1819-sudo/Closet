@@ -317,6 +317,11 @@ function Today() {
           <CheckMyFitButton />
           <TailorCheckButton />
         </div>
+        <p className="mt-3">
+          <Link to="/week" className="text-sm text-ink-soft hover:text-ink">
+            What's on? · Plan the week
+          </Link>
+        </p>
         <ol className="mt-12 space-y-4 text-sm text-ink-soft">
           <li>Cream sheet. One garment. Phone from above.</li>
           <li>Keep my photo — never a generated stand-in.</li>
@@ -467,6 +472,11 @@ function Today() {
             <CheckMyFitButton />
             <TailorCheckButton />
           </div>
+          <p className="mt-3">
+            <Link to="/week" className="text-sm text-ink-soft hover:text-ink">
+              What's on? · Plan the week
+            </Link>
+          </p>
         </div>
         <div className="space-y-6">
           <div>
