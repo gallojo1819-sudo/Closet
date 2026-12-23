@@ -17,6 +17,7 @@ import { Route as LookbookRouteImport } from './routes/lookbook'
 import { Route as OutfitsRouteImport } from './routes/outfits'
 import { Route as PackRouteImport } from './routes/pack'
 import { Route as StylistRouteImport } from './routes/stylist'
+import { Route as WeekRouteImport } from './routes/week'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -58,6 +59,11 @@ const StylistRoute = StylistRouteImport.update({
   path: '/stylist',
   getParentRoute: () => rootRouteImport,
 } as any)
+const WeekRoute = WeekRouteImport.update({
+  id: '/week',
+  path: '/week',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -68,6 +74,7 @@ export interface FileRoutesByFullPath {
   '/outfits': typeof OutfitsRoute
   '/pack': typeof PackRoute
   '/stylist': typeof StylistRoute
+  '/week': typeof WeekRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -78,6 +85,7 @@ export interface FileRoutesByTo {
   '/outfits': typeof OutfitsRoute
   '/pack': typeof PackRoute
   '/stylist': typeof StylistRoute
+  '/week': typeof WeekRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -89,6 +97,7 @@ export interface FileRoutesById {
   '/outfits': typeof OutfitsRoute
   '/pack': typeof PackRoute
   '/stylist': typeof StylistRoute
+  '/week': typeof WeekRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -101,6 +110,7 @@ export interface FileRouteTypes {
     | '/outfits'
     | '/pack'
     | '/stylist'
+    | '/week'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -111,6 +121,7 @@ export interface FileRouteTypes {
     | '/outfits'
     | '/pack'
     | '/stylist'
+    | '/week'
   id:
     | '__root__'
     | '/'
@@ -121,6 +132,7 @@ export interface FileRouteTypes {
     | '/outfits'
     | '/pack'
     | '/stylist'
+    | '/week'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -132,6 +144,7 @@ export interface RootRouteChildren {
   OutfitsRoute: typeof OutfitsRoute
   PackRoute: typeof PackRoute
   StylistRoute: typeof StylistRoute
+  WeekRoute: typeof WeekRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -192,6 +205,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof StylistRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/week': {
+      id: '/week'
+      path: '/week'
+      fullPath: '/week'
+      preLoaderRoute: typeof WeekRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -204,6 +224,7 @@ const rootRouteChildren: RootRouteChildren = {
   OutfitsRoute: OutfitsRoute,
   PackRoute: PackRoute,
   StylistRoute: StylistRoute,
+  WeekRoute: WeekRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

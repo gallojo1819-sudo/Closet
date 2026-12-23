@@ -130,6 +130,13 @@ function SignInDialog({ night }: { night: boolean }) {
         >
           Pack
         </Link>
+        <Link
+          to="/week"
+          onClick={() => closeAccountDialog()}
+          className="mt-3 flex h-11 w-full items-center justify-center border border-hairline text-sm"
+        >
+          Week
+        </Link>
         <button
           type="button"
           onClick={() => closeAccountDialog()}
@@ -197,6 +204,13 @@ function SignedInDialog({ night, email }: { night: boolean; email: string | null
           className="mt-3 flex h-11 w-full items-center justify-center border border-hairline text-sm"
         >
           Pack
+        </Link>
+        <Link
+          to="/week"
+          onClick={() => closeAccountDialog()}
+          className="mt-3 flex h-11 w-full items-center justify-center border border-hairline text-sm"
+        >
+          Week
         </Link>
         <div className="mt-4">
           <WardrobeChoices mode={mode} onPick={choose} />
