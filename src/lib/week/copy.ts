@@ -18,6 +18,27 @@ export const WEEK_EMPTY_WOMENS = "Add a dress or jumpsuit — or a top and botto
 export const WEEK_ADD = "Add a piece";
 export const WEEK_ENTRY = "What's on? · Plan the week";
 
+export const WEEK_PLAN_TITLE = "Your week";
+export const WEEK_PLAN_MINE = "Plan my week";
+export const WEEK_REPLAN = "Re-plan week";
+export const WEEK_LEN_WEEKDAYS = "Mon–Fri";
+export const WEEK_LEN_FULL = "Full week";
+export const WEEK_NEXT = "Next week";
+export const WEEK_SWAP = "Swap";
+export const WEEK_LOCK = "Lock";
+export const WEEK_UNLOCK = "Unlock";
+export const WEEK_LOCKED = "Locked";
+export const WEEK_NOTE = "Note";
+export const WEEK_NOTE_PLACEHOLDER = "client dinner";
+export const WEEK_SAVE_DAY = "Save look";
+export const WEEK_USE_FOR = "Use for";
+export const WEEK_NO_LOOK_DAY = "No full look for this day's weather from your closet";
+export const WEEK_MISSING_PIECE = "A piece in this look is no longer in your closet";
+export const WEEK_MANUAL_HIGH = "High °F";
+export const WEEK_MANUAL_RAIN = "Rain";
+export const WEEK_MANUAL_WINDY = "Windy";
+export const WEEK_SEASONAL_HEAD = "Seasonal estimate";
+
 export const WEEK_CHIPS = ["Client lunch", "Dinner out", "Weekend", "Wedding"] as const;
 
 export function occasionReadback(label: string, place: string | null, tempF: number | null): string {
@@ -30,7 +51,9 @@ export function occasionReadback(label: string, place: string | null, tempF: num
 export function occasionWord(occasion: string, text: string): string {
   const lower = text.toLowerCase();
   if (/\bdinner\b/.test(lower)) return "Dinner";
-  if (/\bclient\b/.test(lower) || /\blunch\b/.test(lower)) return "Client lunch";
+  if (/\bclient\b/.test(lower) && /\blunch\b/.test(lower)) return "Client lunch";
+  if (/\blunch\b/.test(lower)) return "Lunch";
+  if (/\bclient\b/.test(lower)) return "Client lunch";
   if (/\bwedding\b/.test(lower)) return "Wedding";
   if (/\bweekend\b/.test(lower)) return "Weekend";
   if (occasion === "out") return "Out";

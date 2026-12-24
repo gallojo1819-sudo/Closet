@@ -397,6 +397,11 @@ Personal wardrobe app (TanStack Start + React 19, Zustand store persisted as `cl
   "I bought it — add to Closet" stages `idb:pending:buy-check` and Studio's `BoughtPhoto`
   waits for "Add this piece" because `takeCameraShot` saves at once.
 
+- week-planner-pr2 (Dec 23 2026): "Your week" on `/week` below What's on?. `planWeek` in
+  `src/lib/week/week-plan.ts` draws each day with `pickDropWith` and rotation (the opposite of
+  `/pack`). Device-only `closet.week.v1.<owner>` (`week-store.ts`); `clearOtherWeekPlans` sits
+  beside the trip cleanup in `applyReplacement`. Zero AI. `/pack` and the engine unchanged.
+
 - tailor-check-pr1 (Dec 23 2026): Tailor Check critique + plain Tailor Ticket. `TailorCheckButton`
  sits beside Check my fit on empty Today, Today and Lookbook. Free on-device `precheckTailorPhoto`
  runs `checkTryOnPhoto` before any server call. `tailorCheck` shares the `outfit_check` bucket,

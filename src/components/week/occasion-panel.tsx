@@ -8,7 +8,9 @@ import {
   WEEK_SAVE,
   WEEK_SUBMIT,
   WEEK_TITLE,
+  WEEK_USE_FOR,
 } from "@/lib/week/copy";
+import { dateFromIso } from "@/lib/trip/trip-weather";
 import { weatherLine } from "@/lib/trip/trip-weather";
 import type { Garment, Occasion, WeatherSnap } from "@/lib/types";
 
@@ -36,6 +38,8 @@ export function OccasionPanel({
   onChip,
   onMore,
   onSave,
+  useDays,
+  onUseFor,
 }: {
   text: string;
   city: string;
@@ -53,6 +57,8 @@ export function OccasionPanel({
   onChip: (value: string) => void;
   onMore: () => void;
   onSave: (look: WeekLookCard) => void;
+  useDays?: { date: string; index: number }[];
+  onUseFor?: (look: WeekLookCard, dayIndex: number) => void;
 }) {
   return (
     <div>
@@ -137,6 +143,22 @@ export function OccasionPanel({
               >
                 {WEEK_SAVE}
               </button>
+              {onUseFor && useDays && useDays.length > 0 ? (
+                <div className="mt-3 flex flex-wrap gap-2" data-week-use>
+                  <span className="micro self-center text-ink-soft">{WEEK_USE_FOR}</span>
+                  {useDays.map((day) => (
+                    <button
+                      key={day.date}
+                      type="button"
+                      className="h-10 border border-hairline px-3 text-sm"
+                      data-week-use-day={day.date}
+                      onClick={() => onUseFor(look, day.index)}
+                    >
+                      {dateFromIso(day.date).toLocaleDateString("en-US", { weekday: "short", day: "numeric" })}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
             </li>
           ))}
         </ul>
