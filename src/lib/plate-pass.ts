@@ -24,11 +24,14 @@ import {
   keptPlateKey,
   markBlobUnreadable,
   noteBlob,
+  piecesNeedingStudio,
   plateCandidate,
   plateResultPatch,
   runPlatePass,
   type PlatePatch,
 } from "./plate.ts";
+import { matteToPaper, NO_GARMENT_REASON } from "./matte.ts";
+import { cleanUpWanted } from "./clean-up.ts";
 import { cropToBox, holderCheckerText, placeHeldGarment } from "./scan.ts";
 import {
   checkSingleGarment,
@@ -455,13 +458,14 @@ export function usePlatePassNote(): string {
 
 function needsByteCheck(g: {
   archived?: boolean;
+  demo?: boolean;
   category?: string;
   imageSrc?: string;
   cutoutSrc?: string;
   imageSource?: string;
   reprint?: boolean;
 }): boolean {
-  if (g.archived || g.category !== "outerwear") return false;
+  if (g.archived || g.demo) return false;
   if (g.reprint === true || g.imageSource === "photo") return false;
   if (g.imageSource !== "official" && g.imageSource !== "cutout" && g.imageSource !== "segmented") {
     return false;
@@ -479,7 +483,7 @@ async function hashThenPass(): Promise<void> {
   const suspects = useCloset.getState().garments.filter(needsByteCheck);
   await runPlatePass(suspects, (g) => noteGarmentCoverBytes(g), 2);
   if (!getAccount().user) return;
-  const items = jacketsNeedingPlate(useCloset.getState().garments).filter(
+  const items = piecesNeedingStudio(useCloset.getState().garments).filter(
     (g) => g.id && !autoStarted.has(g.id),
   );
   for (const g of items) {
@@ -488,17 +492,53 @@ async function hashThenPass(): Promise<void> {
   if (!items.length) return;
   const n = items.length;
   passDepth += 1;
-  setPlateNote(n === 1 ? "Cleaning 1 jacket." : `Cleaning ${n} jackets.`);
+  setPlateNote(n === 1 ? "Cleaning 1 piece." : `Cleaning ${n} pieces.`);
   try {
-    await runPlatePass(items, (g) => makePlate(g.id!), 2);
+    await runPlatePass(items, (g) => localStudioPiece(g.id!), 2);
+    /* Paid studio redraw stays off unless the person opted in. Caps still apply on that path. */
+    if (cleanUpWanted()) {
+      await runPlatePass(items, (g) => makePlate(g.id!), 2);
+    }
   } finally {
     passDepth = Math.max(0, passDepth - 1);
     if (passDepth === 0) setPlateNote("");
   }
 }
 
+/** Free local segmentation and reframe. Does not call the paid studio redraw. */
+async function localStudioPiece(id: string): Promise<void> {
+  const started = useCloset.getState().garments.find((item) => item.id === id);
+  if (!started || started.archived || started.demo) return;
+  if (hasCleanCover(started) && started.reprint !== true) return;
+  try {
+    const photo = await readGarmentPhoto(started.id, started.imageSrc);
+    if (!photo) return;
+    const matte = await matteToPaper(photo);
+    if (matte.kind === "page" || matte.reason === NO_GARMENT_REASON) return;
+    const plateKey = imageKey(id, "c");
+    await putImage(plateKey, dataUrlToBlob(matte.cutoutSrc));
+    await putThumb(id, matte.cutoutSrc).catch(() => {});
+    if (!useCloset.getState().garments.some((item) => item.id === id)) return;
+    useCloset.getState().updateGarment(id, {
+      cutoutSrc: plateKey,
+      imageSource: matte.kind === "studio" ? "official" : "segmented",
+      matteQuality: matte.quality === "busy" ? "busy" : "ok",
+      reprint: matte.quality === "busy",
+    });
+  } catch {
+    /* upload and the closet stay as they are */
+  }
+}
+
 /** Fire-and-forget. Once per id this session. Signed in only. Does not search the web. */
-export function scheduleOuterwearPlates(): void {
+export function scheduleStudioPass(): void {
   if (!getAccount().user) return;
   passChain = passChain.then(() => hashThenPass()).catch(() => {});
 }
+
+/** Wrapper kept for the closet route and the app shell. Runs the all-category studio pass. */
+export function scheduleOuterwearPlates(): void {
+  scheduleStudioPass();
+}
+
+export { jacketsNeedingPlate, piecesNeedingStudio };

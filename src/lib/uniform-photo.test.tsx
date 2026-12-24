@@ -17,6 +17,7 @@ import {
   isBoxNeutral,
   opaqueBounds,
   peelPiece,
+  paintSeparation,
   renderUniform,
   uniformScale,
 } from "./uniform-photo.ts";
@@ -302,6 +303,14 @@ describe("uniform photo", () => {
     expect(uniformScale("top")).toBe("top");
     expect(uniformScale("outerwear")).toBe("top");
     expect(uniformScale("dress")).toBe("top");
+    const dress = paint(80, 100, (x, y) => {
+      if (rect(22, 12, 58, 90, x, y)) return [120, 40, 70];
+      return [PAPER.r, PAPER.g, PAPER.b];
+    });
+    const framed = renderUniform(dress, 80, 100, "top", 80, 100, { separate: true });
+    expect(framed.width).toBe(80);
+    expect(framed.height).toBe(100);
+    expect(isPaper(pixel(framed.pixels, 80, 1, 1))).toBe(true);
     expect(uniformScale("bottom")).toBe("bottom");
     expect(uniformScale("footwear")).toBe("shoe");
     expect(uniformScale("accessory")).toBe("other");
@@ -430,7 +439,7 @@ describe("uniform photo", () => {
     expect(afterShare).toBeLessThan(0.35);
   });
 
-  it("separates a light piece from the paper and leaves a dark piece alone", () => {
+  it("separates a light piece from the paper and gives a dark piece a contact shadow", () => {
     const w = 80;
     const h = 100;
     const cream = paint(w, h, (x, y) => {
@@ -450,8 +459,9 @@ describe("uniform photo", () => {
     });
     const dark = renderUniform(navy, w, h, "top", w, h, { separate: true });
     const darkPiece = inkBox(dark.pixels, w, h, (r, g, b) => near({ r, g, b }, 22, 36, 92, 8));
-    const outside = pixel(dark.pixels, w, Math.max(0, darkPiece.minX - 1), Math.round((darkPiece.minY + darkPiece.maxY) / 2));
-    expect(isPaper(outside)).toBe(true);
+    const below = pixel(dark.pixels, w, Math.round((darkPiece.minX + darkPiece.maxX) / 2), Math.min(h - 1, darkPiece.maxY + 2));
+    expect(below.r).toBeLessThan(PAPER.r);
+    expect(isPaper(pixel(dark.pixels, w, 1, 1))).toBe(true);
 
     const white = paint(w, h, (x, y) => {
       if (!rect(18, 16, 62, 84, x, y)) return [PAPER.r, PAPER.g, PAPER.b];
@@ -513,5 +523,22 @@ describe("uniform photo", () => {
     expect(current).not.toBe(previous);
     expect(current.startsWith("uniform:v1:")).toBe(true);
     expect(current).toContain(`:r${RENDER_REV}:sep`);
+    expect(RENDER_REV).toBe(3);
+  });
+
+  it("frames a tile in under 5 ms once the piece is peeled", () => {
+    const w = 200;
+    const h = 250;
+    const src = paint(w, h, (x, y) => {
+      if (rect(40, 30, 160, 220, x, y)) return [22, 36, 92];
+      return [PAPER.r, PAPER.g, PAPER.b];
+    });
+    const framed = renderUniform(src, w, h, "top", 560, 700);
+    paintSeparation(new Uint8ClampedArray(framed.pixels), framed.width, framed.height);
+    const copies = Array.from({ length: 8 }, () => new Uint8ClampedArray(framed.pixels));
+    const t0 = performance.now();
+    for (const copy of copies) paintSeparation(copy, framed.width, framed.height);
+    const ms = (performance.now() - t0) / 8;
+    expect(ms).toBeLessThan(5);
   });
 });

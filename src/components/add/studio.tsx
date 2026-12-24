@@ -2003,7 +2003,7 @@ export function Studio() {
                   onClick={() => void pickOfficial(hit)}
                   disabled={busy}
                 >
-                  <div className="border border-hairline bg-paper-deep aspect-page">
+                  <div className="border border-hairline photo-ground aspect-page">
                     <img
                       src={hit.image}
                       alt={hit.title}
@@ -2030,7 +2030,7 @@ export function Studio() {
           <ul className="flex gap-4 overflow-x-auto pb-2">
             {saved.map((g) => (
               <li key={g.id} className="w-36 shrink-0 space-y-2">
-                <div className="border border-hairline bg-paper-deep aspect-page">
+                <div className="border border-hairline photo-ground aspect-page">
                   {g.reprint || !g.cutout ? (
                     <div className="flex h-full w-full flex-col items-center justify-center px-2 text-center">
                       <p className="text-sm leading-snug">{g.name}</p>
@@ -2110,7 +2110,7 @@ export function Studio() {
                         <button
                           key={hit.pageUrl + hit.title}
                           type="button"
-                          className="border border-hairline bg-paper-deep aspect-page"
+                          className="border border-hairline photo-ground aspect-page"
                           onClick={() => void pickOfficial(hit, g.id)}
                           disabled={busy}
                         >

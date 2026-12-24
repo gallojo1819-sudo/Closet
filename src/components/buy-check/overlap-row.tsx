@@ -15,7 +15,7 @@ export function OverlapRow({
         <img
           src={candidate.imageSrc}
           alt={candidate.piece.name}
-          className="aspect-[4/5] w-full object-cover bg-card"
+          className="aspect-[4/5] w-full object-cover photo-ground"
         />
         <figcaption className="mt-1 text-xs text-ink-soft truncate">{candidate.piece.name}</figcaption>
       </figure>

@@ -136,6 +136,7 @@ function CoverArt({
       thumb={thumb}
       eager={!thumb}
       nudge={false}
+      separate
       className={className}
     />
   );

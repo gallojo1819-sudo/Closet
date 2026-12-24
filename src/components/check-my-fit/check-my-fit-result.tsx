@@ -34,7 +34,7 @@ function isWearable(garment: Garment): boolean {
 function PlateRow({ garment, pool, attr, value }: { garment: Garment; pool: readonly Garment[]; attr: string; value: string }) {
   return (
     <div {...{ [attr]: value }} className="flex items-center gap-3 border border-hairline bg-paper px-2 py-2">
-      <GarmentImg garment={garment} alt="" className="size-12 shrink-0 bg-paper-deep object-contain" />
+      <GarmentImg garment={garment} alt="" separate className="size-12 shrink-0 photo-ground object-contain" />
       <p className="min-w-0 text-sm">{pieceLabel(garment, [...pool])}</p>
     </div>
   );

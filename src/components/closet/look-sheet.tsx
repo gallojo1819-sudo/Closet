@@ -599,6 +599,7 @@ export function LookSheet({
                   >
                     <GarmentImg
                       garment={g}
+                      separate
                       className="h-full w-full object-contain p-[8%]"
                     />
                     {locked && (
@@ -690,7 +691,7 @@ export function LookSheet({
                     aria-label={pieceLabel(g, closet)}
                   >
                     <div className="aspect-page border border-hairline bg-paper overflow-hidden">
-                      <GarmentImg garment={g} className="h-full w-full object-contain p-[8%]" />
+                      <GarmentImg garment={g} separate className="h-full w-full object-contain p-[8%]" />
                     </div>
                   </button>
                 ))}

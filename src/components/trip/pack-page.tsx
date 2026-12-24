@@ -396,9 +396,9 @@ export function PackPage() {
                             aria-label={`Pack ${item.name}`}
                           />
                           {g ? (
-                            <GarmentImg garment={g} alt={item.name} className="size-14 shrink-0" />
+                            <GarmentImg garment={g} alt={item.name} separate className="size-14 shrink-0 photo-ground" />
                           ) : (
-                            <div className="size-14 shrink-0 bg-paper-deep" />
+                            <div className="size-14 shrink-0 photo-ground" />
                           )}
                           <div className="min-w-0">
                             <p className="text-sm">{item.name}</p>

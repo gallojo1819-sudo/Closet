@@ -410,4 +410,6 @@ Personal wardrobe app (TanStack Start + React 19, Zustand store persisted as `cl
  size/return. Ticket Copy / Share / Print. No PR 2 preview. No closet.v6 / closet_meta /
  closet-images writes.
 
+- studio-cutout-pr-a (Dec 24 2026): every piece photo sits on `#F4EFE6` (`photo-ground`); collage tiles lost `--tint` and `.collage-piece img` multiply. Stored cut-outs are 1024×1280. `src/lib/segment.worker.ts` runs BritishWerewolf/U-2-Netp via `@huggingface/transformers` from same-origin `/models/u2netp/` (WebGPU then WASM); the ORT glue is handed over as a blob URL because Vite will not import a `/public` module. Flood cutout remains the fallback. `assessCutout` in `cutout-quality.ts` keeps leftover ground from being stamped clean. `paintSeparation` draws a contact shadow on every piece; light pieces keep the hairline. `RENDER_REV` is 3. `piecesNeedingStudio` is the all-category local pass; paid redraw stays off unless opted in, behind owner 200 / beta 40. Clean-up renders store 1024×1280 WebP 0.9 (JPEG 0.92 fallback).
+
 Follow-ups (logged, not fixed): season.ts / outfit-check XC-SEA-3 shows "A summer piece in fall." for a summer piece checked in winter (bench row 16, mules in winter); in winter it should read "A summer piece in winter."

@@ -95,7 +95,7 @@ export function GroupReview({
               data-group-card={row.index}
               className={cn("space-y-3 border border-hairline p-3", !row.kept && "opacity-40")}
             >
-              <div className="bg-paper-deep aspect-page">
+              <div className="photo-ground aspect-page">
                 <img
                   src={row.failed ? row.original || row.cutout : row.cutout || row.original}
                   alt={row.item.name}

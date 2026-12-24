@@ -159,11 +159,12 @@ export function LookBuilder({
               }}
               className={cn("border-2 text-left", edge)}
             >
-              <div className="bg-paper-deep aspect-page">
+              <div className="photo-ground aspect-page">
                 {g ? (
                   <GarmentImg
                     key={g.id}
                     garment={g}
+                    separate
                     className="slot-crossfade h-full w-full object-contain p-[8%]"
                   />
                 ) : (
@@ -209,8 +210,8 @@ export function LookBuilder({
                       picked[openSlot] === g.id ? "border-ink" : "border-hairline",
                     )}
                   >
-                    <div className="bg-paper-deep aspect-page">
-                      <GarmentImg garment={g} className="h-full w-full object-contain p-[8%]" />
+                    <div className="photo-ground aspect-page">
+                      <GarmentImg garment={g} separate className="h-full w-full object-contain p-[8%]" />
                     </div>
                     <p className="micro px-1 py-1 truncate">{pieceLabel(g, pool)}</p>
                   </button>
@@ -226,17 +227,18 @@ export function LookBuilder({
           {pieces
             .filter((g) => inSlot(g, opinion.swaps[0]!.slot))
             .map((g) => (
-              <div key={g.id} className="w-16 border-2 border-hairline">
-                <GarmentImg garment={g} className="aspect-page w-full object-contain" />
+              <div key={g.id} className="photo-ground w-16 border-2 border-hairline">
+                <GarmentImg garment={g} separate className="aspect-page w-full object-contain" />
               </div>
             ))}
           {pool
             .filter((g) => g.id === opinion.swaps[0]?.id)
             .map((g) => (
-              <div key={g.id} data-changed="" className="w-16 border-2 border-ink">
+              <div key={g.id} data-changed="" className="photo-ground w-16 border-2 border-ink">
                 <GarmentImg
                   key={g.id}
                   garment={g}
+                  separate
                   className="slot-crossfade aspect-page w-full object-contain"
                 />
               </div>

@@ -167,7 +167,7 @@ export function BookView({
                   href={`#look-${n}`}
                   className="block min-w-0 text-ink"
                 >
-                  <div className="relative aspect-square overflow-hidden border border-hairline bg-paper-deep">
+                  <div className="relative aspect-square overflow-hidden border border-hairline photo-ground">
                     <LookCollage
                       pieces={pieces}
                       thumb
@@ -240,7 +240,7 @@ function BookSpread({
           <span className="absolute left-2.5 top-2 z-10 text-[11px] uppercase tracking-[0.12em] text-ink-soft">
             {`LOOK ${n}`}
           </span>
-          <div className="relative aspect-[5/4] overflow-hidden border border-hairline bg-paper-deep">
+          <div className="relative aspect-[5/4] overflow-hidden border border-hairline photo-ground">
             <LookCollage
               pieces={pieces}
               size="card"
@@ -276,7 +276,7 @@ function BookSpread({
 function SpreadSkeleton() {
   return (
     <div aria-hidden="true">
-      <div className="relative aspect-[5/4] overflow-hidden border border-hairline bg-paper-deep">
+      <div className="relative aspect-[5/4] overflow-hidden border border-hairline photo-ground">
         <div className="absolute inset-0">
           <LookSkeleton caption={false} />
         </div>
