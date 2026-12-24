@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { occasionWord } from "./copy.ts";
 import { defaultOccasion, parseOccasionText } from "./occasion-parse.ts";
 
 const TODAY = "2026-12-23"; // Wednesday
@@ -88,5 +89,28 @@ describe("parseOccasionText", () => {
   it("reads may as a month only in a date phrase", () => {
     expect(parseOccasionText("may go out", TODAY).month).toBeNull();
     expect(parseOccasionText("outdoor wedding in May", TODAY).month).toBe(5);
+  });
+
+  it("N3: sat and sun are weekdays only in a date phrase", () => {
+    expect(parseOccasionText("sat at home", TODAY).date).toBeNull();
+    expect(parseOccasionText("sun at home", TODAY).date).toBeNull();
+    expect(parseOccasionText("on sat", TODAY).date).toBe("2026-12-26");
+    expect(parseOccasionText("next sun", TODAY).date).toBe("2026-12-27");
+    expect(parseOccasionText("this sat", TODAY).date).toBe("2026-12-26");
+    expect(parseOccasionText("sat 26", TODAY).date).toBe("2026-12-26");
+    expect(parseOccasionText("saturday", TODAY).date).toBe("2026-12-26");
+    expect(parseOccasionText("on saturday", TODAY).date).toBe("2026-12-26");
+  });
+
+  it("N4: lunch without client reads as Lunch", () => {
+    expect(occasionWord("out", "lunch")).toBe("Lunch");
+    expect(occasionWord("out", "client lunch")).toBe("Client lunch");
+    expect(occasionWord("out", "Client lunch")).toBe("Client lunch");
+  });
+
+  it("N5: home office day is weekday; plain home stays comfy", () => {
+    expect(parseOccasionText("home office day", TODAY).occasion).toBe("weekday");
+    expect(parseOccasionText("work from home", TODAY).occasion).toBe("weekday");
+    expect(parseOccasionText("lazy home day", TODAY).occasion).toBe("comfy");
   });
 });

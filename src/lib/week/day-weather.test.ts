@@ -64,6 +64,11 @@ describe("day and week weather input", () => {
     expect(week).toContain("temperature_2m_min");
     expect(week).toContain("start_date=2026-12-26");
     expect(week).toContain("end_date=2026-12-26");
+    const replaced = pack.replace(
+      "temperature_2m_max%2Cweather_code%2Cprecipitation_probability_max%2Cwind_speed_10m_max%2Cwind_gusts_10m_max",
+      "temperature_2m_max%2Ctemperature_2m_min%2Cweather_code%2Cprecipitation_probability_max%2Cwind_speed_10m_max%2Cwind_gusts_10m_max",
+    );
+    expect(weekForecastUrl(25.76, -80.19, "2026-12-26", 2)).toBe(replaced);
     const src = readFileSync(new URL("../trip/trip-forecast.ts", import.meta.url), "utf8");
     expect(src).toContain(
       'daily: "temperature_2m_max,weather_code,precipitation_probability_max,wind_speed_10m_max,wind_gusts_10m_max"',

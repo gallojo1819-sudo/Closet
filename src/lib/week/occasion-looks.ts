@@ -158,6 +158,7 @@ export function occasionLooks(
   }
   const season = seasonFromWeather(weather.f, dateFromIso(opts.date));
   const drawn: { ids: string[]; relaxed: string[]; lead: string | null; rank: number; order: number }[] = [];
+  const skippedLeads: { ids: string[]; relaxed: string[]; lead: string | null; rank: number }[] = [];
   const leads = new Set<string>();
   const want = OCCASION_LOOK_COUNT;
   for (let i = 0; i < want * 4 && drawn.length < want; i += 1) {
@@ -182,10 +183,18 @@ export function occasionLooks(
     if (!lookPasses(picked.ids, byId, ctx, opts.wardrobe)) continue;
     const key = coreComboKey(picked.ids, pool);
     if (exclude.has(key) || exclude.has(comboKey(picked.ids))) continue;
+    const lead = weekLeadPiece(pieces)?.id ?? null;
+    if (lead && leads.has(lead) && drawn.length + 1 < want) {
+      skippedLeads.push({
+        ids: picked.ids,
+        relaxed: picked.relaxed,
+        lead,
+        rank: dressRank(pieces, parsed, weather),
+      });
+      continue;
+    }
     exclude.add(key);
     exclude.add(comboKey(picked.ids));
-    const lead = weekLeadPiece(pieces)?.id ?? null;
-    if (lead && leads.has(lead) && drawn.length + 1 < want) continue;
     if (lead) leads.add(lead);
     drawn.push({
       ids: picked.ids,
@@ -194,6 +203,22 @@ export function occasionLooks(
       rank: dressRank(pieces, parsed, weather),
       order: drawn.length,
     });
+  }
+  if (drawn.length < want) {
+    for (const row of skippedLeads) {
+      if (drawn.length >= want) break;
+      const key = coreComboKey(row.ids, pool);
+      if (exclude.has(key) || exclude.has(comboKey(row.ids))) continue;
+      exclude.add(key);
+      exclude.add(comboKey(row.ids));
+      drawn.push({
+        ids: row.ids,
+        relaxed: row.relaxed,
+        lead: row.lead,
+        rank: row.rank,
+        order: drawn.length,
+      });
+    }
   }
   drawn.sort((a, b) => b.rank - a.rank || a.order - b.order);
   const looks = drawn.map((row) => ({ ids: row.ids, relaxed: row.relaxed }));

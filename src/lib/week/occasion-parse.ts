@@ -326,6 +326,18 @@ function readMonth(lower: string): number | null {
   return null;
 }
 
+const MONTH_AFTER =
+  "january|jan|february|feb|march|mar|april|apr|may|june|jun|july|jul|august|aug|september|sept|sep|october|oct|november|nov|december|dec";
+
+/** "sat"/"sun" are weekdays only after on/next/this or before a day number or month. */
+function shortWeekendAllowed(name: string, lower: string): boolean {
+  if (name !== "sat" && name !== "sun") return true;
+  if (new RegExp(`\\b(?:on|next|this)\\s+${name}\\b`).test(lower)) return true;
+  if (new RegExp(`\\b${name}\\s+\\d{1,2}\\b`).test(lower)) return true;
+  if (new RegExp(`\\b${name}\\s+(?:${MONTH_AFTER})\\b`).test(lower)) return true;
+  return false;
+}
+
 function readDate(lower: string, today: string): { date: string | null; rangeDays: number | null } {
   if (/\btomorrow\b/.test(lower)) return { date: addDaysIso(today, 1), rangeDays: null };
   if (/\bthis weekend\b/.test(lower) || /\bweekend\b/.test(lower)) {
@@ -333,6 +345,7 @@ function readDate(lower: string, today: string): { date: string | null; rangeDay
   }
   for (const [name, wd] of Object.entries(WEEKDAYS)) {
     if (name.length < 3) continue;
+    if (!shortWeekendAllowed(name, lower)) continue;
     if (new RegExp(`\\b${name}\\b`).test(lower)) return { date: nextWeekday(today, wd), rangeDays: null };
   }
   const iso = lower.match(/\b(\d{4}-\d{2}-\d{2})\b/);
@@ -375,6 +388,7 @@ function readDate(lower: string, today: string): { date: string | null; rangeDay
 function readOccasion(lower: string): Occasion | null {
   if (OUT_CUES.test(lower)) return "out";
   if (TRAVEL_CUES.test(lower) && !/\bweekend\b/.test(lower)) return "travel";
+  if (/\b(office|work)\b/.test(lower) && WEEKDAY_CUES.test(lower)) return "weekday";
   if (COMFY_CUES.test(lower)) return "comfy";
   if (WEEKEND_CUES.test(lower)) return "weekend";
   if (WEEKDAY_CUES.test(lower)) return "weekday";

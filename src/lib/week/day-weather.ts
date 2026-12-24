@@ -61,11 +61,13 @@ export function validateWeekWeatherInput(raw: unknown): WeekWeatherInput | null 
 
 /** Same query as the trip forecast, plus the daily low. Pack's URL stays untouched. */
 export function weekForecastUrl(lat: number, lon: number, startDate: string, days: number): string {
-  const base = forecastUrl(lat, lon, startDate, days);
-  return base.replace(
-    "temperature_2m_max%2Cweather_code%2Cprecipitation_probability_max%2Cwind_speed_10m_max%2Cwind_gusts_10m_max",
-    "temperature_2m_max%2Ctemperature_2m_min%2Cweather_code%2Cprecipitation_probability_max%2Cwind_speed_10m_max%2Cwind_gusts_10m_max",
+  const base = new URL(forecastUrl(lat, lon, startDate, days));
+  const q = new URLSearchParams(base.search);
+  q.set(
+    "daily",
+    "temperature_2m_max,temperature_2m_min,weather_code,precipitation_probability_max,wind_speed_10m_max,wind_gusts_10m_max",
   );
+  return `${base.origin}${base.pathname}?${q.toString()}`;
 }
 
 function timeoutSignal(): AbortSignal {

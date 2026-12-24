@@ -52,6 +52,7 @@ import {
 import { isAllowedTier } from "../auth/beta-access.ts";
 import { clearOtherTripPlans } from "../trip/trip-store.ts";
 import { clearOtherWardrobeModes } from "../wardrobe-mode.ts";
+import { clearOtherWeekPlans } from "../week/week-store.ts";
 import { idbCount, isCloudSrc, rewriteCloudSrcs } from "./src.ts";
 import {
   addLookTombstone,
@@ -780,6 +781,7 @@ async function applyReplacement(userId: string, next: ReturnType<typeof planAcco
   );
   clearOtherTripPlans(userId);
   clearOtherWardrobeModes(userId);
+  clearOtherWeekPlans(userId);
 }
 
 async function restoreOwnRef(userId: string): Promise<void> {

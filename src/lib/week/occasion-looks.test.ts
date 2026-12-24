@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { livePool } from "../rack.ts";
 import { testCloset } from "../__fixtures__/snapshot.ts";
@@ -215,6 +216,14 @@ describe("occasionLooks", () => {
         }
       }
     }
+  });
+
+  it("N8: a lead-repeat look stays available when fewer than three looks were found", () => {
+    const src = readFileSync(new URL("./occasion-looks.ts", import.meta.url), "utf8");
+    expect(src).toContain("skippedLeads");
+    expect(src).toContain("if (drawn.length < want)");
+    const keep = src.slice(src.indexOf("const lead = weekLeadPiece"));
+    expect(keep.indexOf("skippedLeads.push")).toBeLessThan(keep.indexOf("exclude.add(key)"));
   });
 
   it("writes nothing while planning", async () => {
