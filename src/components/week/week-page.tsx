@@ -160,8 +160,6 @@ export function WeekPage() {
   }, [hydrated, ownerSeed, garmentsAll, taste, journal, wardrobe]);
 
   const run = async (phrase: string, nextCounter: number) => {
-    const req = occasionReq.current + 1;
-    occasionReq.current = req;
     const trimmed = phrase.trim();
     if (!trimmed) {
       setFormNote(WEEK_EMPTY_INPUT);
@@ -173,6 +171,8 @@ export function WeekPage() {
       setWeatherNote(null);
       return;
     }
+    const req = occasionReq.current + 1;
+    occasionReq.current = req;
     setFormNote(null);
     setLoading(true);
     try {
