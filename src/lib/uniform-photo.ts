@@ -813,27 +813,67 @@ function compositeOnPaper(sample: Sample): { r: number; g: number; b: number } {
 
 const LIGHT_PIECE_LUM = 190;
 
-function awayFromPaper(r: number, g: number, b: number): boolean {
-  return Math.max(Math.abs(r - PAPER.r), Math.abs(g - PAPER.g), Math.abs(b - PAPER.b)) > 8;
-}
-
 /** Drop specks and one-pixel jags so the hairline follows the garment, not JPEG dust. */
-function solidGarment(raw: Uint8Array, w: number, h: number): Uint8Array {
-  const kept = new Uint8Array(raw.length);
-  for (let y = 1; y < h - 1; y++) {
-    for (let x = 1; x < w - 1; x++) {
-      const p = y * w + x;
+function solidGarment(
+  raw: Uint8Array,
+  w: number,
+  h: number,
+  kept: Uint8Array,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+): void {
+  kept.fill(0);
+  const row = solidRow;
+  const top = Math.max(1, y0);
+  const bot = Math.min(h - 2, y1);
+  const left = Math.max(1, x0);
+  const right = Math.min(w - 2, x1);
+  for (let y = top; y <= bot; y++) {
+    const up = (y - 1) * w;
+    const mid = y * w;
+    const dn = (y + 1) * w;
+    const xa = Math.max(0, left - 1);
+    const xb = Math.min(w - 1, right + 1);
+    for (let x = xa; x <= xb; x++) row[x] = raw[up + x]! + raw[mid + x]! + raw[dn + x]!;
+    for (let x = left; x <= right; x++) {
+      const p = mid + x;
       if (!raw[p]) continue;
-      let n = 0;
-      for (let dy = -1; dy <= 1; dy++) {
-        for (let dx = -1; dx <= 1; dx++) {
-          if (raw[(y + dy) * w + (x + dx)]) n++;
-        }
-      }
-      if (n >= 6) kept[p] = 1;
+      if (row[x - 1]! + row[x]! + row[x + 1]! >= 6) kept[p] = 1;
     }
   }
-  return kept;
+}
+
+function boxSum(src: Uint8Array, w: number, h: number, radius: number): Uint16Array {
+  const vert = new Uint16Array(src.length);
+  for (let x = 0; x < w; x++) {
+    let n = 0;
+    for (let y = 0; y <= radius && y < h; y++) n += src[y * w + x]!;
+    vert[x] = n;
+    for (let y = 1; y < h; y++) {
+      const add = y + radius;
+      const drop = y - radius - 1;
+      if (add < h) n += src[add * w + x]!;
+      if (drop >= 0) n -= src[drop * w + x]!;
+      vert[y * w + x] = n;
+    }
+  }
+  const out = new Uint16Array(src.length);
+  for (let y = 0; y < h; y++) {
+    const row = y * w;
+    let n = 0;
+    for (let x = 0; x <= radius && x < w; x++) n += vert[row + x]!;
+    out[row] = n;
+    for (let x = 1; x < w; x++) {
+      const add = x + radius;
+      const drop = x - radius - 1;
+      if (add < w) n += vert[row + add]!;
+      if (drop >= 0) n -= vert[row + drop]!;
+      out[row + x] = n;
+    }
+  }
+  return out;
 }
 
 /**
@@ -841,36 +881,54 @@ function solidGarment(raw: Uint8Array, w: number, h: number): Uint8Array {
  * otherwise get a line through the cloth. Fill those holes so the hairline
  * sits only on the outside edge.
  */
-function fillGarmentHoles(mask: Uint8Array, w: number, h: number): Uint8Array {
-  const outside = new Uint8Array(w * h);
-  const stack: number[] = [];
-  const push = (p: number) => {
+function fillGarmentHoles(
+  mask: Uint8Array,
+  w: number,
+  h: number,
+  filled: Uint8Array,
+  outside: Uint8Array,
+  stack: Int32Array,
+): void {
+  const n = w * h;
+  outside.fill(0);
+  let sp = 0;
+  const seed = (p: number) => {
     if (outside[p] || mask[p]) return;
     outside[p] = 1;
-    stack.push(p);
+    stack[sp++] = p;
   };
   for (let x = 0; x < w; x++) {
-    push(x);
-    push((h - 1) * w + x);
+    seed(x);
+    seed((h - 1) * w + x);
   }
   for (let y = 0; y < h; y++) {
-    push(y * w);
-    push(y * w + (w - 1));
+    seed(y * w);
+    seed(y * w + (w - 1));
   }
-  while (stack.length) {
-    const p = stack.pop()!;
-    const x = p % w;
-    const y = (p / w) | 0;
-    if (x > 0) push(p - 1);
-    if (x + 1 < w) push(p + 1);
-    if (y > 0) push(p - w);
-    if (y + 1 < h) push(p + w);
+  while (sp) {
+    const start = stack[--sp]!;
+    const y = (start / w) | 0;
+    const row = y * w;
+    let left = start;
+    while (left > row && !mask[left - 1] && !outside[left - 1]) {
+      left--;
+      outside[left] = 1;
+    }
+    let right = start;
+    while (right + 1 < row + w && !mask[right + 1] && !outside[right + 1]) {
+      right++;
+      outside[right] = 1;
+    }
+    if (y > 0) {
+      const up = row - w;
+      for (let x = left; x <= right; x++) seed(up + (x - row));
+    }
+    if (y + 1 < h) {
+      const dn = row + w;
+      for (let x = left; x <= right; x++) seed(dn + (x - row));
+    }
   }
-  const filled = mask.slice();
-  for (let p = 0; p < filled.length; p++) {
-    if (!outside[p]) filled[p] = 1;
-  }
-  return filled;
+  for (let p = 0; p < n; p++) filled[p] = mask[p] || !outside[p] ? 1 : 0;
 }
 
 /**
@@ -879,105 +937,163 @@ function fillGarmentHoles(mask: Uint8Array, w: number, h: number): Uint8Array {
  */
 function smoothOutline(mask: Uint8Array, w: number, h: number): Uint8Array {
   const core = new Uint8Array(mask.length);
+  const counts = boxSum(mask, w, h, 2);
   for (let y = 2; y < h - 2; y++) {
     for (let x = 2; x < w - 2; x++) {
-      let n = 0;
-      for (let dy = -2; dy <= 2; dy++) {
-        for (let dx = -2; dx <= 2; dx++) {
-          if (mask[(y + dy) * w + (x + dx)]) n++;
-        }
-      }
-      if (n >= 18) core[y * w + x] = 1;
+      const p = y * w + x;
+      if (counts[p]! >= 18) core[p] = 1;
     }
   }
   const grown = core.slice();
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      const p = y * w + x;
-      if (core[p]) continue;
-      let touch = false;
-      for (let dy = -2; dy <= 2 && !touch; dy++) {
-        for (let dx = -2; dx <= 2; dx++) {
-          const yy = y + dy;
-          const xx = x + dx;
-          if (yy < 0 || xx < 0 || yy >= h || xx >= w) continue;
-          if (core[yy * w + xx]) touch = true;
-        }
-      }
-      if (touch) grown[p] = 1;
-    }
+  const near = boxSum(core, w, h, 2);
+  for (let p = 0; p < grown.length; p++) {
+    if (!core[p] && near[p]) grown[p] = 1;
   }
   return grown;
 }
 
 /**
- * Grid and detail only. A light piece gets a 1px hairline and a short contact
- * shadow so it separates from the paper. A dark piece is already separate.
- * A near-white piece uses the same edge, drawn lighter. The paper colour
- * itself is unchanged.
+ * Grid, detail, collage, and framed thumbs. Every piece gets a short contact
+ * shadow so it separates from the paper. A light piece also keeps a 1px
+ * hairline; a near-white piece uses the same edge, drawn lighter. The paper
+ * colour itself is unchanged.
  */
-function paintSeparation(pixels: Uint8ClampedArray, outW: number, outH: number): void {
-  const raw = new Uint8Array(outW * outH);
+let sepRaw = new Uint8Array(0);
+let sepKept = new Uint8Array(0);
+let sepFilled = new Uint8Array(0);
+let sepOutside = new Uint8Array(0);
+let sepStack = new Int32Array(0);
+let solidRow = new Uint8Array(0);
+const PAPER_R = PAPER.r;
+const PAPER_G = PAPER.g;
+const PAPER_B = PAPER.b;
+const PAPER32 = ((255 << 24) | (PAPER.b << 16) | (PAPER.g << 8) | PAPER.r) >>> 0;
+
+function ensureSepScratch(nPix: number, w: number): void {
+  if (sepRaw.length === nPix && solidRow.length === w) return;
+  sepRaw = new Uint8Array(nPix);
+  sepKept = new Uint8Array(nPix);
+  sepFilled = new Uint8Array(nPix);
+  sepOutside = new Uint8Array(nPix);
+  sepStack = new Int32Array(nPix);
+  solidRow = new Uint8Array(w);
+}
+
+export function paintSeparation(pixels: Uint8ClampedArray, outW: number, outH: number): void {
+  const nPix = outW * outH;
+  ensureSepScratch(nPix, outW);
+  const raw = sepRaw;
+  raw.fill(0);
   let lumSum = 0;
   let n = 0;
-  for (let i = 0; i < outW * outH; i++) {
-    const o = i * 4;
-    const r = pixels[o]!;
-    const g = pixels[o + 1]!;
-    const b = pixels[o + 2]!;
-    if (!awayFromPaper(r, g, b)) continue;
-    raw[i] = 1;
-    lumSum += (r + g + b) / 3;
-    n++;
-  }
-  if (n < 8 || lumSum / n < LIGHT_PIECE_LUM) return;
-  let spreadSum = 0;
-  for (let i = 0; i < outW * outH; i++) {
-    if (!raw[i]) continue;
-    const o = i * 4;
-    const r = pixels[o]!;
-    const g = pixels[o + 1]!;
-    const b = pixels[o + 2]!;
-    spreadSum += Math.max(r, g, b) - Math.min(r, g, b);
-  }
-  // A near-white cloth is only a few points from the paper, so the line stays faint.
-  const nearWhite = lumSum / n >= 228 && spreadSum / n < 16;
-  const hairMix = nearWhite ? 0.06 : 0.1;
-  const shadowStrength = nearWhite ? 0.06 : 0.1;
-  const filled = fillGarmentHoles(solidGarment(raw, outW, outH), outW, outH);
-  const piece = nearWhite ? smoothOutline(filled, outW, outH) : filled;
-  const shadow = new Float32Array(outW * outH);
-  for (let y = 0; y < outH; y++) {
-    for (let x = 0; x < outW; x++) {
-      if (!piece[y * outW + x]) continue;
-      for (let dy = 0; dy <= 2; dy++) {
-        for (let dx = -2; dx <= 2; dx++) {
-          const xx = x + dx;
-          const yy = y + 1 + dy;
-          if (xx < 0 || yy < 0 || xx >= outW || yy >= outH) continue;
-          const weight = dx === 0 && dy === 0 ? 1 : Math.abs(dx) + dy === 1 ? 0.65 : 0.35;
-          const at = yy * outW + xx;
-          if (weight > shadow[at]!) shadow[at] = weight;
-        }
+  let minX = outW;
+  let minY = outH;
+  let maxX = 0;
+  let maxY = 0;
+  if (pixels.byteOffset % 4 === 0 && pixels.byteOffset + nPix * 4 <= pixels.buffer.byteLength) {
+    const packed = new Uint32Array(pixels.buffer, pixels.byteOffset, nPix);
+    for (let y = 0, i = 0; y < outH; y++) {
+      for (let x = 0; x < outW; x++, i++) {
+        const v = packed[i]!;
+        if (v === PAPER32) continue;
+        const r = v & 255;
+        const g = (v >> 8) & 255;
+        const b = (v >> 16) & 255;
+        const dr = r - PAPER_R;
+        const dg = g - PAPER_G;
+        const db = b - PAPER_B;
+        if (dr <= 8 && dr >= -8 && dg <= 8 && dg >= -8 && db <= 8 && db >= -8) continue;
+        raw[i] = 1;
+        lumSum += (r + g + b) / 3;
+        n++;
+        if (x < minX) minX = x;
+        if (y < minY) minY = y;
+        if (x > maxX) maxX = x;
+        if (y > maxY) maxY = y;
+      }
+    }
+  } else {
+    for (let y = 0, i = 0, o = 0; y < outH; y++) {
+      for (let x = 0; x < outW; x++, i++, o += 4) {
+        const r = pixels[o]!;
+        const g = pixels[o + 1]!;
+        const b = pixels[o + 2]!;
+        if (r === PAPER_R && g === PAPER_G && b === PAPER_B) continue;
+        const dr = r - PAPER_R;
+        const dg = g - PAPER_G;
+        const db = b - PAPER_B;
+        if (dr <= 8 && dr >= -8 && dg <= 8 && dg >= -8 && db <= 8 && db >= -8) continue;
+        raw[i] = 1;
+        lumSum += (r + g + b) / 3;
+        n++;
+        if (x < minX) minX = x;
+        if (y < minY) minY = y;
+        if (x > maxX) maxX = x;
+        if (y > maxY) maxY = y;
       }
     }
   }
-  for (let y = 0; y < outH; y++) {
-    for (let x = 0; x < outW; x++) {
+  if (n < 8) return;
+  const light = lumSum / n >= LIGHT_PIECE_LUM;
+  let spreadSum = 0;
+  if (light) {
+    for (let i = 0, o = 0; i < nPix; i++, o += 4) {
+      if (!raw[i]) continue;
+      const r = pixels[o]!;
+      const g = pixels[o + 1]!;
+      const b = pixels[o + 2]!;
+      const mx = r > g ? (r > b ? r : b) : g > b ? g : b;
+      const mn = r < g ? (r < b ? r : b) : g < b ? g : b;
+      spreadSum += mx - mn;
+    }
+  }
+  // A near-white cloth is only a few points from the paper, so the line stays faint.
+  const nearWhite = light && lumSum / n >= 228 && spreadSum / n < 16;
+  const hairMix = light ? (nearWhite ? 0.06 : 0.1) : 0;
+  const shadowStrength = nearWhite ? 0.06 : 0.1;
+  // Light pieces need a cleaned mask so the hairline follows cloth, not JPEG dust.
+  // A dark piece draws only the contact shadow, so the raw mask is enough.
+  let piece: Uint8Array = raw;
+  if (light) {
+    solidGarment(raw, outW, outH, sepKept, minX, minY, maxX, maxY);
+    fillGarmentHoles(sepKept, outW, outH, sepFilled, sepOutside, sepStack);
+    piece = nearWhite ? smoothOutline(sepFilled, outW, outH) : sepFilled;
+  }
+  const x0 = Math.max(0, minX - 3);
+  const y0 = Math.max(0, minY - 1);
+  const x1 = Math.min(outW - 1, maxX + 3);
+  const y1 = Math.min(outH - 1, maxY + 4);
+  for (let y = y0; y <= y1; y++) {
+    for (let x = x0; x <= x1; x++) {
       const p = y * outW + x;
       if (piece[p]) continue;
       const o = p * 4;
-      let hair = false;
-      if (x > 0 && piece[p - 1]) hair = true;
-      else if (x + 1 < outW && piece[p + 1]) hair = true;
-      else if (y > 0 && piece[p - outW]) hair = true;
-      else if (y + 1 < outH && piece[p + outW]) hair = true;
-      if (hair) {
-        pixels[o] = Math.round(pixels[o]! * (1 - hairMix) + 23 * hairMix);
-        pixels[o + 1] = Math.round(pixels[o + 1]! * (1 - hairMix) + 20 * hairMix);
-        pixels[o + 2] = Math.round(pixels[o + 2]! * (1 - hairMix) + 15 * hairMix);
+      if (hairMix > 0) {
+        let hair = false;
+        if (x > 0 && piece[p - 1]) hair = true;
+        else if (x + 1 < outW && piece[p + 1]) hair = true;
+        else if (y > 0 && piece[p - outW]) hair = true;
+        else if (y + 1 < outH && piece[p + outW]) hair = true;
+        if (hair) {
+          pixels[o] = Math.round(pixels[o]! * (1 - hairMix) + 23 * hairMix);
+          pixels[o + 1] = Math.round(pixels[o + 1]! * (1 - hairMix) + 20 * hairMix);
+          pixels[o + 2] = Math.round(pixels[o + 2]! * (1 - hairMix) + 15 * hairMix);
+        }
       }
-      const k = shadow[p]!;
+      let k = 0;
+      const above = y > 0 ? piece[p - outW] : 0;
+      if (above) k = 1;
+      else {
+        if (y > 0 && ((x > 0 && piece[p - outW - 1]) || (x + 1 < outW && piece[p - outW + 1]))) k = 0.65;
+        else if (y > 1 && piece[p - outW - outW]) k = 0.65;
+        else if (
+          (y > 0 && ((x > 1 && piece[p - outW - 2]) || (x + 2 < outW && piece[p - outW + 2]))) ||
+          (y > 1 && ((x > 0 && piece[p - outW - outW - 1]) || (x + 1 < outW && piece[p - outW - outW + 1]))) ||
+          (y > 2 && piece[p - outW - outW - outW])
+        ) {
+          k = 0.35;
+        }
+      }
       if (k > 0) {
         const mix = shadowStrength * k;
         pixels[o] = Math.round(pixels[o]! * (1 - mix));
@@ -1000,7 +1116,7 @@ export type UniformRenderOpts = { separate?: boolean };
  * Crop to the piece and place it on paper. The scale is the type's padding:
  * the whole piece stays inside the frame (a shoe is not cropped to look bigger).
  * Downscales area-average. Everything else is bilinear. `separate` draws a
- * hairline and contact shadow behind a light piece.
+ * contact shadow on every piece, and a hairline on a light piece.
  */
 export function renderUniform(
   src: Uint8ClampedArray,

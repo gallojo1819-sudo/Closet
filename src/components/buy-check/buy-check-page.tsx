@@ -221,7 +221,7 @@ export function BuyCheckPage() {
             runCheck(manualCandidate({ name: manualName, category: manualCategory }, phase.imageSrc));
           }}
         >
-          <img src={phase.imageSrc} alt="" className="max-h-64 object-contain bg-card" />
+          <img src={phase.imageSrc} alt="" className="max-h-64 object-contain photo-ground" />
           <label className="block text-sm">
             {ASK_CATEGORY}
             <select

@@ -1,12 +1,12 @@
 import { GarmentImg } from "@/components/closet/gimg";
-import { collageLayout, missingPlateName, tileTint } from "@/lib/look-collage";
+import { collageLayout, missingPlateName } from "@/lib/look-collage";
 import type { Garment } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 /**
- * "Rack, jacket first" collage (Creative Director's .lay). Every piece sits on its own opaque,
- * softly tinted 4:5 tile; the cutout multiplies into the tint, so there are no white boxes and
- * nothing is cropped. The jacket tile is big at the upper left and stacks above the top, which
+ * "Rack, jacket first" collage (Creative Director's .lay). Every piece sits on the same
+ * #F4EFE6 4:5 tile, with a contact shadow so it separates from the paper. The jacket tile
+ * is big at the upper left and stacks above the top, which
  * sits behind it on the right; trousers lower right; shoes small at the lower left, above all.
  *
  * Hover spread (the centre rack card, or Today's paper) is CSS on --hx/--hy/--hr, fine pointers
@@ -94,6 +94,7 @@ export function LookCollage({
             thumb={!sharp}
             eager={loadNow}
             nudge={false}
+            separate
             className={cn("absolute inset-0 h-full w-full", flips?.has(p.g.id) && "flip")}
           />
         );
@@ -109,7 +110,6 @@ export function LookCollage({
               width: `${p.w}%`,
               zIndex: picked ? 50 : p.z,
               aspectRatio: p.tall ? "4 / 6" : undefined,
-              ["--tint" as string]: tileTint(p.g),
               ["--hx" as string]: `${hover.x}px`,
               ["--hy" as string]: `${hover.y}px`,
               ["--hr" as string]: `${hover.r}deg`,

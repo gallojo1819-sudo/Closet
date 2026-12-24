@@ -225,6 +225,7 @@ describe("a camera photo labeled cutout is not a plate", () => {
   it("the signed-in closet pass does not skip reprint false", () => {
     const route = readFileSync(new URL("../routes/closet.tsx", import.meta.url), "utf8");
     assert.match(route, /jacketsNeedingPlate\(garmentsAll\)/);
+    assert.match(route, /piecesNeedingStudio\(garmentsAll\)/);
     assert.equal(route.includes("rawOuterwearCovers"), false);
   });
 });

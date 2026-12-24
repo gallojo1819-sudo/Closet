@@ -432,7 +432,7 @@ export const PiecePhoto = memo(function PiecePhoto({
   noteSheetRender("cover");
   if (view === "me") return <OnMeBridge garment={garment} />;
   return (
-    <div className="bg-paper-deep aspect-page" style={{ viewTransitionName: `piece-${garment.id}` }}>
+    <div className="photo-ground aspect-page" style={{ viewTransitionName: `piece-${garment.id}` }}>
       <PhotoBody garment={garment} view={view} coverTick={coverTick} originalSrc={originalSrc} />
     </div>
   );
@@ -455,7 +455,7 @@ function PhotoBody({
 }) {
   if (view === "print" && needsReprintTile(garment)) {
     return (
-      <div className="flex h-full w-full flex-col items-center justify-center bg-paper-deep px-6 text-center">
+      <div className="flex h-full w-full flex-col items-center justify-center photo-ground px-6 text-center">
         <p className="font-editorial text-2xl tracking-tight">{displayName(garment)}</p>
         <p className="mt-3 text-xs text-ink-soft">{REPRINT_CAPTION}</p>
       </div>

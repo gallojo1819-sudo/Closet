@@ -42,11 +42,11 @@ export function GarmentTile({
     >
       <div className="card-lift">
       <div
-        className="relative bg-paper-deep border border-hairline overflow-hidden aspect-page"
+        className="relative photo-ground border border-hairline overflow-hidden aspect-page"
         style={{ viewTransitionName: "none" }}
       >
         {paper ? (
-          <div className="absolute inset-0 flex flex-col items-center justify-center bg-paper-deep px-3 text-center">
+          <div className="absolute inset-0 flex flex-col items-center justify-center photo-ground px-3 text-center">
             <p className="text-sm leading-snug">{pieceLabel(garment, pool)}</p>
             {reprint ? <span className="micro mt-3 underline">Reprint</span> : null}
           </div>

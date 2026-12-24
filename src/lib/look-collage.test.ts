@@ -435,8 +435,11 @@ describe("source pins", () => {
     assert.match(comp, /aria-pressed=\{activeId === p\.g\.id\}/);
     const css = src("../styles.css");
     assert.match(css, /\.look-collage \{\s*aspect-ratio: 1 \/ 1\.28;/);
-    assert.match(css, /\.collage-piece \{[^}]*aspect-ratio: 4 \/ 5;[^}]*border-radius: 3px;[^}]*background: var\(--tint, #ece5d8\);[^}]*isolation: isolate;/);
-    assert.match(css, /\.collage-piece img \{\s*mix-blend-mode: multiply;/);
+    assert.match(css, /\.collage-piece \{[^}]*aspect-ratio: 4 \/ 5;[^}]*border-radius: 3px;[^}]*background: #f4efe6;[^}]*isolation: isolate;/);
+    assert.equal(/\.collage-piece img \{\s*mix-blend-mode: multiply;/.test(css), false);
+    assert.match(css, /\.photo-ground \{\s*background-color: #f4efe6;/);
+    assert.equal(comp.includes("tileTint"), false);
+    assert.match(comp, /separate/);
     assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{\s*\.collage-piece \{\s*transition: none;/);
   });
 

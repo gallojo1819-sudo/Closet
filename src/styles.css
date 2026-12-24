@@ -124,7 +124,11 @@
   }
 }
 
-/* Rack, jacket first (CD .lay / .pc): opaque tinted tiles; the cutout multiplies into the tint. */
+/* One studio paper behind every collage piece. */
+.photo-ground {
+  background-color: #f4efe6;
+}
+/* Rack, jacket first (CD .lay / .pc): opaque #F4EFE6 tiles. */
 .look-collage {
   aspect-ratio: 1 / 1.28;
 }
@@ -132,7 +136,7 @@
   position: absolute;
   aspect-ratio: 4 / 5;
   border-radius: 3px;
-  background: var(--tint, #ece5d8);
+  background: #f4efe6;
   isolation: isolate;
   overflow: hidden;
   box-shadow:
@@ -149,7 +153,7 @@
     0 14px 28px -10px rgb(60 45 25 / 0.35);
 }
 .collage-piece img {
-  mix-blend-mode: multiply;
+  mix-blend-mode: normal;
 }
 .collage-piece .flip img {
   transform: scaleX(-1);

@@ -40,7 +40,7 @@ export function CleanUpPanel({
         <p className="micro text-ink-soft">Nothing changes until you choose.</p>
         <div className="mt-2 grid grid-cols-2 gap-2">
           <figure className="min-w-0">
-            <div className="aspect-[4/5] bg-paper-deep">
+            <div className="aspect-[4/5] photo-ground">
               {originalSrc ? (
                 <img src={originalSrc} alt="Your photo" className="h-full w-full object-contain" />
               ) : null}
@@ -56,7 +56,7 @@ export function CleanUpPanel({
             </button>
           </figure>
           <figure className="min-w-0">
-            <div className="aspect-[4/5] bg-paper-deep">
+            <div className="aspect-[4/5] photo-ground">
               <img src={renderSrc} alt="Cleaned up" className="h-full w-full object-contain" />
             </div>
             <figcaption className="micro mt-1 text-ink-soft">Cleaned up</figcaption>

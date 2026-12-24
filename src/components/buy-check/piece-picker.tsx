@@ -19,7 +19,7 @@ export function PiecePicker({
               onClick={() => onPick(choice.src)}
               className="w-full min-h-11 text-left"
             >
-              <img src={choice.src} alt={choice.name} className="aspect-[4/5] w-full object-cover bg-card" />
+              <img src={choice.src} alt={choice.name} className="aspect-[4/5] w-full object-cover photo-ground" />
               <span className="mt-1 block text-sm text-ink">{choice.name}</span>
             </button>
           </li>

@@ -402,7 +402,8 @@ function Today() {
                       alt=""
                       nudge={false}
                       eager
-                      className="size-5 object-contain"
+                      separate
+                      className="size-5 object-contain photo-ground"
                     />
                   ))}
                 </div>
@@ -523,7 +524,8 @@ function Today() {
                       garment={g}
                       alt=""
                       nudge={false}
-                      className="size-14 object-contain bg-paper-deep"
+                      separate
+                      className="size-14 object-contain photo-ground"
                     />
                     {locked && (
                       <span className="absolute left-0 top-0 micro bg-paper px-1 py-0.5 text-ink border border-hairline">
@@ -674,7 +676,7 @@ function Today() {
                     <li key={alt.ids.join(",")} data-today-alternate={i} className="flex items-center gap-3">
                       <div className="flex shrink-0 gap-1">
                         {alt.pieces.slice(0, 4).map((g) => (
-                          <GarmentImg key={g.id} garment={g} alt="" nudge={false} className="size-10 object-contain bg-paper-deep" />
+                          <GarmentImg key={g.id} garment={g} alt="" nudge={false} separate className="size-10 object-contain photo-ground" />
                         ))}
                       </div>
                       <p className="min-w-0 flex-1 text-sm leading-snug">{alt.pieces.map((g) => pieceLabel(g, garments)).join(" · ")}</p>

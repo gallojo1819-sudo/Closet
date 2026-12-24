@@ -165,7 +165,7 @@ export function OutlineJacket({
       <div className="relative z-10 w-full max-w-md border border-hairline bg-paper">
         <div
           ref={frameRef}
-          className="relative aspect-page bg-paper-deep"
+          className="relative aspect-page photo-ground"
           style={{ touchAction: "none" }}
         >
           {shown ? (

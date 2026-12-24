@@ -452,7 +452,7 @@ export function PlateRack({ label, children, looks }: { label: string; children:
               aria-current={i === active ? "true" : undefined}
               onClick={() => scrollToIndex(i)}
             >
-              {thumbs?.[i] ? <GarmentImg garment={thumbs[i]!} nudge={false} className="h-full w-full" /> : null}
+              {thumbs?.[i] ? <GarmentImg garment={thumbs[i]!} nudge={false} separate className="h-full w-full" /> : null}
             </button>
           ))}
           <i className="plate-rack-progress" style={{ width: `${((active + 1) / n) * 100}%` }} />

@@ -29,7 +29,7 @@ import {
 } from "@/lib/images";
 import { derivedCategory } from "@/lib/garment-category";
 import { pieceLabel } from "@/lib/piece-label";
-import { jacketsNeedingPlate, needsReprintTile } from "@/lib/plate";
+import { jacketsNeedingPlate, needsReprintTile, piecesNeedingStudio } from "@/lib/plate";
 import { scheduleOuterwearPlates } from "@/lib/plate-pass";
 import { daysIdle } from "@/lib/style";
 import { useAccount } from "@/lib/cloud/account";
@@ -62,13 +62,16 @@ function ClosetPage() {
   const router = useRouter();
   const hydrated = useCloset((s) => s.hydrated);
   const garmentsAll = useCloset((s) => s.garments);
-  const plateIds = jacketsNeedingPlate(garmentsAll)
+  const plateIds = piecesNeedingStudio(garmentsAll)
+    .map((g) => g.id)
+    .join(",");
+  const jacketIds = jacketsNeedingPlate(garmentsAll)
     .map((g) => g.id)
     .join(",");
   useEffect(() => {
-    if (!hydrated || !plateIds) return;
+    if (!hydrated || (!plateIds && !jacketIds)) return;
     scheduleOuterwearPlates();
-  }, [hydrated, plateIds]);
+  }, [hydrated, plateIds, jacketIds]);
   const account = useAccount();
   const wardrobe = useCurrentWardrobeMode();
   const importCloset = useCloset((s) => s.importCloset);

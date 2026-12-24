@@ -154,6 +154,7 @@ export function FlatLay({
             thumb={thumb}
             eager={!thumb}
             nudge={false}
+            separate
             className="w-full aspect-page object-contain drop-shadow-sm"
           />
         );

@@ -18,6 +18,7 @@ export default tseslint.config(
       "node_modules/**",
       "artifacts/**",
       "src/routeTree.gen.ts",
+      "public/models/**",
     ],
   },
   js.configs.recommended,

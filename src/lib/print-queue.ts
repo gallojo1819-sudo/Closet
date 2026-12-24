@@ -8,6 +8,7 @@ import { getSupabase } from "./cloud/client.ts";
 import { garmentV2Fields, garmentWriter, mirrorGarmentFields } from "./data/mirror.ts";
 import { dataUrlToBlob, imageKey, notifyImage, putImage } from "./images.ts";
 import { cleanUpWanted, noteCleanUp, runCleanUp, type CleanUpRun } from "./clean-up.ts";
+import { DISPLAY_JPEG_QUALITY, DISPLAY_WEBP_QUALITY } from "./uniform-frame.ts";
 import { NEW_PIECE_NAME, withTimeout } from "./ingest.ts";
 import { isFakeName } from "./rack.ts";
 import { judgeHeldPlate } from "./packshot-search.ts";
@@ -30,6 +31,34 @@ async function toLocalDataUrl(src: string): Promise<string> {
     r.onerror = () => reject(new Error("print"));
     r.readAsDataURL(blob);
   });
+}
+
+/** 1024×1280 studio frame, opaque on #F4EFE6. WebP 0.9, JPEG 0.92 if WebP is missing. */
+export async function encodeStudioRender(src: string): Promise<string> {
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const el = new Image();
+    el.onload = () => resolve(el);
+    el.onerror = () => reject(new Error("resize"));
+    el.src = src;
+  });
+  const c = document.createElement("canvas");
+  c.width = 1024;
+  c.height = 1280;
+  const ctx = c.getContext("2d");
+  if (!ctx) return src;
+  ctx.fillStyle = "#F4EFE6";
+  ctx.fillRect(0, 0, 1024, 1280);
+  const scale = Math.min(1024 / Math.max(img.naturalWidth, 1), 1280 / Math.max(img.naturalHeight, 1));
+  const dw = img.naturalWidth * scale;
+  const dh = img.naturalHeight * scale;
+  ctx.drawImage(img, (1024 - dw) / 2, (1280 - dh) / 2, dw, dh);
+  try {
+    const webp = c.toDataURL("image/webp", DISPLAY_WEBP_QUALITY);
+    if (webp.startsWith("data:image/webp")) return webp;
+  } catch {
+    /* jpeg fallback */
+  }
+  return c.toDataURL("image/jpeg", DISPLAY_JPEG_QUALITY);
 }
 
 async function shrinkJpeg(src: string, max: number, q = 0.85): Promise<string> {
@@ -303,8 +332,8 @@ export async function startCleanUp(id: string, original: string): Promise<CleanU
         return patch.matteQuality === "clean";
       },
       saveRender: async (key, dataUrl) => {
-        const jpeg = await shrinkJpeg(await toLocalDataUrl(dataUrl), 900, 0.85);
-        await putImage(key, dataUrlToBlob(jpeg));
+        const framed = await encodeStudioRender(await toLocalDataUrl(dataUrl));
+        await putImage(key, dataUrlToBlob(framed));
         notifyImage(key);
       },
     });

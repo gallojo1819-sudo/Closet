@@ -97,7 +97,7 @@ export function uniformCacheKey(stable: string): string {
  * Bump when the pixels change and the frame size does not. The `uniform:v1:`
  * prefix stays, so a new revision misses the previous bitmap.
  */
-export const RENDER_REV = 2;
+export const RENDER_REV = 3;
 
 export function uniformFrameKey(
   stable: string,

@@ -4,11 +4,14 @@
  * Floods only background connected to the frame so khaki-on-cream stays.
  */
 
+import { assessCutout, qualityAfterGate } from "./cutout-quality.ts";
+import { segmentPhoto } from "./segment.ts";
+
 const PAPER = { r: 244, g: 239, b: 230 };
 const BORDER = 10;
 const OUTLIER_TOL = 34;
-const OUT_W = 720;
-const OUT_H = 900;
+export const OUT_W = 1024;
+export const OUT_H = 1280;
 const PAD = 0.1;
 
 export type MatteQuality = "clean" | "ok" | "busy";
@@ -464,6 +467,21 @@ function floodBackground(
   }
 }
 
+/** Apply a U-2-Netp mask. Alpha under 24 is treated as gone when the piece is trimmed. */
+export function applySegmentMask(
+  data: Uint8ClampedArray,
+  w: number,
+  h: number,
+  mask: Uint8Array,
+): void {
+  const n = Math.min(w * h, mask.length);
+  for (let p = 0; p < n; p++) {
+    if (mask[p]! >= 128) continue;
+    const i = p * 4;
+    data[i] = data[i + 1] = data[i + 2] = data[i + 3] = 0;
+  }
+}
+
 function opaqueBounds(data: Uint8ClampedArray, w: number, h: number) {
   let minX = w;
   let minY = h;
@@ -563,13 +581,31 @@ export async function matteToPaper(imageSrc: string): Promise<MatteResult> {
         reason: NO_GARMENT_REASON,
       };
     }
+    const cutoutSrc = compositePaper(canvas, box);
+    const proposed: MatteQuality = plan.kind === "studio" ? "clean" : "ok";
+    const quality = qualityAfterGate(proposed, assessComposite(cutoutSrc, canvas, box));
     return {
-      cutoutSrc: compositePaper(canvas, box),
-      quality: plan.kind === "studio" ? "clean" : "ok",
+      cutoutSrc,
+      quality,
       kind: plan.kind,
       reason: chrome
         ? "Cut the garment out of the product photo."
         : "Already a catalog shot — centered on paper, pixels untouched.",
+    };
+  }
+
+  const segmented = await trySegment(image.data, canvas.width, canvas.height);
+  if (segmented) {
+    applySegmentMask(image.data, canvas.width, canvas.height, segmented);
+    ctx.putImageData(image, 0, 0);
+    const box = opaqueBounds(image.data, canvas.width, canvas.height);
+    const cutoutSrc = compositePaper(canvas, box);
+    const quality = qualityAfterGate("clean", assessComposite(cutoutSrc, canvas, box));
+    return {
+      cutoutSrc,
+      quality,
+      reason: "Kept your real pixels — same fabric, same color — on paper.",
+      kind: "phone",
     };
   }
 
@@ -591,7 +627,59 @@ export async function matteToPaper(imageSrc: string): Promise<MatteResult> {
     quality = "ok";
     reason = "Floated on paper. Soft edge — a plainer surface will be tighter.";
   }
+  quality = qualityAfterGate(quality, assessComposite(cutoutSrc, canvas, box));
   return { cutoutSrc, quality, reason, kind: "phone" };
+}
+
+async function trySegment(
+  data: Uint8ClampedArray,
+  w: number,
+  h: number,
+): Promise<Uint8Array | null> {
+  try {
+    const hit = await segmentPhoto(data, w, h);
+    return hit?.mask ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Decode the composited paper frame and run the internal gate. A decode miss is needs-cleanup. */
+function assessComposite(
+  cutoutSrc: string,
+  src: HTMLCanvasElement,
+  box: { minX: number; minY: number; maxX: number; maxY: number } | null,
+) {
+  try {
+    const out = document.createElement("canvas");
+    out.width = OUT_W;
+    out.height = OUT_H;
+    const ctx = out.getContext("2d", { willReadFrequently: true });
+    if (!ctx) return { verdict: "needs-cleanup" as const, reasons: ["no-canvas"] };
+    ctx.fillStyle = `rgb(${PAPER.r}, ${PAPER.g}, ${PAPER.b})`;
+    ctx.fillRect(0, 0, OUT_W, OUT_H);
+    const innerW = OUT_W * (1 - PAD * 2);
+    const innerH = OUT_H * (1 - PAD * 2);
+    let sx = 0;
+    let sy = 0;
+    let sw = src.width;
+    let sh = src.height;
+    if (box) {
+      sx = box.minX;
+      sy = box.minY;
+      sw = box.maxX - box.minX + 1;
+      sh = box.maxY - box.minY + 1;
+    }
+    const scale = Math.min(innerW / sw, innerH / sh);
+    const dw = sw * scale;
+    const dh = sh * scale;
+    ctx.drawImage(src, sx, sy, sw, sh, (OUT_W - dw) / 2, (OUT_H - dh) / 2, dw, dh);
+    const image = ctx.getImageData(0, 0, OUT_W, OUT_H);
+    void cutoutSrc;
+    return assessCutout(image.data, OUT_W, OUT_H);
+  } catch {
+    return { verdict: "needs-cleanup" as const, reasons: ["unreadable"] };
+  }
 }
 
 export function preflightHints(file: File): string[] {

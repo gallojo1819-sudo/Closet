@@ -12,6 +12,7 @@ type CoverFields = {
   plated?: boolean;
   category?: string;
   archived?: boolean;
+  demo?: boolean;
   id?: string;
   notes?: string;
 };
@@ -171,22 +172,31 @@ export function needsReprintTile(g: CoverFields): boolean {
 }
 
 /**
- * One signed-in pass. Outerwear with no clean plate, when the cover is missing,
- * the notes say held or camera, imageSource is photo, the cutout URL is the original,
- * or the cover file is the same bytes as the original.
+ * All active, non-demo pieces that lack a clean cover or still fail the
+ * studio gate (reprint, photo cover, missing cut-out). Paid redraw is not
+ * part of this list.
  */
-export function jacketsNeedingPlate<T extends CoverFields>(garments: T[]): T[] {
+export function piecesNeedingStudio<T extends CoverFields>(garments: T[]): T[] {
   return garments.filter((g) => {
-    if (g.archived || g.category !== "outerwear") return false;
-    if (hasCleanCover(g)) return false;
+    if (g.archived || g.demo) return false;
+    if (hasCleanCover(g) && g.reprint !== true) return false;
     const cutout = g.cutoutSrc?.trim() ?? "";
     const image = g.imageSrc?.trim() ?? "";
     const missing = !cutout;
     const held = notesSayHeld(g.notes);
     const photo = g.imageSource === "photo";
     const same = Boolean(image) && cutout === image;
-    return missing || held || photo || same || coverBytesMatch(g);
+    return missing || held || photo || same || coverBytesMatch(g) || g.reprint === true || !hasCleanCover(g);
   });
+}
+
+/**
+ * One signed-in pass. Outerwear with no clean plate, when the cover is missing,
+ * the notes say held or camera, imageSource is photo, the cutout URL is the original,
+ * or the cover file is the same bytes as the original.
+ */
+export function jacketsNeedingPlate<T extends CoverFields>(garments: T[]): T[] {
+  return piecesNeedingStudio(garments).filter((g) => g.category === "outerwear");
 }
 
 /** One pass. Outerwear only. A plate (official, cutout, segmented) is not included. */
