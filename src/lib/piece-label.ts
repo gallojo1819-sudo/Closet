@@ -18,7 +18,10 @@
  * shared, then the second ("added Sep 12, 5:07:55 PM") when the minute is. Pieces added in the
  * same second carry their id, the one field no two pieces share. A label never ends in a bare
  * number, and maker text is never a label (no house names in Closet).
+ * A verified brand may show on the piece detail tag through shownBrand. pieceLabel
+ * and displayName stay free of maker text so outfit lines and stylist copy stay unchanged.
  */
+import { canonicalBrand, isHouseName, isJunkBrand } from "./brand-id.ts";
 import { isFakeName, patternWord } from "./rack.ts";
 import type { Garment } from "./types.ts";
 
@@ -193,4 +196,16 @@ export function pieceLabel(g: Named, pool: readonly Named[]): string {
   const suffix = suffixFor(g, sameNameGroup(g, pool));
   const name = displayName(g);
   return suffix ? `${name} · ${suffix}` : name;
+}
+
+/**
+ * The brand line on the piece tag. Empty when the stored brand is blank, junk,
+ * or a house/style chip name. Does not change pieceLabel.
+ */
+export function shownBrand(g: Pick<Garment, "brand">): string {
+  const raw = (g.brand ?? "").trim();
+  if (!raw || isJunkBrand(raw) || isHouseName(raw)) return "";
+  const canon = canonicalBrand(raw);
+  if (!canon || isJunkBrand(canon) || isHouseName(canon)) return "";
+  return canon;
 }

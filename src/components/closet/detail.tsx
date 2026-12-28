@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BodyPortal } from "@/components/closet/body-portal";
 import { ColorField, MakeField, NameField, PiecePhoto, TypeTiles } from "@/components/closet/detail-fields";
+import { BrandConfirmChip, ShownBrandLine } from "@/components/closet/brand-confirm";
+import { SnapLabelSource } from "@/components/closet/snap-label-source";
 import { CleanUpControl } from "@/components/closet/clean-up-panel";
 import { OutlineJacket } from "@/components/closet/outline";
 import { Button } from "@/components/ui/button";
@@ -25,6 +27,9 @@ import {
   putImage,
   putThumb,
 } from "@/lib/images";
+import { readAsImageSrc } from "@/lib/matte";
+import { fitLensPhoto } from "@/lib/lens-photo";
+import { snapLabelBrand } from "@/lib/snap-label";
 import { costPerWear, money } from "@/lib/look";
 import { NOT_NAMED_YET, NO_OUTFIT_NOTE, PICK_CATEGORY_NUDGE } from "@/lib/dress";
 import { looksWithLabel } from "@/lib/lookbook";
@@ -628,6 +633,18 @@ export function GarmentDetailSheet({
             autoFocus={garment.name === NEW_PIECE_NAME}
             onCommit={commitName}
           />
+          <ShownBrandLine garment={garment} />
+          <BrandConfirmChip garment={garment} />
+          {!garment.demo && (
+            <SnapLabelSource
+              onFile={(file) => {
+                void (async () => {
+                  const src = await fitLensPhoto(await readAsImageSrc(file));
+                  await snapLabelBrand(garment.id, src);
+                })();
+              }}
+            />
+          )}
           {saveMsg && (
             <p className={saveMsg === "Saved" ? "text-xs text-ink-soft" : "text-sm text-accent"} data-save-line>
               {saveMsg}

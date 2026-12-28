@@ -1,3 +1,4 @@
+import { canonicalBrand, isJunkBrand } from "./brand-id.ts";
 import { parseFit } from "./fit-tag.ts";
 import { isFakeName } from "./rack.ts";
 import type { Category, GarmentFit } from "./types.ts";
@@ -174,11 +175,13 @@ export function cameraPieceCategory(name: string, subtype: string, model: string
   return fromWords ?? "other";
 }
 
-function legibleBrand(brand: string): string {
+/** A neck-label read. Placeholders, filenames, and junk stay empty. Aliases collapse. */
+export function legibleBrand(brand: string): string {
   const b = brand.trim().slice(0, 40);
   if (!b || /^(unknown|n\/a|none|null|unbranded)$/i.test(b)) return "";
   if (isFakeName(b)) return "";
-  return b;
+  if (isJunkBrand(b)) return "";
+  return canonicalBrand(b);
 }
 
 function patchFrom(tag: {

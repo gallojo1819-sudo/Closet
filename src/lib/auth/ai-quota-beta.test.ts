@@ -13,7 +13,7 @@ import {
 } from "./ai-quota.ts";
 import { BETA_CLOSED } from "./beta-access.ts";
 
-const BUCKETS: AiBucket[] = ["chat", "vision", "image", "search", "outfit_check", "tryon", "cleanup"];
+const BUCKETS: AiBucket[] = ["chat", "vision", "image", "search", "lens", "outfit_check", "tryon", "cleanup"];
 
 describe("beta AI caps", () => {
   it("owner limits equal today's defaults", () => {
@@ -26,6 +26,8 @@ describe("beta AI caps", () => {
     assert.equal(AI_LIMITS.image.day, 600);
     assert.equal(AI_LIMITS.search.hour, 100);
     assert.equal(AI_LIMITS.search.day, 400);
+    assert.equal(AI_LIMITS.lens.hour, 40);
+    assert.equal(AI_LIMITS.lens.day, 80);
     assert.equal(AI_LIMITS.tryon.hour, 30);
     assert.equal(AI_LIMITS.tryon.day, 90);
     assert.equal(AI_LIMITS.outfit_check.hour, 20);
@@ -41,6 +43,7 @@ describe("beta AI caps", () => {
     assert.deepEqual(beta.vision, { hour: 120, day: 400 });
     assert.deepEqual(beta.image, { hour: 40, day: 120 });
     assert.deepEqual(beta.search, { hour: 30, day: 80 });
+    assert.deepEqual(beta.lens, { hour: 8, day: 12 });
     assert.deepEqual(beta.tryon, { hour: 5, day: 15 });
     assert.deepEqual(beta.outfit_check, { hour: 10, day: 15 });
     assert.deepEqual(beta.cleanup, { hour: 10, day: 20 });
