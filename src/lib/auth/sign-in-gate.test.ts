@@ -47,6 +47,7 @@ const SPENDERS: Record<AiBucket, string[]> = {
   vision: ["tagGarment", "classifyScan", "scanGroup", "judgeHeldPlate", "judgeSingleGarment", "identifyPiece"],
   image: ["printGarment", "extractGarment", "recolorCover", "onMePreview", "tailorPreview"],
   search: ["findOfficialCover", "matchUploadCover", "searchOfficial", "fetchListing"],
+  lens: ["lensVisualMatches"],
   outfit_check: ["checkOutfit", "askAboutLook", "tailorCheck"],
   tryon: ["tryOnPass", "onMePass"],
   /* Not a server-function name. printGarment takes this bucket only on the cleanup branch. */
@@ -62,6 +63,7 @@ describe("xAI caller gate", () => {
     outfit_check: { hour: 3, day: 5 },
     tryon: { hour: 3, day: 5 },
     cleanup: { hour: 3, day: 5 },
+    lens: { hour: 3, day: 5 },
   };
   const T0 = Date.UTC(2026, 9, 8, 14, 10, 0);
 
@@ -101,10 +103,10 @@ describe("xAI caller gate", () => {
     assert.equal([...store.keys()].some((key) => key.endsWith(`|${windowStart(T0, HOUR_SECONDS)}`)), false, "old keys pruned");
   });
 
-  it("every spender has a bucket, and the buckets cover exactly the 25 spenders", () => {
+  it("every spender has a bucket, and the buckets cover exactly the 26 spenders", () => {
     const names = Object.keys(AI_FN_BUCKET).sort();
     const expected = Object.values(SPENDERS).flat().sort();
-    assert.equal(expected.length, 25);
+    assert.equal(expected.length, 26);
     assert.deepEqual(names, expected);
     for (const [bucket, fns] of Object.entries(SPENDERS) as [AiBucket, string[]][]) {
       for (const fn of fns) assert.equal(AI_FN_BUCKET[fn], bucket, fn);
@@ -115,6 +117,8 @@ describe("xAI caller gate", () => {
     assert.equal(SPENDERS.image.length, 5);
     assert.equal(AI_FN_BUCKET.tailorPreview, "image");
     assert.equal(SPENDERS.search.length, 4);
+    assert.equal(SPENDERS.lens.length, 1);
+    assert.equal(AI_FN_BUCKET.lensVisualMatches, "lens");
     assert.equal(SPENDERS.outfit_check.length, 3);
     assert.equal(SPENDERS.tryon.length, 2);
     assert.equal(AI_FN_BUCKET.tryOnPass, "tryon");
@@ -143,7 +147,7 @@ describe("xAI caller gate", () => {
   });
 
   it("every spender and aiStatus run the caller middleware and gate before any call", () => {
-    const files = ["../ai.ts", "../listing.ts", "../packshot-search.ts", "../outfit-check-ask.ts", "../ask-about-look.ts", "../tailor-check-ask.ts", "../tailor-preview-ask.ts"];
+    const files = ["../ai.ts", "../listing.ts", "../packshot-search.ts", "../lens-match.ts", "../outfit-check-ask.ts", "../ask-about-look.ts", "../tailor-check-ask.ts", "../tailor-preview-ask.ts"];
     const seen = new Set<string>();
     for (const rel of files) {
       const src = readFileSync(new URL(rel, import.meta.url), "utf8");

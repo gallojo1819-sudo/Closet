@@ -3,6 +3,10 @@ import { Camera, Images, Link2, Loader2 } from "lucide-react";
 import { BoughtPhoto } from "@/components/buy-check/bought-photo";
 import { GroupReview } from "@/components/add/group-review";
 import { HangtagSource } from "@/components/add/hangtag-source";
+import { BrandConfirmChip, ShownBrandLine } from "@/components/closet/brand-confirm";
+import { SnapLabelSource } from "@/components/closet/snap-label-source";
+import { snapLabelBrand } from "@/lib/snap-label";
+import { verifiedBrand } from "@/lib/brand-id";
 import { UniformPhoto } from "@/components/closet/gimg";
 import { Button } from "@/components/ui/button";
 import {
@@ -44,7 +48,7 @@ import { imageBorderIsCleanStudio, matteToPaper, NO_GARMENT_REASON, readAsImageS
 import { CLEAN_UP_COST, CLEAN_UP_TOGGLE, cleanUpWanted, setCleanUpWanted } from "@/lib/clean-up";
 import { enqueuePrint, enqueueTag, singleBoxHint } from "@/lib/print-queue";
 import { cutPatchFromRead, parseCues } from "@/lib/cut-read";
-import { autoMatchUploadCover } from "@/lib/upload-cover";
+import { autoMatchUploadCover, enqueueGroupMatch } from "@/lib/upload-cover";
 import { WornPicker } from "@/components/add/worn-picker";
 import { classifyScan, printGarment, readAiStatus, scanGroup, tagGarment } from "@/lib/ai";
 import { wardrobeField } from "@/lib/wardrobe-mode";
@@ -326,7 +330,7 @@ export function Studio() {
           subtype: opts.subtype ?? "",
           colors: opts.colors ?? [],
           material: opts.material ?? "",
-          brand: opts.brand ?? "",
+          brand: verifiedBrand(opts.brand ?? ""),
           notes: opts.notes ?? "",
           formality: opts.formality ?? 3,
           warmth: opts.warmth ?? 3,
@@ -441,7 +445,7 @@ export function Studio() {
           },
         }).finally(() => autoMatchUploadCover(opts.id));
       } else {
-        autoMatchUploadCover(opts.id);
+        enqueueGroupMatch(opts.id);
       }
       mirrorAdded(opts.id);
       /* Clean it up is opt-in. A group add (skipAi) does not start a print here. */
@@ -1669,7 +1673,7 @@ export function Studio() {
           cutoutSrc: imageKey(forId, "c"),
           imageSource: "official",
           name: title,
-          ...(hit.brand ? { brand: hit.brand } : {}),
+          ...(verifiedBrand(hit.brand) ? { brand: verifiedBrand(hit.brand) } : {}),
           productUrl: hit.pageUrl,
         });
         updateGarment(forId, next as Partial<Garment>);
@@ -2085,6 +2089,24 @@ export function Studio() {
                     <span className="micro text-ink-soft">{g.category}</span>
                   </div>
                 )}
+                {(() => {
+                  const row = useCloset.getState().garments.find((item) => item.id === g.id);
+                  if (!row) return null;
+                  return (
+                    <>
+                      <ShownBrandLine garment={row} />
+                      <BrandConfirmChip garment={row} />
+                      <SnapLabelSource
+                        onFile={(file) => {
+                          void (async () => {
+                            const src = await shrinkDataUrl(await readAsImageSrc(file), 1024);
+                            await snapLabelBrand(row.id, src);
+                          })();
+                        }}
+                      />
+                    </>
+                  );
+                })()}
                 <button
                   type="button"
                   className="micro text-ink-soft hover:text-ink"

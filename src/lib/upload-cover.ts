@@ -3,6 +3,9 @@
  * Saving a piece never waits on this. A miss, timeout, or quota refusal
  * leaves the cover as it is. Does not start a paid studio render.
  */
+import { applyBrandSignals } from "./brand-apply.ts";
+import { fitLensPhoto, lensPhotoSource } from "./lens-photo.ts";
+import { lensVisualMatches, type LensMatchResult } from "./lens-match.ts";
 import { matchUploadCover, type OfficialCover } from "./packshot-search.ts";
 import { officialCoverPatch, UNBRANDED_SUEDE_ID } from "./packshot.ts";
 import { checkCover, readGarmentPhoto } from "./plate-pass.ts";
@@ -10,6 +13,7 @@ import type { SingleGarmentCheck } from "./single-garment.ts";
 import { dataUrlToBlob, imageKey, putImage, putThumb } from "./images.ts";
 import { withTimeout, NEW_PIECE_NAME } from "./ingest.ts";
 import { singleGarmentNoun } from "./single-garment.ts";
+import { hasCleanCover } from "./plate.ts";
 import { useCloset } from "./store.ts";
 import type { Garment } from "./types.ts";
 
@@ -30,6 +34,7 @@ export type UploadCoverInput = {
 
 export type UploadCoverDeps = {
   match?: (input: { data: UploadCoverInput }) => Promise<OfficialCover | null>;
+  lens?: (input: { data: { photo: string; noun?: string } }) => Promise<LensMatchResult | null>;
   check?: (image: string, noun: string) => Promise<SingleGarmentCheck>;
   readPhoto?: (id: string, src: string) => Promise<string | null>;
   now?: () => number;
@@ -103,26 +108,49 @@ export async function runMatch(id: string, deps: UploadCoverDeps): Promise<void>
   const photo = await readPhoto(named.id, photoSrc);
   if (!photo) return;
   const shrunk = await shrinkJpeg(photo, 1024);
+  const lensPhoto = await fitLensPhoto(
+    lensPhotoSource(named.cutoutSrc?.startsWith("data:") ? named.cutoutSrc : shrunk, shrunk, hasCleanCover(named)),
+  );
+  // Tests that inject the text matcher and not Lens keep the old path and make no Lens call.
+  const lens = deps.lens ?? (deps.match ? null : lensVisualMatches);
+  let lensHit: LensMatchResult | null = null;
+  if (lens) {
+    try {
+      lensHit = await withTimeout(
+        lens({ data: { photo: lensPhoto, noun: singleGarmentNoun(named) } }).catch(() => null),
+        deps.timeoutMs ?? CLIENT_MS,
+      );
+    } catch {
+      lensHit = null;
+    }
+  }
+  if (lensHit?.brands?.length) {
+    applyBrandSignals(id, { photoTag: named.brand ?? "", lensNames: lensHit.brands });
+  } else if (named.brand) {
+    applyBrandSignals(id, { photoTag: named.brand, lensNames: [] });
+  }
   const match = deps.match ?? matchUploadCover;
-  let hit: Awaited<ReturnType<typeof matchUploadCover>> | null = null;
-  try {
-    hit = await withTimeout(
-      match({
-        data: {
-          id: named.id,
-          brand: named.brand ?? "",
-          name: named.name === NEW_PIECE_NAME ? "" : named.name,
-          color: (named.colors ?? []).join(" "),
-          subtype: named.subtype ?? "",
-          material: named.material ?? "",
-          photo: shrunk,
-          cues: named.cues ?? [],
-        },
-      }).catch(() => null),
-      deps.timeoutMs ?? CLIENT_MS,
-    );
-  } catch {
-    return;
+  let hit: OfficialCover | null = lensHit?.ok ? { ok: true, image: lensHit.image, pageUrl: "", title: lensHit.title } : null;
+  if (!hit) {
+    try {
+      hit = await withTimeout(
+        match({
+          data: {
+            id: named.id,
+            brand: named.brand ?? "",
+            name: named.name === NEW_PIECE_NAME ? "" : named.name,
+            color: (named.colors ?? []).join(" "),
+            subtype: named.subtype ?? "",
+            material: named.material ?? "",
+            photo: shrunk,
+            cues: named.cues ?? [],
+          },
+        }).catch(() => null),
+        deps.timeoutMs ?? CLIENT_MS,
+      );
+    } catch {
+      return;
+    }
   }
   if (!hit || !hit.ok || !hit.image) return;
   const jpeg = await shrinkJpeg(hit.image, 1280);
@@ -159,7 +187,20 @@ export async function runMatch(id: string, deps: UploadCoverDeps): Promise<void>
   useCloset.getState().updateGarment(id, patch);
 }
 
+let groupChain: Promise<void> = Promise.resolve();
+
+/**
+ * Group crops run one at a time, after the pieces are saved. Each crop goes
+ * through the same Lens-then-text path and the brand gate. The group scan prompt is unchanged.
+ */
+export function enqueueGroupMatch(id: string): void {
+  if (!id || started.has(id)) return;
+  started.add(id);
+  groupChain = groupChain.then(() => runMatch(id, {})).catch(() => {});
+}
+
 /** Tests reset the once-per-id set. */
 export function resetUploadCoverRuns(): void {
   started.clear();
+  groupChain = Promise.resolve();
 }

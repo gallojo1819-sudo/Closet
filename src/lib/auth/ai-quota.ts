@@ -6,7 +6,7 @@
 
 import { BETA_CLOSED, type AccessTier } from "./beta-access.ts";
 
-export type AiBucket = "chat" | "vision" | "image" | "search" | "outfit_check" | "tryon" | "cleanup";
+export type AiBucket = "chat" | "vision" | "image" | "search" | "lens" | "outfit_check" | "tryon" | "cleanup";
 
 /**
  * Every server function that spends a key, by the bucket it draws on. aiStatus is gated but not bucketed.
@@ -32,6 +32,7 @@ export const AI_FN_BUCKET: Record<string, AiBucket> = {
   onMePass: "tryon",
   findOfficialCover: "search",
   matchUploadCover: "search",
+  lensVisualMatches: "lens",
   searchOfficial: "search",
   fetchListing: "search",
   checkOutfit: "outfit_check",
@@ -48,6 +49,7 @@ const DEFAULT_LIMITS: Record<AiBucket, AiLimit> = {
   vision: { hour: 300, day: 1500 },
   image: { hour: 150, day: 600 },
   search: { hour: 100, day: 400 },
+  lens: { hour: 40, day: 80 },
   /* One garment pass is one unit, dedicated or grok. A three-piece look is three. */
   tryon: { hour: 30, day: 90 },
   /* One photo check or one look ask is one unit. 20 a day, shared, is the approved cap. */
@@ -67,6 +69,33 @@ export const DAY_SECONDS = 86400;
  * This is not an environment variable.
  */
 export const CLEANUP_MONTHLY_CAP = 200;
+
+/** Owner Lens searches per UTC month. Beta uses BETA via lensMonthlyCapFor. */
+export const LENS_MONTHLY_CAP = 400;
+export const BETA_LENS_MONTHLY_CAP = 60;
+
+export function lensMonthlyCapFor(tier: "owner" | "beta" | "denied"): number {
+  return tier === "beta" ? BETA_LENS_MONTHLY_CAP : LENS_MONTHLY_CAP;
+}
+
+/** UTC month. Increments only when allowed. Same shape as the clean-up month cap. */
+export function takeLensMonth(
+  store: Map<string, number>,
+  userId: string,
+  now: number,
+  cap: number = LENS_MONTHLY_CAP,
+): { ok: true } | { ok: false } {
+  const month = cleanupMonthKey(now);
+  const suffix = `|${month}`;
+  for (const key of [...store.keys()]) {
+    if (!key.endsWith(suffix)) store.delete(key);
+  }
+  const key = `${userId}|lens|${month}`;
+  const used = store.get(key) ?? 0;
+  if (used >= cap) return { ok: false };
+  store.set(key, used + 1);
+  return { ok: true };
+}
 
 /** UTC month, so the cap resets on the first of the month. */
 export function cleanupMonthKey(now: number): string {
@@ -145,6 +174,7 @@ const DEFAULT_BETA_LIMITS: Record<AiBucket, AiLimit> = {
   vision: { hour: 120, day: 400 },
   image: { hour: 40, day: 120 },
   search: { hour: 30, day: 80 },
+  lens: { hour: 8, day: 12 },
   tryon: { hour: 5, day: 15 },
   outfit_check: { hour: 10, day: 15 },
   cleanup: { hour: 10, day: 20 },

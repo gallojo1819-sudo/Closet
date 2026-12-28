@@ -219,7 +219,7 @@ async function searchOnce(
   return r.ok ? r.json : null;
 }
 
-async function compareToPhoto(
+export async function compareToPhoto(
   photo: string,
   pack: string,
   timeoutMs = 25000,
@@ -311,7 +311,7 @@ const UPLOAD_JUDGE_MS = 3000;
 const UPLOAD_MAX_QUERIES = 2;
 const UPLOAD_MAX_CANDIDATES = 3;
 
-async function judgePlateClean(image: string, ms: number): Promise<boolean> {
+export async function judgePlateClean(image: string, ms: number): Promise<boolean> {
   if (!process.env.XAI_API_KEY || !image) return false;
   const messages = [
     {

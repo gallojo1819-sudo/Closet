@@ -263,6 +263,34 @@ describe("autoMatchUploadCover", () => {
     }
   });
 
+  it("Lens miss falls back to the text path once", async () => {
+    resetUploadCoverRuns();
+    const row = garment({ id: "g_lens_miss", name: "Navy jacket", brand: "" });
+    const prev = useCloset.getState().garments;
+    useCloset.setState({ garments: [row] });
+    let lensCalls = 0;
+    let textCalls = 0;
+    try {
+      await runMatch(row.id, {
+        waitNamed: async () => row,
+        readPhoto: async () => "data:image/jpeg;base64,aa",
+        lens: async () => {
+          lensCalls += 1;
+          return { ok: false as const, brands: [], reason: "miss" as const };
+        },
+        match: async () => {
+          textCalls += 1;
+          return { ok: false as const };
+        },
+      });
+      assert.equal(lensCalls, 1);
+      assert.equal(textCalls, 1);
+    } finally {
+      useCloset.setState({ garments: prev });
+      resetUploadCoverRuns();
+    }
+  });
+
   it("never searches the unbranded suede", async () => {
     resetUploadCoverRuns();
     let called = 0;
