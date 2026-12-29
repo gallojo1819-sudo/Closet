@@ -24,7 +24,8 @@ Opens on port 8080. Paste a garment photo on **Add**, then **Keep my photo**.
 Node 22.6 or newer. The test runner uses `node --experimental-strip-types`, which Node 20 does not have, so `npm test` fails at once there (`Could not find 'scripts/**/*.test.mjs'` is the first symptom, not the cause).
 
 ```bash
-npm test            # node:test suites, then vitest
+npm test            # node:test suites, then vitest (no wall-clock budgets)
+npm run test:speed  # wall-clock speed budgets; may fail on a slow machine
 npm run typecheck
 npm run lint
 ```

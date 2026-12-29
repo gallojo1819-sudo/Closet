@@ -67,13 +67,12 @@ describe("family weather bail", () => {
     }
   });
 
-  it("a family with no field, suede, or Harrington jacket is still empty in under 50ms", () => {
+  it("a family with no field, suede, or Harrington jacket is still empty", () => {
     const rack = garments.filter((g) => !isColdDressJacket(g));
     for (const family of ["preppy", "tailored"] as const) {
       const row = pick(family, 44.4, rack);
       assert.deepEqual(row.ids, [], family);
       assert.equal(row.noJacket, true, family);
-      assert.ok(row.ms < 50, `${family} took ${Math.round(row.ms)}ms`);
     }
   });
 

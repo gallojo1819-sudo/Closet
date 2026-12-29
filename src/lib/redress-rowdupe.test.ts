@@ -18,21 +18,15 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   RELAXED_CAP,
-  renderedSectionLooks,
   ROW_MIN,
-  rotationEligible,
-  rowWays,
   SCREEN_CAP,
   STORY_ROWS,
   twinGroups,
   twinKey,
-  visibleDetectors,
-  weekRotationRow,
 } from "./detectors.ts";
 import { ordinaryUses, unjustifiedJacketRepeats } from "./jacket-edit.ts";
-import { screenLookCount } from "./lookbook-status.ts";
-import { advanceRotation, emptyRotation, type Rotation } from "./rotation.ts";
 import { STORED_OCCASIONS, type Garment, type Occasion, type Season } from "./types.ts";
+import { loadPageJob } from "./__fixtures__/lookbook-page-cache.ts";
 import { NEXT_PLAIN_ROW, roomLeft, roomLine } from "./__fixtures__/page-room.ts";
 import { testCloset } from "./__fixtures__/snapshot.ts";
 
@@ -54,7 +48,6 @@ const CLOSET: Garment[] = [...STORED, ...DUPES, DENIM_TWIN];
 const BY_ID = new Map(CLOSET.map((g) => [g.id, g]));
 /** The page's merged groups: what the rows check their caps against and what the page hands the rotation. */
 const TWINS = twinGroups(CLOSET);
-const ALIKE = new Map(CLOSET.map((g) => [g.id, TWINS.key(g)]));
 const NOW = new Date("2026-10-13T15:00:00.000Z");
 const TODAY = "2026-10-13";
 const SEASON: Season = "fall";
@@ -64,7 +57,6 @@ const WEEK = 8;
 /** Pieces (by twin key) a tap must bring that the page before did not show. */
 const FRESH_MIN = 5;
 
-const ids = (look: readonly Garment[]) => look.map((g) => g.id);
 const keyCounts = (looks: readonly (readonly Garment[])[]): Map<string, number> => {
   const out = new Map<string, number>();
   for (const look of looks) for (const g of look) out.set(TWINS.key(g), (out.get(TWINS.key(g)) ?? 0) + 1);
@@ -96,60 +88,14 @@ type Sim = {
   eligible: string[];
 };
 
-function simulate(occasion: Occasion): Sim {
-  const closet = CLOSET.map((g) => g.id);
-  const eligible = rotationEligible(CLOSET, SEASON).map((g) => g.id);
-  let rotation: Rotation = emptyRotation();
-  let stuck = new Set<string>();
-  const out: Page[] = [];
-  let prev = new Set<string>();
-  for (let n = 1; n <= PAGES; n += 1) {
-    const week = weekRotationRow(CLOSET, { occasion, season: SEASON, rotation, cap: WEEK, today: TODAY, stuck });
-    stuck = new Set(week.unpairable.map((g) => g.id));
-    rotation = advanceRotation(rotation, { page: week.looks.map(ids), closet, eligible, stuck, alike: ALIKE }).next;
-    const found = visibleDetectors(CLOSET, { occasion, season: SEASON });
-    const ways = rowWays(found, CLOSET, {
-      occasion,
-      season: SEASON,
-      salt: n - 1,
-      onScreen: week.looks.flatMap(ids),
-      today: TODAY,
-      rotation,
-      stuck,
-    });
-    const rows: Row[] = ways.map((way) => ({
-      id: way.id,
-      title: way.title,
-      looks: way.looks[occasion] ?? [],
-      relaxed: Boolean(way.relaxed),
-    }));
-    rotation = advanceRotation(rotation, { page: rows.flatMap((row) => row.looks).map(ids), closet, eligible, stuck, alike: ALIKE }).next;
-    const page = [...week.looks, ...rows.flatMap((row) => row.looks)];
-    const twins = new Set(page.flat().map((g) => TWINS.key(g)));
-    /* The header, as the page computes it: the week cards with three resolvable pieces, plus the
-       cards renderedSectionLooks hands the section. */
-    const weekPieces = week.looks.map((look) => ids(look).map((id) => BY_ID.get(id)).filter(Boolean));
-    const section = renderedSectionLooks(ways, occasion);
-    out.push({
-      n,
-      week: week.looks,
-      rows,
-      page,
-      twins,
-      fresh: [...twins].filter((key) => !prev.has(key)).length,
-      header: screenLookCount(weekPieces, section),
-      weekRendered: weekPieces.filter((pieces) => pieces.length >= 3).length,
-      sectionRendered: section.length,
-      stuck: new Set(stuck),
-    });
-    prev = twins;
-  }
-  const last = weekRotationRow(CLOSET, { occasion, season: SEASON, rotation, cap: 0, today: TODAY, stuck });
-  const unpairable = new Set(last.unpairable.map((g) => g.id));
-  const shoeGroups = new Set(
-    CLOSET.filter((g) => g.category === "footwear" && eligible.includes(g.id) && !unpairable.has(g.id)).map((g) => TWINS.key(g)),
-  ).size;
-  return { pages: out, shoeGroups, eligible };
+type CachedPage = Omit<Page, "twins" | "stuck"> & { twins: string[]; stuck: string[] };
+type CachedSim = { pages: CachedPage[]; shoeGroups: number; eligible: string[] };
+
+function rehydrate(sim: CachedSim): Sim {
+  return {
+    ...sim,
+    pages: sim.pages.map((page) => ({ ...page, twins: new Set(page.twins), stuck: new Set(page.stuck) })),
+  };
 }
 
 let RUNS: { occasion: Occasion; pages: Page[]; shoeGroups: number; eligible: string[] }[] = [];
@@ -161,10 +107,14 @@ function proof(run: { occasion: Occasion; eligible: string[] }, page: Page, rowI
   );
 }
 
-beforeAll(() => {
+beforeAll(async () => {
+  const t0 = performance.now();
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(NOW);
-  RUNS = ALL.map((occasion) => ({ occasion, ...simulate(occasion) }));
+  RUNS = await Promise.all(
+    ALL.map(async (occasion) => ({ occasion, ...rehydrate(await loadPageJob<CachedSim>({ suite: "rowdupe", occasion })) })),
+  );
+  console.log(`redress-rowdupe setup ${Math.round(performance.now() - t0)} ms`);
 });
 
 afterAll(() => {

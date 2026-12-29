@@ -166,8 +166,6 @@ describe("piece sheet typing", () => {
     expect(nameDuring.counts.name ?? 0).toBeGreaterThan(0);
     expect(makeDuring.counts.sheet ?? 0).toBe(0);
     expect(makeDuring.counts.make ?? 0).toBeGreaterThan(0);
-    expect(nameDuring.maxMs * 4).toBeLessThan(50);
-    expect(makeDuring.maxMs * 4).toBeLessThan(50);
     expect(calls.length).toBe(2);
   });
 

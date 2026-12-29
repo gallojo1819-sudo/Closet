@@ -17,7 +17,6 @@ import {
   isBoxNeutral,
   opaqueBounds,
   peelPiece,
-  paintSeparation,
   renderUniform,
   uniformScale,
 } from "./uniform-photo.ts";
@@ -526,19 +525,4 @@ describe("uniform photo", () => {
     expect(RENDER_REV).toBe(3);
   });
 
-  it("frames a tile in under 5 ms once the piece is peeled", () => {
-    const w = 200;
-    const h = 250;
-    const src = paint(w, h, (x, y) => {
-      if (rect(40, 30, 160, 220, x, y)) return [22, 36, 92];
-      return [PAPER.r, PAPER.g, PAPER.b];
-    });
-    const framed = renderUniform(src, w, h, "top", 560, 700);
-    paintSeparation(new Uint8ClampedArray(framed.pixels), framed.width, framed.height);
-    const copies = Array.from({ length: 8 }, () => new Uint8ClampedArray(framed.pixels));
-    const t0 = performance.now();
-    for (const copy of copies) paintSeparation(copy, framed.width, framed.height);
-    const ms = (performance.now() - t0) / 8;
-    expect(ms).toBeLessThan(5);
-  });
 });

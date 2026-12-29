@@ -20,25 +20,22 @@ import {
   pieceCounts,
   RELAXED_CAP,
   ROW_MIN,
-  rotationEligible,
   rowRepeats,
-  rowWays,
   SCREEN_CAP,
   STORY_ROWS,
   SUEDE_SHARE,
   twinCounts,
   twinGroups,
   twinKey,
-  visibleDetectors,
-  weekRotationRow,
 } from "./detectors.ts";
 import { isLongSleeveTop, lookFitsOccasion } from "./lookbook.ts";
-import { advanceRotation, emptyRotation, rotationLookKey, type Rotation } from "./rotation.ts";
+import { rotationLookKey } from "./rotation.ts";
 import { lookFitsSeason } from "./season.ts";
 import { ordinaryUses, unjustifiedJacketRepeats } from "./jacket-edit.ts";
 import { isBrownSuedeOuter } from "./style.ts";
 import { isLegal } from "./stylist/legal.ts";
 import { STORED_OCCASIONS, type Garment, type Occasion, type Season } from "./types.ts";
+import { loadPageJob } from "./__fixtures__/lookbook-page-cache.ts";
 import { NEXT_PLAIN_ROW, roomLeft, roomLine } from "./__fixtures__/page-room.ts";
 import { TEST_CLOSET_COUNT, testCloset } from "./__fixtures__/snapshot.ts";
 
@@ -51,7 +48,6 @@ const BY_ID = new Map(CLOSET.map((g) => [g.id, g]));
 /** The page's twin groups (four white sneakers are one piece; two shirts under one name are two): what the rotation gets and coverage counts. */
 const TWINS = twinGroups(CLOSET);
 const KEY = new Map(CLOSET.map((g) => [g.id, TWINS.key(g)]));
-const ALIKE = KEY;
 const NOW = new Date("2026-10-09T15:00:00.000Z");
 const TODAY = "2026-10-09";
 const SEASON: Season = "fall";
@@ -96,74 +92,33 @@ type Run = {
 /** Look-alike groups shown by a tap. */
 const shownTwinsBy = (run: Run, n: number) => new Set([...run.shownBy.get(n)!].map((id) => KEY.get(id)!));
 
-const CORE_SLOTS = ["top", "bottom", "footwear"] as const;
-/** Distinct look-alike groups per core slot among these pieces, the smallest. */
-const coreTwins = (allowed: readonly string[]) =>
-  Math.min(...CORE_SLOTS.map((category) => new Set(allowed.filter((id) => BY_ID.get(id)!.category === category).map((id) => KEY.get(id)!)).size));
+type CachedTap = Omit<Tap, "pieces" | "stuck" | "allowedTwins"> & { pieces: string[]; stuck: string[]; allowedTwins: string[] };
+type CachedRun = Omit<Run, "taps" | "shownBy"> & { taps: CachedTap[]; shownBy: [number, string[]][] };
 
-function simulate(occasion: Occasion, taps = TAPS, season: Season = SEASON): Run {
-  const closet = CLOSET.map((g) => g.id);
-  const eligible = rotationEligible(CLOSET, season).map((g) => g.id);
-  let rotation: Rotation = emptyRotation();
-  let stuck = new Set<string>();
-  const out: Tap[] = [];
-  const shownEver = new Set<string>();
-  const shownBy = new Map<number, Set<string>>();
-  for (let n = 1; n <= taps; n += 1) {
-    const t0 = performance.now();
-    const week = weekRotationRow(CLOSET, { occasion, season, rotation, cap: WEEK, today: TODAY, stuck });
-    stuck = new Set(week.unpairable.map((g) => g.id));
-    let adv = advanceRotation(rotation, { page: week.looks.map(ids), closet, eligible, stuck, alike: ALIKE });
-    rotation = adv.next;
-    let reset = adv.reset;
-    const found = visibleDetectors(CLOSET, { occasion, season });
-    const ways = rowWays(found, CLOSET, {
-      occasion,
-      season,
-      onScreen: week.looks.flatMap(ids),
-      today: TODAY,
-      rotation,
-      stuck,
-    });
-    const rows = ways.map((way) => ({ id: way.id, title: way.title, looks: way.looks[occasion] ?? [], relaxed: Boolean(way.relaxed) }));
-    adv = advanceRotation(rotation, { page: rows.flatMap((row) => row.looks).map(ids), closet, eligible, stuck, alike: ALIKE });
-    rotation = adv.next;
-    reset = reset || adv.reset;
-    const page = [...week.looks, ...rows.flatMap((row) => row.looks)];
-    const pieces = new Set(page.flat().map((g) => g.id));
-    for (const id of pieces) shownEver.add(id);
-    shownBy.set(n, new Set(shownEver));
-    const allowed = eligible.filter((id) => !stuck.has(id));
-    out.push({
-      n,
-      week: week.looks,
-      demoted: week.demoted,
-      rows,
-      page,
-      pieces,
-      allowed,
-      stuck: new Set(stuck),
-      allowedTwins: new Set(allowed.map((id) => KEY.get(id)!)),
-      coveredAllowed: allowed.filter((id) => shownEver.has(id)).length,
-      reset,
-      ms: Math.round(performance.now() - t0),
-    });
-  }
-  const last = weekRotationRow(CLOSET, { occasion, season, rotation, cap: 0, today: TODAY, stuck });
-  const unpairable = last.unpairable.map((g) => g.id);
-  const pairable = eligible.filter((id) => !unpairable.includes(id));
-  return { occasion, season, taps: out, eligible, unpairable, pairableCore: coreTwins(pairable), shownBy };
+function rehydrate(run: CachedRun): Run {
+  return {
+    ...run,
+    taps: run.taps.map((tap) => ({
+      ...tap,
+      pieces: new Set(tap.pieces),
+      stuck: new Set(tap.stuck),
+      allowedTwins: new Set(tap.allowedTwins),
+    })),
+    shownBy: new Map(run.shownBy.map(([n, ids]) => [n, new Set(ids)])),
+  };
 }
 
 let RUNS: Run[] = [];
 /** Two weekend taps in winter: the mules pass the cheap gates there and no look is legal. */
 let WINTER_WEEKEND: Run;
 
-beforeAll(() => {
+beforeAll(async () => {
+  const t0 = performance.now();
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(NOW);
-  RUNS = ALL.map((occasion) => simulate(occasion));
-  WINTER_WEEKEND = simulate("weekend", 2, "winter");
+  RUNS = await Promise.all(ALL.map(async (occasion) => rehydrate(await loadPageJob<CachedRun>({ suite: "fill", occasion, season: SEASON, taps: TAPS }))));
+  WINTER_WEEKEND = rehydrate(await loadPageJob<CachedRun>({ suite: "fill", occasion: "weekend", season: "winter", taps: 2 }));
+  console.log(`redress-fill setup ${Math.round(performance.now() - t0)} ms`);
 });
 
 afterAll(() => {
