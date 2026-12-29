@@ -21,24 +21,14 @@
  * closet, simulated as the route does them.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import {
-  RELAXED_CAP,
-  ROW_MIN,
-  rotationEligible,
-  rowWays,
-  SCREEN_CAP,
-  STORY_ROWS,
-  twinGroups,
-  visibleDetectors,
-  weekRotationRow,
-} from "./detectors.ts";
+import { RELAXED_CAP, ROW_MIN, SCREEN_CAP, STORY_ROWS, twinGroups } from "./detectors.ts";
 import { weekLeadPiece } from "./look.ts";
 import { leadPiece } from "./look-collage.ts";
 import { lookFitsOccasion } from "./lookbook.ts";
 import { jacketChoices, lastResortNote, ordinaryUses, selectedOuter, strictFirstReplacement } from "./jacket-edit.ts";
 import { passesRules } from "./stylist/legal.ts";
-import { advanceRotation, emptyRotation, type Rotation } from "./rotation.ts";
 import { STORED_OCCASIONS, type Garment, type Occasion, type Season } from "./types.ts";
+import { loadPageJob } from "./__fixtures__/lookbook-page-cache.ts";
 import { NEXT_PLAIN_ROW, roomLeft, roomLine } from "./__fixtures__/page-room.ts";
 import { testCloset } from "./__fixtures__/snapshot.ts";
 
@@ -55,7 +45,6 @@ const WEEK = 8;
 /** The week row's exact size per chapter on this closet: the scarcest core slot's pairable groups, eight at most. */
 const WEEK_EXPECTED: Record<Occasion, number> = { weekday: 8, out: 6, weekend: 8, travel: 8, comfy: 8 };
 
-const ids = (look: readonly Garment[]) => look.map((g) => g.id);
 const names = (list: readonly string[]) => list.map((id) => BY_ID.get(id)?.name ?? id);
 const keyCounts = (looks: readonly (readonly Garment[])[]): Map<string, number> => {
   const out = new Map<string, number>();
@@ -76,51 +65,25 @@ type Page = {
 };
 type Run = { occasion: Occasion; pages: Page[]; eligible: string[]; unpairable: string[]; shoeGroups: number; coreGroups: number; shownBy5: Set<string> };
 
-const CORE = ["top", "bottom", "footwear"] as const;
+type CachedPage = Omit<Page, "stuck"> & { stuck: string[] };
+type CachedRun = Omit<Run, "pages" | "shownBy5"> & { pages: CachedPage[]; shownBy5: string[] };
 
-function simulate(occasion: Occasion): Run {
-  const closet = CLOSET.map((g) => g.id);
-  const eligible = rotationEligible(CLOSET, SEASON).map((g) => g.id);
-  let rotation: Rotation = emptyRotation();
-  let stuck = new Set<string>();
-  const pages: Page[] = [];
-  const shown = new Set<string>();
-  let shownBy5 = new Set<string>();
-  for (let n = 1; n <= PAGES; n += 1) {
-    const week = weekRotationRow(CLOSET, { occasion, season: SEASON, rotation, cap: WEEK, today: TODAY, stuck });
-    stuck = new Set(week.unpairable.map((g) => g.id));
-    rotation = advanceRotation(rotation, { page: week.looks.map(ids), closet, eligible, stuck, alike: KEY }).next;
-    const found = visibleDetectors(CLOSET, { occasion, season: SEASON });
-    const ways = rowWays(found, CLOSET, {
-      occasion,
-      season: SEASON,
-      salt: n - 1,
-      onScreen: week.looks.flatMap(ids),
-      leadIds: week.leads,
-      today: TODAY,
-      rotation,
-      stuck,
-    });
-    const rows: Row[] = ways.map((way) => ({ id: way.id, title: way.title, looks: way.looks[occasion] ?? [], relaxed: Boolean(way.relaxed), waived: way.waived ?? [] }));
-    rotation = advanceRotation(rotation, { page: rows.flatMap((row) => row.looks).map(ids), closet, eligible, stuck, alike: KEY }).next;
-    const page = [...week.looks, ...rows.flatMap((row) => row.looks)];
-    for (const g of page.flat()) shown.add(KEY.get(g.id)!);
-    if (n === 5) shownBy5 = new Set(shown);
-    pages.push({ n, week: week.looks, weekWaived: week.waived, weekLeads: week.leads, rows, page, stuck: new Set(stuck) });
-  }
-  const last = weekRotationRow(CLOSET, { occasion, season: SEASON, rotation, cap: 0, today: TODAY, stuck });
-  const unpairable = last.unpairable.map((g) => g.id);
-  const pairable = eligible.filter((id) => !unpairable.includes(id));
-  const groups = (category: Garment["category"]) => new Set(pairable.filter((id) => BY_ID.get(id)!.category === category).map((id) => KEY.get(id)!)).size;
-  return { occasion, pages, eligible, unpairable, shoeGroups: groups("footwear"), coreGroups: Math.min(...CORE.map(groups)), shownBy5 };
+function rehydrate(run: CachedRun): Run {
+  return {
+    ...run,
+    pages: run.pages.map((page) => ({ ...page, stuck: new Set(page.stuck) })),
+    shownBy5: new Set(run.shownBy5),
+  };
 }
 
 let RUNS: Run[] = [];
 
-beforeAll(() => {
+beforeAll(async () => {
+  const t0 = performance.now();
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(NOW);
-  RUNS = ALL.map(simulate);
+  RUNS = await Promise.all(ALL.map(async (occasion) => rehydrate(await loadPageJob<CachedRun>({ suite: "crossrow", occasion }))));
+  console.log(`lookbook-crossrow setup ${Math.round(performance.now() - t0)} ms`);
 });
 
 afterAll(() => {

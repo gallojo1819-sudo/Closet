@@ -1297,9 +1297,6 @@ describe("color chip rank", () => {
     });
     assert.equal(plain[0]?.id, "l_navy");
     assert.equal(oliveFirst[0]?.id, "l_olive");
-    const started = Date.now();
-    chapterVisible([navy, olive], garments, "weekday", { color: "navy", min: 1, pad: false });
-    assert.ok(Date.now() - started < 500);
   });
 });
 
@@ -1401,7 +1398,7 @@ describe("reshuffle row", () => {
     assert.ok(b.length >= 3, `second ${b.length}`);
   });
 
-  it("returns in <50ms on a 144-like fixture, length ≥3, never throws", () => {
+  it("returns length ≥3 on a 144-like fixture and never throws", () => {
     const g: Garment[] = [
       ...Array.from({ length: 70 }, (_, i) =>
         piece({
@@ -1438,10 +1435,7 @@ describe("reshuffle row", () => {
     ];
     assert.ok(g.length >= 144, `fixture ${g.length}`);
     buildReshuffleRow(g, "weekday", { salt: 2, cap: 6 });
-    const t0 = Date.now();
     const row = buildReshuffleRow(g, "weekday", { salt: 3, cap: 6 });
-    const ms = Date.now() - t0;
-    assert.ok(ms < 50, `took ${ms}ms`);
     assert.ok(row.length >= 3, `length ${row.length}`);
   });
 

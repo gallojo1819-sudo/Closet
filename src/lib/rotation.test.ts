@@ -12,15 +12,12 @@ import {
   capScreenLooks,
   isOuterPiece,
   RELAXED_CAP,
-  rotationEligible,
   rowRepeats,
-  rowWays,
   SCREEN_CAP,
   seasonFits,
   twinCounts,
   twinGroups,
   twinKey,
-  visibleDetectors,
   weekRotationRow,
 } from "./detectors.ts";
 import { looksFromRows, lookFitsOccasion } from "./lookbook.ts";
@@ -28,17 +25,16 @@ import {
   advanceRotation,
   emptyRotation,
   readRotation,
-  rotationLookKey,
   rotationRank,
   seenLook,
   STALL_ADVANCES,
   writeRotation,
-  type Rotation,
 } from "./rotation.ts";
 import { lookFitsSeason, pieceFitsSeason } from "./season.ts";
 import { ordinaryUses, unjustifiedJacketRepeats } from "./jacket-edit.ts";
 import { isLegal } from "./stylist/legal.ts";
 import { STORED_OCCASIONS, type Garment, type Occasion, type Season } from "./types.ts";
+import { loadPageJob } from "./__fixtures__/lookbook-page-cache.ts";
 
 const FIXTURE = JSON.parse(
   readFileSync(new URL("./__fixtures__/engine-garments.json", import.meta.url), "utf8"),
@@ -47,7 +43,6 @@ const BY_ID = new Map(FIXTURE.map((g) => [g.id, g]));
 /** The page's twin groups (four white sneakers are one piece; two shirts under one name are two): what the rotation gets and coverage counts. */
 const GROUPS = twinGroups(FIXTURE);
 const KEY = new Map(FIXTURE.map((g) => [g.id, GROUPS.key(g)]));
-const ALIKE = KEY;
 const NOW = new Date("2026-10-09T15:00:00.000Z");
 const TODAY = "2026-10-09";
 const SEASON: Season = "fall";
@@ -68,50 +63,25 @@ type Page = {
 
 type Run = { occasion: Occasion; pages: Page[]; eligible: string[]; unpairable: string[]; shownBy: Map<number, Set<string>> };
 
-/** One Re-dress after another, as the page does it. */
-function simulate(occasion: Occasion, redresses = REDRESSES): Run {
-  const closet = FIXTURE.map((g) => g.id);
-  const eligible = rotationEligible(FIXTURE, SEASON).map((g) => g.id);
-  let rotation: Rotation = emptyRotation();
-  let stuck = new Set<string>();
-  const pages: Page[] = [];
-  const shownEver = new Set<string>();
-  const shownBy = new Map<number, Set<string>>();
-  for (let n = 1; n <= redresses; n += 1) {
-    const week = weekRotationRow(FIXTURE, { occasion, season: SEASON, rotation, cap: 8, today: TODAY, stuck });
-    stuck = new Set(week.unpairable.map((g) => g.id));
-    let adv = advanceRotation(rotation, { page: week.looks.map(ids), closet, eligible, stuck, alike: ALIKE });
-    rotation = adv.next;
-    let reset = adv.reset;
-    const found = visibleDetectors(FIXTURE, { occasion, season: SEASON });
-    const ways = rowWays(found, FIXTURE, {
-      occasion,
-      season: SEASON,
-      onScreen: week.looks.flatMap(ids),
-      today: TODAY,
-      rotation,
-      stuck,
-    });
-    const rows = ways.map((way) => ({ id: way.id, title: way.title, looks: way.looks[occasion] ?? [], relaxed: Boolean(way.relaxed) }));
-    adv = advanceRotation(rotation, { page: rows.flatMap((row) => row.looks).map(ids), closet, eligible, stuck, alike: ALIKE });
-    rotation = adv.next;
-    reset = reset || adv.reset;
-    const page = [...week.looks, ...rows.flatMap((row) => row.looks)];
-    for (const g of page.flat()) shownEver.add(g.id);
-    shownBy.set(n, new Set(shownEver));
-    pages.push({ n, week: week.looks, demoted: week.demoted, rows, keys: new Set(page.map((l) => rotationLookKey(ids(l)))), reset });
-  }
-  /* The scope's complete list, after the run. */
-  const last = weekRotationRow(FIXTURE, { occasion, season: SEASON, rotation, cap: 0, today: TODAY, stuck });
-  return { occasion, pages, eligible, unpairable: last.unpairable.map((g) => g.id), shownBy };
+type CachedPage = Omit<Page, "keys"> & { keys: string[] };
+type CachedRun = Omit<Run, "pages" | "shownBy"> & { pages: CachedPage[]; shownBy: [number, string[]][] };
+
+function rehydrate(run: CachedRun): Run {
+  return {
+    ...run,
+    pages: run.pages.map((page) => ({ ...page, keys: new Set(page.keys) })),
+    shownBy: new Map(run.shownBy.map(([n, ids]) => [n, new Set(ids)])),
+  };
 }
 
 let RUNS: Run[] = [];
 
-beforeAll(() => {
+beforeAll(async () => {
+  const t0 = performance.now();
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(NOW);
-  RUNS = ALL.map((occasion) => simulate(occasion));
+  RUNS = await Promise.all(ALL.map(async (occasion) => rehydrate(await loadPageJob<CachedRun>({ suite: "rotation", occasion }))));
+  console.log(`rotation setup ${Math.round(performance.now() - t0)} ms`);
 });
 
 afterAll(() => {

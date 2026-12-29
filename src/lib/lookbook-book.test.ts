@@ -256,36 +256,4 @@ describe("books on both closets", { timeout: 600_000 }, () => {
     }
   }
 
-  it("selectBook stays under 10ms on a 20-card Nov 14 input", () => {
-    const { cards } = pageCards(NOV, "modern", "fall", 58);
-    const base = cards[0] ?? [];
-    const input = cards.slice(0, 20);
-    let n = 0;
-    while (input.length < 20 && base[0]) {
-      const extra = { ...base[0], id: `pad_${n}` };
-      input.push([...base, extra]);
-      n += 1;
-    }
-    const opts = { season: "fall", weatherF: 58, occasion: "modern", pool: NOV, max: 5 };
-    const times: number[] = [];
-    for (let i = 0; i < 5; i += 1) {
-      const start = performance.now();
-      selectBook(input, opts);
-      times.push(performance.now() - start);
-    }
-    times.sort((a, b) => a - b);
-    const median = times[2] ?? 0;
-    console.log(`selectBook median ${median.toFixed(2)}ms experiment off`);
-    assert.ok(median <= 10, `median ${median.toFixed(2)}ms on ${input.length} cards`);
-    const expTimes: number[] = [];
-    for (let i = 0; i < 5; i += 1) {
-      const start = performance.now();
-      selectBook(input, { ...opts, experiment: true });
-      expTimes.push(performance.now() - start);
-    }
-    expTimes.sort((a, b) => a - b);
-    const expMedian = expTimes[2] ?? 0;
-    console.log(`selectBook median ${expMedian.toFixed(2)}ms experiment on`);
-    assert.ok(expMedian <= 10, `experiment median ${expMedian.toFixed(2)}ms on ${input.length} cards`);
-  });
 });

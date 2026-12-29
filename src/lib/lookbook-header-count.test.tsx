@@ -15,38 +15,23 @@ import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { DetectorSections } from "@/components/closet/detector-sections";
-import {
-  capScreenLooks,
-  renderedSectionLooks,
-  rotationEligible,
-  rowWays,
-  sectionRows,
-  twinKey,
-  visibleDetectors,
-  weekRotationRow,
-  type Way,
-} from "./detectors.ts";
+import { type Way } from "./detectors.ts";
 import { shownRowTitle } from "./look-collage.ts";
-import { looksFromRows, realWeekLooks } from "./lookbook.ts";
-import { pageResolved, screenLookCount } from "./lookbook-status.ts";
-import { advanceRotation, emptyRotation, type Rotation } from "./rotation.ts";
-import { STORED_OCCASIONS, type Garment, type Look, type Occasion, type Season } from "./types.ts";
+import { pageResolved } from "./lookbook-status.ts";
+import { STORED_OCCASIONS, type Garment, type Occasion, type Season } from "./types.ts";
+import { loadPageJob } from "./__fixtures__/lookbook-page-cache.ts";
 import { TEST_CLOSET_COUNT, testCloset } from "./__fixtures__/snapshot.ts";
 
 const CLOSET: Garment[] = testCloset;
 const NOW = new Date("2026-10-13T15:00:00.000Z");
-const TODAY = "2026-10-13";
 const SEASON: Season = "fall";
 const ALL: Occasion[] = STORED_OCCASIONS.map((o) => o.id);
-const PAGES = 6;
 const WEEK = 8;
 
 /** Five of the owner's pieces: the first three tops, the first bottom, the first shoe. */
 const THIN_IDS = ["g_oimadifuvalb", "g_j4qu90fgv347", "g_1zteshjh31ac", "g_v3ovns4bv344", "g_8nrtffa2s13s"];
 const THIN: Garment[] = THIN_IDS.map((id) => CLOSET.find((g) => g.id === id)!);
 const THIN_NO_BOTTOM: Garment[] = THIN.filter((g) => g.category !== "bottom");
-
-const ids = (look: readonly Garment[]) => look.map((g) => g.id);
 
 type Page = {
   n: number;
@@ -73,75 +58,36 @@ function renderSection(closet: Garment[], shown: Way[], occasion: Occasion): str
   return renderToStaticMarkup(<DetectorSections garments={closet} ways={shown} occasion={occasion} season={SEASON} />);
 }
 
-/** Six pages of one chapter, built as the Lookbook route builds them. */
-function simulate(closet: Garment[], occasion: Occasion): Page[] {
-  const byId = new Map(closet.map((g) => [g.id, g]));
-  const owned = new Set(byId.keys());
-  const piecesFor = (look: Look) => look.garmentIds.map((id) => byId.get(id)).filter((g): g is Garment => Boolean(g));
-  const closetIds = closet.map((g) => g.id);
-  const eligible = rotationEligible(closet, SEASON).map((g) => g.id);
-  const alike = new Map(closet.map((g) => [g.id, twinKey(g)]));
-  let rotation: Rotation = emptyRotation();
-  let stuck = new Set<string>();
-  const out: Page[] = [];
-  for (let n = 1; n <= PAGES; n += 1) {
-    /* The week row: weekRotationRow, then looksFromRows, realWeekLooks and capScreenLooks (the route's `cards`). */
-    const built = weekRotationRow(closet, { occasion, season: SEASON, rotation, cap: WEEK, today: TODAY, stuck });
-    stuck = new Set(built.unpairable.map((g) => g.id));
-    rotation = advanceRotation(rotation, { page: built.looks.map(ids), closet: closetIds, eligible, stuck, alike }).next;
-    const cards = capScreenLooks(realWeekLooks(looksFromRows(built.looks, occasion, built.demoted), owned));
-    /* The route's JSX: a gated or short card draws no look. */
-    const weekRendered = cards.filter((look) => !look.gate && !look.needsPieces && piecesFor(look).length >= 3).length;
-    /* The idea rows: rowWays with the week's pieces on screen and the Re-dress salt. */
-    const found = visibleDetectors(closet, { occasion, season: SEASON });
-    const shown = rowWays(found, closet, {
-      occasion,
-      season: SEASON,
-      salt: n - 1,
-      onScreen: cards.flatMap((look) => look.garmentIds),
-      today: TODAY,
-      rotation,
-      stuck,
-    });
-    rotation = advanceRotation(rotation, {
-      page: shown.flatMap((way) => (way.looks[occasion] ?? []).map(ids)),
-      closet: closetIds,
-      eligible,
-      stuck,
-      alike,
-    }).next;
-    const section = renderedSectionLooks(shown, occasion);
-    const header = screenLookCount(
-      cards.map((look) => (look.gate || look.needsPieces ? [] : piecesFor(look))),
-      section,
-    );
-    const markup = renderSection(closet, shown, occasion);
-    const plan = sectionRows(shown, occasion);
-    out.push({
-      n,
-      shown,
-      header,
-      weekRendered,
-      sectionRendered: countCards(markup),
-      sectionCounted: section.length,
-      rows: plan.rows.map((row) => ({ id: row.id, title: row.title, cards: row.looks.length })),
-      usual: Boolean(plan.usual),
-      markup,
-    });
-  }
-  return out;
+type CachedPage = Omit<Page, "markup" | "sectionRendered">;
+
+function withMarkup(closet: Garment[], pages: CachedPage[], occasion: Occasion): Page[] {
+  return pages.map((page) => {
+    const markup = renderSection(closet, page.shown, occasion);
+    return { ...page, markup, sectionRendered: countCards(markup) };
+  });
 }
 
 let RUNS: { occasion: Occasion; pages: Page[] }[] = [];
 let USUAL: Page[] = [];
 let USUAL_SHORT: Page[] = [];
 
-beforeAll(() => {
+beforeAll(async () => {
+  const t0 = performance.now();
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(NOW);
-  RUNS = ALL.map((occasion) => ({ occasion, pages: simulate(CLOSET, occasion) }));
-  USUAL = simulate(THIN, "weekend");
-  USUAL_SHORT = simulate(THIN_NO_BOTTOM, "weekend");
+  RUNS = await Promise.all(
+    ALL.map(async (occasion) => ({
+      occasion,
+      pages: withMarkup(CLOSET, await loadPageJob<CachedPage[]>({ suite: "header", occasion, closet: "full" }), occasion),
+    })),
+  );
+  USUAL = withMarkup(THIN, await loadPageJob<CachedPage[]>({ suite: "header", occasion: "weekend", closet: "thin" }), "weekend");
+  USUAL_SHORT = withMarkup(
+    THIN_NO_BOTTOM,
+    await loadPageJob<CachedPage[]>({ suite: "header", occasion: "weekend", closet: "thinNoBottom" }),
+    "weekend",
+  );
+  console.log(`lookbook-header-count setup ${Math.round(performance.now() - t0)} ms`);
 });
 
 afterAll(() => {
