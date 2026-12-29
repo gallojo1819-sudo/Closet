@@ -13,6 +13,7 @@ Personal wardrobe app (TanStack Start + React 19, Zustand store persisted as `cl
 
 ## Working rules
 
+- Read `PRINCIPLES.md`, `GOALS.md` and `docs/PREFLIGHT.md` before starting work.
 - Never wipe `closet.v6` or `closet_meta`. No bulk rewrites of stored garments: fix at read/display
   (`src/lib/garment-category.ts`, `garment-color.ts`, `garment-notes.ts`) and stop bad writes at add time.
 - A skip never writes a veto. No house or brand names in copy or fixtures.
